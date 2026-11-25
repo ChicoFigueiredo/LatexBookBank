@@ -82,11 +82,16 @@ letra é projeção da ordem, como na alternativa, e a do livro fica como rótul
 
 - **Subquestão livre**: a que se responde sozinha (as letras de uma discursiva). Numa avaliação
   pode ficar de fora, e se embaralha quando a questão-pai diz que pode.
-- **Subquestão presa**: a que as alternativas citam ("só I", "I e II"). Entra sempre, na ordem
-  do livro.
+- **Subquestão presa**: a afirmação que só se responde junto com as outras: a que as
+  alternativas citam ("só I", "I e II"), a que se julga V ou F numa lista ("quantas são
+  verdadeiras?") e a proposição de somatório ("(01)", "(02)", "(04)", com a soma no pai). Entra
+  sempre, na ordem do livro.
 
-Lista de dados sem pergunta ("Considere: I. A = {1, 2}; II. B = …") não é subquestão: é
-enunciado. Diferente da alternativa: na múltipla escolha a resposta é uma alternativa só.
+Quando o livro põe as partes só nas figuras ("determine x nos casos: a) b)" e duas figuras), cada
+figura é o texto da subquestão da sua letra. Lista de dados sem pergunta ("Considere: I. A =
+{1, 2}; II. B = …"), lista para associar e gráficos numerados de uma figura não são subquestão:
+são enunciado. Diferente da alternativa: na múltipla escolha a resposta é uma alternativa só, e
+uma lista a)–e) cuja resposta é uma letra é de alternativas, mesmo dentro do texto.
 _Avoid_: item, subitem, alternativa (quando a parte se comenta à parte)
 
 **Gabarito**:
