@@ -3,6 +3,20 @@ import { RegisterHTMLHandler } from "mathjax-full/js/handlers/html.js";
 import { TeX } from "mathjax-full/js/input/tex.js";
 import { mathjax } from "mathjax-full/js/mathjax.js";
 import { SVG } from "mathjax-full/js/output/svg.js";
+// Cada pacote da lista abaixo só existe se a configuração dele for importada: o nome em
+// `packages` sem o import é ignorado em silêncio. Foi assim que `cases`, `pmatrix` e `aligned`
+// saíam como "Unknown environment" — um retângulo preto no preview — com "ams" na lista.
+import "mathjax-full/js/input/tex/ams/AmsConfiguration.js";
+import "mathjax-full/js/input/tex/amscd/AmsCdConfiguration.js";
+import "mathjax-full/js/input/tex/boldsymbol/BoldsymbolConfiguration.js";
+import "mathjax-full/js/input/tex/braket/BraketConfiguration.js";
+import "mathjax-full/js/input/tex/cancel/CancelConfiguration.js";
+import "mathjax-full/js/input/tex/color/ColorConfiguration.js";
+import "mathjax-full/js/input/tex/mathtools/MathtoolsConfiguration.js";
+import "mathjax-full/js/input/tex/newcommand/NewcommandConfiguration.js";
+import "mathjax-full/js/input/tex/noundefined/NoUndefinedConfiguration.js";
+import "mathjax-full/js/input/tex/textmacros/TextMacrosConfiguration.js";
+import "mathjax-full/js/input/tex/unicode/UnicodeConfiguration.js";
 
 import { parseMathSvg, type MathSvg } from "@modules/preview/domain/math-svg";
 import { BRAZILIAN_OPERATORS } from "@modules/rendering/domain/latex-profile";
@@ -87,7 +101,10 @@ export function renderMath(latex: string, display: boolean): MathSvg | null {
 
   let result: MathSvg | null;
   try {
-    result = parseMathSvg(ensureEngine()(latex, display));
+    const svg = ensureEngine()(latex, display);
+    // O MathJax não lança no erro de TeX: devolve um `merror` com fundo preenchido, que a máscara
+    // CSS pinta como uma barra preta. Erro é erro — o componente mostra o texto cru.
+    result = svg.includes("data-mjx-error") ? null : parseMathSvg(svg);
   } catch {
     // LaTeX que o MathJax não digere não pode derrubar o preview: quem está digitando ainda vai
     // fechar a chave. O componente mostra o texto cru, que é informação melhor que um espaço.

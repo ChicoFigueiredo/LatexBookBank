@@ -122,13 +122,14 @@ describe("PreviewPane", () => {
     expect(screen.queryByRole("heading", { name: "Resolução" })).toBeNull();
   });
 
-  it("fórmula quebrada não derruba o preview — o MathJax desenha o próprio erro", () => {
-    // Descoberto escrevendo o teste: eu esperava cair no texto cru, mas o MathJax não lança —
-    // ele produz uma caixa de erro visível, que é informação melhor do que o LaTeX de volta.
-    // O caminho do texto cru continua existindo, para quando nem isso sair.
+  it("fórmula quebrada não derruba o preview — mostra o LaTeX cru", () => {
+    // O MathJax não lança: produz um `merror` com fundo preenchido. Desenhado como máscara CSS,
+    // esse fundo vira um retângulo preto sem texto (a "barra preta" da Questão 2 do vol. 1), o
+    // que não informa nada. O texto cru diz o que está errado.
     render(<PreviewPane source={{ ...source, statementLatex: "$\\frac{$" }} />);
 
-    expect(screen.getByRole("math").getAttribute("aria-label")).toBe("\\frac{");
+    expect(screen.queryByRole("math")).toBeNull();
+    expect(screen.getByText(/\\frac\{/)).toBeTruthy();
   });
 
   it("renderiza lista de marcadores como lista de verdade", () => {
