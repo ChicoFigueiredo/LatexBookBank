@@ -41,6 +41,13 @@ export interface ResolvableQuestion {
   readonly inExercises: boolean;
   readonly solutionLatex: string;
   readonly children: readonly ResolvableChild[];
+  /**
+   * O número do grupo (`QUESTION_GROUP`) em que a questão está — o "N" do "Ejercicio N" —, quando o
+   * livro resolvido organiza as questões em dois níveis: o grupo "N" e, dentro dele, a questão "k".
+   * É o que a resolução de chave de dois níveis procura (ver `resolutionGroupOf`). Ausente no livro
+   * de um nível só, como o *Fundamentos*.
+   */
+  readonly group?: string | null;
 }
 
 export interface ResolvedBook {
@@ -103,6 +110,41 @@ const numberOf = (label: string | null): string | null => label?.trim().replace(
 /** A letra de um rótulo `a)`/`(a)`; os numerais e outras formas não têm. */
 const letterOfLabel = (label: string | null): string | null => /^\(?([a-z])\)$/.exec(label?.trim() ?? "")?.[1] ?? null;
 
+/**
+ * O grupo que uma resolução de dois níveis resolve (ADR 0013, chave "Ejercicio N, item k"): o perfil
+ * do livro de resoluções o põe no `metadata` de cada resolução. Sem ele, a chave é o número só, e o
+ * comportamento é o de sempre — o do *Fundamentos*.
+ */
+export function resolutionGroupOf(item: Pick<ScanItem, "metadata">): string | null {
+  const group = item.metadata["resolutionGroup"];
+  const digits = typeof group === "string" ? /\d+/.exec(group)?.[0] : undefined;
+  return digits === undefined ? null : String(Number.parseInt(digits, 10));
+}
+
+/** O número de um rótulo do livro resolvido em dois níveis: "12", "Ejercicio 12" e "-3." dão 12 e 3. */
+const integerOf = (label: string | null): string | null => {
+  const digits = label === null ? undefined : /\d+/.exec(label)?.[0];
+  return digits === undefined ? null : String(Number.parseInt(digits, 10));
+};
+
+/**
+ * O LaTeX da resolução de dois níveis: o que o perfil montou da geometria da página (`latex`), quando
+ * a visão não leu nada e a pessoa não mexeu — o `answerLatex` só conhece o texto cru da camada, e
+ * numa fração "3 / 2 / 𝑥" ele escreveria a fração em três linhas.
+ */
+function twoLevelLatex(item: ScanItem, figures: readonly ScanItem[]): string {
+  const own = item.reviewedLatex === null && item.reviewedText === null && item.mathResult === null;
+  return own && !item.needsMath && item.latex !== null && item.latex.trim() !== "" && figures.length === 0
+    ? item.latex
+    : answerLatex(item, figures);
+}
+
+/** "48" no livro de um nível; "12-3" no de dois (o item 3 do exercício 12). */
+const shownOf = (item: Pick<ScanItem, "metadata">, number: string): string => {
+  const group = resolutionGroupOf(item);
+  return group === null ? number : `${group}-${number}`;
+};
+
 const sameChapter = (a: string | null, b: string | null): boolean =>
   a !== null && b !== null && foldText(a).replace(/\s+/g, "") === foldText(b).replace(/\s+/g, "");
 
@@ -133,7 +175,9 @@ export function planResolutionApproval(input: ResolutionApprovalInput): Resoluti
   // A mesma resolução duas vezes na varredura (um número lido em dobro): nenhuma das duas vale.
   const perNumber = new Map<string, ScanItem[]>();
   for (const item of resolutions) {
-    const key = `${foldText(String(item.metadata["chapter"] ?? ""))}|${item.number ?? ""}`;
+    const group = resolutionGroupOf(item);
+    const key =
+      group !== null ? `grupo ${group}|${item.number ?? ""}` : `${foldText(String(item.metadata["chapter"] ?? ""))}|${item.number ?? ""}`;
     perNumber.set(key, [...(perNumber.get(key) ?? []), item]);
   }
   const repeated = new Set<string>();
@@ -148,42 +192,64 @@ export function planResolutionApproval(input: ResolutionApprovalInput): Resoluti
       continue;
     }
     if (repeated.has(item.id)) {
-      skipped.push({ itemId: item.id, reason: `há mais de uma resolução ${number} nesta varredura` });
+      skipped.push({ itemId: item.id, reason: `há mais de uma resolução ${shownOf(item, number)} nesta varredura` });
       continue;
     }
 
-    const sameNumber = resolved.questions.filter((question) => numberOf(question.label) === number);
-    let candidates = sameNumber.filter((question) => question.inExercises);
-    if (candidates.length > 1) {
-      const chapter = typeof item.metadata["chapter"] === "string" ? item.metadata["chapter"] : null;
-      const narrowed = candidates.filter((question) => sameChapter(question.chapter, chapter));
-      if (narrowed.length > 0) candidates = narrowed;
+    const group = resolutionGroupOf(item);
+    /** Como a resolução aparece para a pessoa: "48", ou "12-3" no livro de dois níveis. */
+    const shown = shownOf(item, number);
+    const destino = group !== null ? `item ${number} do exercício ${group}` : `exercício ${number}`;
+    let candidates: ResolvableQuestion[];
+    if (group !== null) {
+      // Dois níveis: a questão "k" do grupo "N". Não há zona de vestibulares nem capítulo a desempatar.
+      const wanted = integerOf(number);
+      const inGroup = resolved.questions.filter((question) => integerOf(question.group ?? null) === group);
+      candidates = inGroup.filter((question) => integerOf(question.label) === wanted);
+      if (candidates.length === 0) {
+        skipped.push({
+          itemId: item.id,
+          reason:
+            inGroup.length > 0
+              ? `o exercício ${group} de "${resolved.title}" não tem o item ${number}`
+              : `não há exercício ${group} em "${resolved.title}"`,
+        });
+        continue;
+      }
+    } else {
+      const sameNumber = resolved.questions.filter((question) => numberOf(question.label) === number);
+      candidates = sameNumber.filter((question) => question.inExercises);
+      if (candidates.length > 1) {
+        const chapter = typeof item.metadata["chapter"] === "string" ? item.metadata["chapter"] : null;
+        const narrowed = candidates.filter((question) => sameChapter(question.chapter, chapter));
+        if (narrowed.length > 0) candidates = narrowed;
+      }
+      if (candidates.length === 0) {
+        skipped.push({
+          itemId: item.id,
+          reason:
+            sameNumber.length > 0
+              ? `o ${number} de "${resolved.title}" é questão de vestibular, e o livro de resoluções não resolve vestibulares`
+              : `não há exercício ${number} em "${resolved.title}"`,
+        });
+        continue;
+      }
     }
-    if (candidates.length === 0) {
-      skipped.push({
-        itemId: item.id,
-        reason:
-          sameNumber.length > 0
-            ? `o ${number} de "${resolved.title}" é questão de vestibular, e o livro de resoluções não resolve vestibulares`
-            : `não há exercício ${number} em "${resolved.title}"`,
-      });
-      continue;
-    }
     if (candidates.length > 1) {
-      skipped.push({ itemId: item.id, reason: `há ${candidates.length} exercícios ${number} em "${resolved.title}"` });
+      skipped.push({ itemId: item.id, reason: `há ${candidates.length} ${group !== null ? `itens ${number} no exercício ${group}` : `exercícios ${number}`} em "${resolved.title}"` });
       continue;
     }
     const question = candidates[0]!;
     if (written.has(question.nodeId)) {
-      skipped.push({ itemId: item.id, reason: `outra resolução já vai para o exercício ${number}` });
+      skipped.push({ itemId: item.id, reason: `outra resolução já vai para o ${destino}` });
       continue;
     }
 
     const kids = descendants(item).filter((child) => child.reviewState !== "REJECTED");
     const figures = kids.filter((child) => child.kind === "FIGURE").sort((a, b) => a.sortOrder - b.sortOrder);
-    const text = answerLatex(item, figures).trim();
+    const text = (group !== null ? twoLevelLatex(item, figures) : answerLatex(item, figures)).trim();
     if (!hasText(text)) {
-      skipped.push({ itemId: item.id, reason: `a resolução ${number} não tem texto` });
+      skipped.push({ itemId: item.id, reason: `a resolução ${shown} não tem texto` });
       continue;
     }
 
@@ -242,17 +308,17 @@ export function planResolutionApproval(input: ResolutionApprovalInput): Resoluti
       });
     };
 
-    if (hasText(forParent)) addPart(question, number, forParent, item);
+    if (hasText(forParent)) addPart(question, shown, forParent, item);
     for (const { letter, child } of letterChildren) {
       const body = forChildren.get(letter);
       if (body === undefined) continue;
       // A âncora da letra é a do ITEM que o scan achou, quando achou; senão, a da resolução inteira.
       const source = itemOfLetter(letter);
-      addPart(child, `${number} ${child.label ?? letter + ")"}`, body, source && source.regions.length > 0 ? source : item);
+      addPart(child, `${shown} ${child.label ?? letter + ")"}`, body, source && source.regions.length > 0 ? source : item);
     }
 
     if (parts.length === 0) {
-      skipped.push({ itemId: item.id, reason: `o exercício ${number} já tem o texto do livro de resoluções` });
+      skipped.push({ itemId: item.id, reason: `o ${destino} já tem o texto do livro de resoluções` });
       continue;
     }
 
@@ -260,7 +326,7 @@ export function planResolutionApproval(input: ResolutionApprovalInput): Resoluti
     steps.push({
       itemIds: [item.id, ...kids.filter((child) => child.kind === "ITEM" || child.kind === "FIGURE").map((child) => child.id)],
       itemKey: item.key,
-      number,
+      number: shown,
       nodeId: question.nodeId,
       ownerQuestionId: question.questionId,
       parts,

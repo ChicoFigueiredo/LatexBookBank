@@ -85,6 +85,9 @@ export async function readResolvedBook(publicationId: string): Promise<ResolvedB
       const inExercises =
         scanKind !== undefined ? scanKind === "EXERCISE" : !chain.some((ancestor) => /vestibular/i.test(ancestor.title ?? ""));
       const chapter = chain.find((ancestor) => ancestor.kind === "CHAPTER");
+      // Dois níveis: a questão está num grupo ("Ejercicio N"), e o rótulo do grupo é o N da chave.
+      const parent = node.parentId === null ? undefined : byId.get(node.parentId);
+      const group = parent?.kind === "QUESTION_GROUP" ? parent.originalLabel : null;
       return {
         nodeId: node.id,
         questionId: node.questionId!,
@@ -93,6 +96,7 @@ export async function readResolvedBook(publicationId: string): Promise<ResolvedB
         inExercises,
         solutionLatex: node.question?.solutionLatex ?? "",
         children: childrenOf.get(node.id) ?? [],
+        group,
       };
     });
 
