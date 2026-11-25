@@ -2028,6 +2028,45 @@ tocar no acervo)*
   "x ∈ A ⇔ x ∈ B" sai como "x  A x  B". Nenhum perfil conserta isso — perfil acha estrutura, não
   recupera glifo —, e é por isso que a varredura deste livro faz centenas de chamadas de visão
 
+### Fase 26 — Subquestões *(D81, [ADR 0012](../adr/0012-a-subquestao-e-no.md))*
+
+A parte de uma questão (`a)`, `b)`) deixa de ser `enumerate` no enunciado e vira nó `QUESTION`
+filho da questão-pai, livre ou presa. A ordem é a da letra do livro.
+
+- ✅ ADR 0012 e glossário ("Subquestão", livre e presa)
+- ✅ A subquestão é nó, com `Question` própria; o pai guarda instruções e "embaralhável" (padrão:
+  não); a letra é projeção da ordem; a linha-marca `% [subquestoes]` devolve o texto que vinha
+  depois da lista
+- ✅ Editor: árvore com `a)`, "Adicionar → Subquestão", instruções, embaralhável e presa
+- ✅ "Desfazer divisão", que recusa quando a filha foi editada por pessoa ou a questão nasceu
+  dividida na captura; validador do agente
+- ✅ Avaliação: pai inteiro (livre sai, presa não), pontos distribuíveis, "Embaralhar subquestões"
+  na variante (segunda passada do PRNG; variantes antigas não mudam), alternativas de subquestão de
+  múltipla escolha, ordem gravada visível, pontos no `.lbb`
+- ✅ Captura: `book-fme-v1@4` com o mesmo divisor; a passada `CLASSIFYING_STRUCTURE` consulta a IA
+  antes da aprovação (`gemma3:12b` só classifica a estrutura, só decide quando os rótulos casam com
+  os marcadores do texto; dos 54 duvidosos, 14 resolvidos e 40 negados)
+- ✅ Correção no lugar (`scripts/split-subquestions.ts`), ensaiada numa cópia com números idênticos
+  à aplicação: 1.679 questões reestruturadas (1.570 viraram pai; 109 listas `a)`–`e)` com resposta
+  de uma letra viraram múltipla escolha), 6.096 subquestões (376 presas), 199 em "Com problema" com
+  a tag `subquestoes-revisar`; vol. 1: 281 reestruturadas, 1.284 subquestões, 51 a revisar. Backups
+  em `/mnt/bak/LatexBookBank/2026-11-25/`
+- ✅ Preview: os pacotes do MathJax importam a configuração (`cases` e `pmatrix` não saem mais
+  "Unknown environment"; era a barra preta da Questão 2 do vol. 1), e o ambiente dentro de `$…$`
+  desenha; a árvore não deixa a linha da subquestão comer a matemática
+- ✅ E2E: `subquestoes.spec.ts` (2 specs) e `scan.spec.ts` ajustado, que conta as filhas à parte
+- ✅ `AI_MODEL` do `.env.local`: de `qwen3-coder:30b` (não instalado) para `qwen3:14b`
+- [ ] Aplicar `scripts/resplit-answers.ts` no acervo: reparte as respostas de julgamento ("b, d:
+  falsas; a, c: verdadeiras", "V, F, F, V") pelas filhas *(o ensaio resolveu 9 dos 107 pais a
+  revisar)*
+- [ ] Revisar as 199 questões com a tag `subquestoes-revisar`
+- [ ] Emparelhar figura e letra por visão (`scripts/match-subquestion-figures.ts`) *(em andamento)*
+- [ ] Ligar o gabarito dos vestibulares às questões: cerca de 1.680 múltiplas escolhas do acervo
+  estão sem alternativa correta marcada e aparecem como `INVALID` quando revalidadas *(achado desta
+  fase, fora do escopo)*
+- [ ] Os 4 nós `QUESTION_GROUP` pendurados numa questão do livro de Português, anteriores à
+  mudança, violam a regra nova da árvore
+
 ---
 
 > **Fora desta wave, por decisão:** parear resposta com questão automaticamente · tela para

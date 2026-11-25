@@ -1701,6 +1701,59 @@ os agentes escreveram como instrução ("enunciado: …", "trocar … por …") 
   menos da fração do gabarito e o radical ("5 3 cm"); em algumas páginas o recorte do app falha no
   canvas nativo ("Value is none of these types String, Path") e o item fica com a camada.
 
+#### D81 — A subquestão é nó, filho da questão ([ADR 0012](../adr/0012-a-subquestao-e-no.md))
+
+Em 2026-11-25 as partes de uma questão (`a)`, `b)`; `I.`, `II.`) deixaram de ser um `enumerate`
+dentro do enunciado e passaram a ser nós `QUESTION` filhos da questão-pai. A decisão revisa a linha
+ITEM/SUBITEM do [ADR 0002](../adr/0002-tipos-do-scan-no-acervo.md), e o glossário ganhou
+"Subquestão", livre e presa (`CONTEXT.md`).
+
+- **A causa do defeito.** Dois problemas, um em cima do outro. O perfil `book-fme-v1` lia os
+  exercícios em coluna única, linha a linha, e a grade `a)`/`e)` lado a lado saía a, e, b, f… (o
+  commit `a429479` tratou só a zona de vestibulares do vol. 9). E os itens viravam um `enumerate`
+  num campo só, com a resposta de todas as partes num bloco: sem lugar para comentar uma parte à
+  parte, sem como sortear ou pontuar uma parte.
+- **O modelo.** A subquestão é filha da questão-pai, com `Question` própria: texto, resposta e
+  resolução. O pai guarda o enunciado comum e, agora, instruções e a marca "embaralhável" (padrão:
+  não). A **ordem** é a da letra do livro, e a letra é uma projeção da ordem — apagar ou mover uma
+  filha renumera, e ninguém digita "c)". **Livre** é a que pode ser tirada de uma prova; **presa**
+  é a que as alternativas citam ("só I", "I e II") e entra sempre. O texto que o livro imprime
+  depois da lista volta para depois dela por uma linha-marca, `% [subquestoes]`.
+- **A captura.** O `book-fme-v1@4` usa o mesmo divisor, e uma passada nova (`CLASSIFYING_STRUCTURE`)
+  consulta a IA local antes da aprovação. O modelo só classifica a estrutura, e só decide quando os
+  rótulos dele casam com os marcadores do texto: o `gemma3:12b` responde confiança 1,0 em quase
+  tudo, e por isso o limiar não discrimina — o que vale é a conferência contra o texto. Dos 54
+  duvidosos, 14 foram resolvidos e 40 negados.
+- **A correção no lugar** (`scripts/split-subquestions.ts`) refez os livros já aprovados, sem
+  recapturar. O ensaio numa cópia deu os mesmos números da aplicação: 1.679 questões
+  reestruturadas (1.570 viraram pai; 109 listas `a)`–`e)` com resposta de uma letra viraram
+  múltipla escolha), 6.096 subquestões (376 presas) e 199 em "Com problema", com a tag
+  `subquestoes-revisar`. No vol. 1: 281 reestruturadas, 1.284 subquestões, 51 a revisar. Backups em
+  `/mnt/bak/LatexBookBank/2026-11-25/`: banco e storage antes de tudo, mais
+  `antes-subquestoes-vol1.db` e `antes-subquestoes-demais.db`.
+- **As respostas de julgamento** ("b, d: falsas; a, c: verdadeiras", "V, F, F, V") são repartidas
+  pelas filhas (`scripts/resplit-answers.ts`). A aplicação no acervo estava pendente ao escrever
+  isto; o ensaio resolveu 9 dos 107 pais a revisar.
+- **A avaliação.** A prova leva o pai inteiro: a livre pode sair, a presa não. Os pontos são
+  distribuíveis pelas filhas. A variante ganha "Embaralhar subquestões", numa segunda passada do
+  PRNG — as variantes antigas não mudam. A subquestão de múltipla escolha tem alternativas, e a
+  ordem gravada fica visível.
+- **O editor.** Árvore com `a)`, "Adicionar → Subquestão", e instruções, embaralhável e presa no
+  pai. "Desfazer divisão" recusa quando uma filha foi editada por pessoa ou quando a questão já
+  nasceu dividida na captura: nos dois casos não há como saber o que juntar sem perder trabalho.
+- **O preview tinha dois defeitos que a mudança expôs.** O MathJax listava os pacotes (`ams`,
+  `mathtools`…) sem importar a configuração deles: `cases` e `pmatrix` saíam "Unknown environment"
+  num `merror`, que a máscara CSS pinta como barra preta — era a barra preta da Questão 2 do vol.
+  1. E o tokenizador do preview desembrulhava `\begin{…}` dentro de `$…$`.
+- **Achados fora do escopo**, sem decisão ainda: cerca de 1.680 múltiplas escolhas do acervo sem
+  alternativa correta marcada — o gabarito dos vestibulares nunca foi ligado às questões, e elas
+  aparecem como `INVALID` quando revalidadas; e 4 nós `QUESTION_GROUP` pendurados numa questão do
+  livro de Português, anteriores à mudança, que violam a regra nova da árvore.
+- **Operação.** `AI_MODEL` do `.env.local` passou de `qwen3-coder:30b` (não instalado) para
+  `qwen3:14b`, o mesmo do projeto DAG/Acervo Digital. No E2E, 2 specs novos (`subquestoes.spec.ts`)
+  e o `scan.spec.ts` ajustado; 4 timeouts de cold start do `next dev` passaram ao repetir.
+- **Em andamento:** o emparelhamento figura↔letra por visão (`scripts/match-subquestion-figures.ts`).
+
 ---
 
 ## 4. Arquitetura
