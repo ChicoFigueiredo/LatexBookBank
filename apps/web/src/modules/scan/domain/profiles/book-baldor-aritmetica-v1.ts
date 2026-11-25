@@ -1,0 +1,1523 @@
+import type { CaptureProfile, DraftItem } from "../capture-profile";
+import { colorGraphics } from "../color-boxes";
+import type { PageModel } from "../page";
+import type { ProposedRegion, ScanKind } from "../proposal";
+import { romanToNumber, stripAccents } from "../text";
+import { toNormalizedBox, type Rect } from "@/shared/geometry/normalized-box";
+import { semanticPrompt } from "./semantic-prompt";
+
+/**
+ * `book-baldor-aritmetica-v1` — a *Aritmética* de Baldor (Nueva Imagen, Patria, 2012), em espanhol,
+ * lida a partir do **PDF pesquisável**: as 640 páginas são imagens digitalizadas, e a camada de
+ * texto vem do OCR (ocrmypdf + tesseract). É um perfil de texto sobre uma camada ruidosa, e quase
+ * tudo aqui existe por causa dela.
+ *
+ * O que o livro é, e o que o OCR faz com ele (medido em 16 páginas de amostra e em 60 contíguas):
+ *
+ *     CAPÍTULO V  Relaciones de igualdad…   cabeçalho corrente das páginas ímpares ("CAPÍTULO Y": o V vira Y)
+ *     Capítulo I / NOCIONES SOBRE…          abertura de capítulo, com ilustração de página inteira
+ *     [19] Ejercicio                        caixa amarela com aba vermelha na vertical: o OCR lê "Ejercicio"
+ *                                           e solta o número do círculo (quando lê, lê errado: "16" por "161")
+ *     1. Establecer… R. 3 < 5; 9 > 7        o item, e a resposta no próprio item, depois de "R."
+ *
+ * Decisões, todas de dono (ver o prompt do perfil e o `CONTEXT.md`):
+ *
+ * - cada "Ejercicio N" é um **grupo** (`EXERCISE_GROUP`, número N, título "Ejercicio N");
+ * - cada item é uma **questão** independente (número k), com a resposta "R. …" no próprio texto — a
+ *   aprovação a separa (`splitBookAnswer`) e a leva à Resposta;
+ * - a instrução comum que vem antes do item 1 ("Hallar el m.c.d. de:") fica em `metadata.instruction`
+ *   e a aprovação a copia para o começo do enunciado de cada questão: a questão vale sozinha.
+ *
+ * Por que `buildItems`, e não o caminho genérico: a camada de texto traz lixo dentro das linhas — os
+ * enfeites viram "pas Van ra La", "CA", "E", "|" na margem direita, na **mesma linha de base** do
+ * texto, e o motor os fundiria ao enunciado antes de o perfil poder dizer uma palavra. Aqui as linhas
+ * são refeitas a partir dos trechos, depois de o lixo sair. E o OCR não dá negrito, corpo nem
+ * confiança: a posição é a única evidência — o número pendurado na margem, a aba, o "R.".
+ *
+ * Fora do escopo desta versão, de propósito: teoria (os parágrafos numerados do livro), figuras e
+ * exemplos resolvidos ("1) Efectuar…") não viram nó. Os exemplos terminam o bloco de exercícios.
+ */
+
+// ---------------------------------------------------------------------------------------------
+// A camada de texto do OCR, limpa
+// ---------------------------------------------------------------------------------------------
+
+/** Um trecho do OCR: uma ou poucas palavras, na linha de base que o tesseract deu. */
+interface Piece {
+  readonly text: string;
+  readonly x0: number;
+  readonly x1: number;
+  readonly y: number;
+  readonly size: number;
+}
+
+/** Uma linha de texto: os trechos da mesma linha de base, da esquerda para a direita. */
+interface OcrLine {
+  readonly y: number;
+  readonly x0: number;
+  readonly x1: number;
+  readonly pieces: readonly Piece[];
+  readonly text: string;
+}
+
+/** A aba vermelha "Ejercicio" (ou "Ejemplos") e o número do círculo, quando o OCR o leu. */
+interface Tab {
+  readonly kind: "exercise" | "example";
+  readonly y: number;
+  readonly x: number;
+  readonly number: number | null;
+}
+
+interface PageHeader {
+  readonly chapter: number | null;
+  readonly title: string | null;
+  readonly rect: Rect;
+}
+
+interface Opening {
+  readonly chapter: number | null;
+  readonly title: string;
+  readonly rect: Rect;
+}
+
+interface ReadPage {
+  readonly pageNumber: number;
+  readonly width: number;
+  readonly height: number;
+  readonly header: PageHeader | null;
+  readonly opening: Opening | null;
+  readonly lines: readonly OcrLine[];
+  readonly tabs: readonly Tab[];
+  /** A distância típica entre linhas do corpo, para medir vão e recorte. */
+  readonly step: number;
+  /** A margem direita do texto: o que passa dela é a faixa lateral colorida. */
+  readonly right: number;
+  /**
+   * As caixas amarelas de exercício lidas pela cor (`color-boxes.ts`), em pontos, de cima para baixo;
+   * `tab` diz que a aba vermelha a abre. `null` quando a página não passou pela análise de cor
+   * (execução antiga, ou teste sintético): aí vale o OCR.
+   */
+  readonly boxes: readonly ColorBox[] | null;
+}
+
+interface ColorBox {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+  readonly tab: boolean;
+}
+
+const fold = (text: string): string => stripAccents(text).replace(/\s+/g, " ").trim();
+
+function levenshtein(a: string, b: string): number {
+  const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let diagonal = row[0] ?? 0;
+    row[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const above = row[j] ?? 0;
+      row[j] = Math.min(above + 1, (row[j - 1] ?? 0) + 1, diagonal + (a[i - 1] === b[j - 1] ? 0 : 1));
+      diagonal = above;
+    }
+  }
+  return row[b.length] ?? 0;
+}
+
+const similarity = (a: string, b: string): number => {
+  const [x, y] = [fold(a).toLowerCase(), fold(b).toLowerCase()];
+  return 1 - levenshtein(x, y) / Math.max(x.length, y.length, 1);
+};
+
+const median = (values: readonly number[]): number => {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)] ?? 0;
+};
+
+const percentile = (values: readonly number[], fraction: number): number => {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * fraction))] ?? 0;
+};
+
+/** As letras de um trecho, em minúscula e sem acento: "| Ejercicio" → "ejercicio". */
+const lettersOf = (text: string): string => fold(text).toLowerCase().replace(/[^a-z]/g, "");
+
+/** "Ejercicio", mesmo com o OCR comendo letras ("jercicio") ou pondo uma barra na frente. */
+const isExerciseTab = (text: string): boolean => {
+  const word = lettersOf(text);
+  return word.length >= 6 && word.length <= 12 && (word.includes("ercic") || word.includes("jerci") || levenshtein(word, "ejercicio") <= 3);
+};
+const isExampleTab = (text: string): boolean => {
+  const word = lettersOf(text);
+  return word.length >= 6 && word.length <= 10 && (word.includes("jemplo") || levenshtein(word, "ejemplos") <= 2);
+};
+
+/**
+ * O número romano que o OCR leu, de volta ao que o livro imprime: o V sai "Y" ou "U", o I sai
+ * "/", "|", "l" ou "1" ("CAPÍTULO XXV/" é o XXVI). O que não é romano válido, ou passa do último
+ * capítulo, volta `null` — e a sequência dos capítulos decide.
+ */
+export function readRoman(token: string): number | null {
+  const cleaned = token
+    .toUpperCase()
+    .replace(/[YU]/g, "V")
+    .replace(/[/|!1L]/g, "I")
+    .replace(/[^IVXLCDM]/g, "");
+  if (cleaned === "") return null;
+  const value = romanToNumber(cleaned);
+  return value !== null && value >= 1 && value <= 60 ? value : null;
+}
+
+export function toRoman(value: number): string {
+  const table: readonly (readonly [number, string])[] = [
+    [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"],
+  ];
+  let rest = value;
+  let out = "";
+  for (const [n, symbol] of table) {
+    while (rest >= n) {
+      out += symbol;
+      rest -= n;
+    }
+  }
+  return out;
+}
+
+/** O título em versal da abertura ("NOCIONES SOBRE CONJUNTOS") como se escreve: "Nociones sobre conjuntos". */
+const sentenceCase = (text: string): string => {
+  const lower = text.toLowerCase().replace(/\s+/g, " ").trim();
+  return lower.charAt(0).toUpperCase() + lower.slice(1);
+};
+
+const isCaps = (text: string): boolean => {
+  const letters = text.replace(/[^\p{L}]/gu, "");
+  if (letters.length < 6) return false;
+  // Tabela de números romanos ("MMCCCXLIX 2349") e lixo de OCR são versal sem ser título.
+  if (/\d/.test(text) || text.length > 100) return false;
+  const inWords = text
+    .split(/\s+/)
+    .map((word) => word.replace(/[^\p{L}]/gu, ""))
+    .filter((word) => word.length >= 3)
+    .reduce((sum, word) => sum + word.length, 0);
+  if (inWords < letters.length * 0.7) return false;
+  const upper = letters.replace(/[^\p{Lu}]/gu, "").length;
+  return upper / letters.length >= 0.85;
+};
+
+/** O texto de uma linha com os trechos juntos por espaço, como o tesseract os entrega. */
+const joinPieces = (pieces: readonly Piece[]): string => pieces.map((piece) => piece.text.trim()).join(" ").replace(/\s+/g, " ").trim();
+
+/**
+ * Lê uma página: tira o que não é texto do livro e devolve linhas.
+ *
+ * O que sai, e por qual régua (nenhuma delas usa confiança, que a camada do OCR não traz):
+ * - **rodapé** — o "www.FreeLibros.org" em corpo 139, abaixo de 95,5% da altura;
+ * - **cabeçalho corrente** — a faixa do alto, lida à parte (capítulo e página impressa);
+ * - **a aba e o círculo** — lidos como marca de bloco de exercícios, não como texto;
+ * - **lixo lateral** — trecho além da margem direita do texto (a faixa colorida vira "CA", "E",
+ *   "|") ou à esquerda da coluna de texto, e trecho de símbolos soltos, sem letra nem dígito;
+ * - **tamanho** — trecho em corpo menor que 12, que é ruído de textura da faixa.
+ */
+export function readPage(page: PageModel): ReadPage {
+  const { width: W, height: H } = page;
+  const pieces: Piece[] = page.lines
+    .flatMap((line) => line.spans)
+    .filter((span) => span.text.trim() !== "")
+    .map((span) => ({ text: span.text.trim(), x0: span.x0, x1: span.x1, y: span.baseline, size: span.size }));
+
+  const band = pieces.filter((piece) => piece.y < H * 0.075);
+  const body = pieces.filter((piece) => piece.y >= H * 0.075 && piece.y <= H * 0.955);
+
+  // A margem direita: onde a maioria dos trechos longos acaba. A faixa lateral fica depois dela.
+  // O trecho que começa depois de 85% da largura já é a faixa lateral: não conta para a margem.
+  const inside = body.filter((piece) => piece.x0 < W * 0.85);
+  const long = inside.filter((piece) => piece.text.length >= 14);
+  const right = inside.length >= 6 ? percentile(inside.map((piece) => piece.x1), 0.98) : W * 0.89;
+  const left = long.length >= 3 ? percentile(long.map((piece) => piece.x0), 0.05) : W * 0.1;
+
+  // A aba e o círculo, antes do corte de margem: ambos moram na faixa lateral.
+  const tabs: Tab[] = [];
+  const taken = new Set<Piece>();
+  for (const piece of body) {
+    const farRight = piece.x0 > W * 0.85;
+    const farLeft = piece.x0 < W * 0.16;
+    if (piece.text.length > 14 || (!farRight && !farLeft)) continue;
+    const exercise = isExerciseTab(piece.text);
+    if (!exercise && !isExampleTab(piece.text)) continue;
+    taken.add(piece);
+    // O número do círculo: dígitos sozinhos, acima da aba e na mesma faixa lateral.
+    const number = exercise
+      ? body
+          .filter(
+            (other) =>
+              /^\W*\d{1,3}\W*$/.test(other.text) &&
+              other.size >= 14 &&
+              Math.abs(other.x0 - piece.x0) <= 150 &&
+              other.y <= piece.y + 40 &&
+              other.y >= piece.y - 420,
+          )
+          .sort((a, b) => b.y - a.y)[0]
+      : undefined;
+    if (number) taken.add(number);
+    tabs.push({
+      kind: exercise ? "exercise" : "example",
+      y: piece.y,
+      x: piece.x0,
+      number: number ? Number.parseInt(number.text.replace(/\D/g, ""), 10) : null,
+    });
+  }
+
+  const kept = body.filter((piece) => {
+    if (taken.has(piece) || piece.size < 12) return false;
+    if (piece.x0 > right + W * 0.006) return false;
+    if (piece.x1 < left - W * 0.01) return false;
+    // Símbolos soltos, sem letra nem dígito, junto das bordas: a moldura da caixa é lida como "|".
+    if (!/[\p{L}\p{N}]/u.test(piece.text) && (piece.x1 - piece.x0 < W * 0.03) && (piece.x0 < W * 0.2 || piece.x0 > W * 0.8)) return false;
+    return true;
+  });
+
+  // Linhas: os trechos que dividem a linha de base. O fracionário solto (o "3" e o "8" de 3/8)
+  // fica na própria linha, curta, e é o sinal de matemática empilhada.
+  const tolerance = H * 0.005;
+  const rows: { y: number; pieces: Piece[] }[] = [];
+  for (const piece of [...kept].sort((a, b) => a.y - b.y || a.x0 - b.x0)) {
+    const row = rows.find((candidate) => Math.abs(candidate.y - piece.y) <= tolerance);
+    if (row) {
+      row.pieces.push(piece);
+      row.y = median(row.pieces.map((p) => p.y));
+    } else rows.push({ y: piece.y, pieces: [piece] });
+  }
+  const lines: OcrLine[] = rows
+    .sort((a, b) => a.y - b.y)
+    .map((row) => {
+      const sorted = [...row.pieces].sort((a, b) => a.x0 - b.x0);
+      const first = sorted[0]!;
+      // A barra da moldura que o OCR cola no começo do primeiro trecho: "| 1. Establecer…".
+      const cleaned = sorted.map((piece, index) =>
+        index === 0 ? { ...piece, text: piece.text.replace(/^[|!¡[\]{}\\/_~—–-]+\s*(?=\d)/, "") } : piece,
+      );
+      return {
+        y: row.y,
+        x0: first.x0,
+        x1: Math.max(...sorted.map((piece) => piece.x1)),
+        pieces: cleaned,
+        text: joinPieces(cleaned),
+      };
+    });
+
+  const boxes = colorBoxesOf(page);
+  // A caixa com aba em que o OCR não leu uma linha (grade de frações que ele não reconhece): sem uma
+  // linha, o laço nunca entraria nela e o Ejercicio sumiria da contagem. A linha vazia o faz entrar.
+  for (const box of boxes ?? []) {
+    if (box.tab && !lines.some((line) => line.y >= box.y0 && line.y <= box.y1)) {
+      lines.push({ y: box.y0 + (box.y1 - box.y0) * 0.1, x0: box.x0, x1: box.x1, pieces: [], text: "" });
+    }
+  }
+  lines.sort((a, b) => a.y - b.y);
+
+  const gaps = lines.slice(1).map((line, index) => line.y - (lines[index]?.y ?? line.y)).filter((gap) => gap >= 22 && gap <= 90);
+  const step = median(gaps) || 34;
+
+  const headerText = joinPieces([...band].sort((a, b) => a.x0 - b.x0));
+  const headerRect: Rect = {
+    x0: Math.min(...band.map((piece) => piece.x0), W),
+    y0: Math.max(0, Math.min(...band.map((piece) => piece.y - piece.size), H) - 4),
+    x1: Math.max(...band.map((piece) => piece.x1), 0),
+    y1: Math.max(...band.map((piece) => piece.y + 8), 0),
+  };
+
+  return {
+    pageNumber: page.pageNumber,
+    width: W,
+    height: H,
+    header: band.length > 0 ? parseHeader(headerText, headerRect) : null,
+    opening: findOpening(lines, W, H),
+    lines,
+    tabs,
+    step,
+    right,
+    boxes,
+  };
+}
+
+/** As caixas da análise de cor, quando ela rodou nesta página. */
+function colorBoxesOf(page: PageModel): ColorBox[] | null {
+  if (!page.graphics.some((graphic) => graphic.kind === "color-page")) return null;
+  const tabs = page.graphics.filter((graphic) => graphic.kind === "color-tab");
+  return page.graphics
+    .filter((graphic) => graphic.kind === "color-box")
+    .map((box) => ({
+      x0: box.x0,
+      y0: box.y0,
+      x1: box.x1,
+      y1: box.y1,
+      tab: tabs.some((tab) => Math.abs(tab.y0 - box.y0) < page.height * 0.03 && (Math.abs(tab.x1 - box.x1) < page.width * 0.05 || Math.abs(tab.x0 - box.x0) < page.width * 0.05)),
+    }))
+    .sort((a, b) => a.y0 - b.y0);
+}
+
+/** "CAPÍTULO V Relaciones de igualdad y desigualdad 51" → capítulo 5. As páginas pares trazem "BALDOR ARITMÉTICA". */
+function parseHeader(text: string, rect: Rect): PageHeader | null {
+  const match = /^(\S+)\s+(\S+)\s*(.*)$/.exec(fold(text));
+  if (!match || similarity(match[1] ?? "", "CAPITULO") < 0.7) return null;
+  // O título acaba no primeiro trecho que não é palavra: o OCR lê o fio e a sombra do cabeçalho como "_—— . 7.".
+  const words: string[] = [];
+  for (const word of (match[3] ?? "").split(" ")) {
+    if (!/^[\p{L}\p{N}:,;()¿?-]+$/u.test(word) || !/\p{L}|^\d{1,4}$/u.test(word)) break;
+    words.push(word);
+  }
+  const title = words.join(" ").replace(/\s+\d{1,4}$/, "").trim();
+  return { chapter: readRoman(match[2] ?? ""), title: title === "" ? null : title, rect };
+}
+
+/**
+ * A abertura de capítulo: "Capítulo I" em corpo grande e, na linha seguinte, o título em versal.
+ * A ilustração de página inteira não deixa cabeçalho corrente, e é a única página do capítulo em
+ * que o rótulo aparece sozinho, longe do alto.
+ */
+function findOpening(lines: readonly OcrLine[], W: number, H: number): Opening | null {
+  for (const [index, line] of lines.entries()) {
+    if (line.y < H * 0.25) continue;
+    const match = /^(\S+)\s*(.*)$/.exec(fold(line.text));
+    if (!match || similarity(match[1] ?? "", "CAPITULO") < 0.75 || line.x0 > W * 0.3) continue;
+    const next = lines[index + 1];
+    if (!next || !isCaps(next.text)) continue;
+    return {
+      chapter: readRoman(match[2] ?? ""),
+      title: sentenceCase(next.text.replace(/^[^\p{L}]+/u, "")),
+      rect: { x0: Math.min(line.x0, next.x0), y0: line.y - 50, x1: Math.max(line.x1, next.x1), y1: next.y + 14 },
+    };
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Itens, âncoras e a resposta
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * O número do item no começo do trecho, com o lixo que o OCR deixa na frente ("— 11.", "| 1."):
+ * "6." (o certo), "1," (vírgula), ".": o número se perdeu mas o ponto ficou — o item é o da posição.
+ * O "1.200es2?" da grade vem com o dígito colado no ponto; ele só vale se o número bater com a
+ * sequência (`tight`).
+ */
+const ANCHOR = /^[^\p{L}\p{N}¿¡(]{0,3}\s*(\d{1,3})?\s*([.,])/u;
+const EXAMPLE_START = /^\W{0,3}\s*\d{1,3}\s*\)\s*\S/u;
+
+interface Anchor {
+  /** O número que o OCR leu; `null` quando o ponto ficou e o número não. */
+  readonly read: number | null;
+  /** O dígito veio colado no ponto ("1.200"): só vale se bater com a sequência. */
+  readonly tight: boolean;
+  /** Quantos caracteres do trecho são o número, o ponto e o lixo antes deles. */
+  readonly prefix: number;
+}
+
+function anchorOf(piece: Piece): Anchor | null {
+  const match = ANCHOR.exec(piece.text);
+  if (!match) return null;
+  const read = match[1] ? Number.parseInt(match[1], 10) : null;
+  const after = piece.text.slice(match[0].length);
+  const rest = after.trim();
+  // Sem número, só vale se o que vem depois é palavra: "..." e ".," não abrem item.
+  if (read === null && !/^[\p{L}¿¡(]/u.test(rest)) return null;
+  // O ponto final de frase de uma linha que só traz um número ("20.") não é âncora.
+  if (read !== null && rest === "" && piece.text.length > 5) return null;
+  return { read, tight: read !== null && /^\d/.test(after), prefix: match[0].length };
+}
+
+/**
+ * O "R." que abre a resposta, e onde ele fica no texto. O OCR o entrega como "R.", como "R" sem
+ * ponto colado ao resultado ("R1%", "R3<5") ou mal lido ("BR", "HR"): a forma com ponto é a segura;
+ * a sem ponto só vale colada a dígito, "$" ou sinal. A que o OCR estragou fica sem marca, e o item
+ * diz isso na evidência — a revisão vê, e a aprovação não inventa uma resposta.
+ */
+export function findAnswerMark(text: string): { readonly start: number; readonly end: number } | null {
+  const strict = /(?:^|[\s—–-])(R\s?\.)(?=\s|[\p{N}$¿(−-]|\p{L}|$)/u.exec(text);
+  if (strict) {
+    const start = strict.index + strict[0].length - strict[1]!.length;
+    return { start, end: start + strict[1]!.length };
+  }
+  const loose = /(?:^|[\s—–-])(R)\s?(?=[\p{N}$<>=])/u.exec(text);
+  if (loose) {
+    const start = loose.index + loose[0].length - (loose[0].endsWith(" ") ? 2 : 1);
+    return { start: Math.max(loose.index, start), end: loose.index + loose[0].length };
+  }
+  return null;
+}
+
+export const hasAnswerMark = (text: string): boolean => findAnswerMark(text.replace(/\s+/g, " ")) !== null;
+
+// ---------------------------------------------------------------------------------------------
+// Matemática que o OCR estraga
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Por que o item vai à visão: a lista de sinais que a camada do OCR dá, cada um com a razão por
+ * escrito (a revisão a mostra). Vazia, o texto do OCR vale como está.
+ *
+ * Os sinais, medidos nas páginas de amostra (a medição está no teste):
+ * - **fração empilhada**: o numerador e o denominador saem como linhas curtas de dígitos, soltas;
+ * - **a barra da fração** lida como símbolo entre palavras: "los : de mi dinero", "los - de";
+ * - **expressão numérica**: mais de metade do enunciado é dígito e operador, e o OCR troca ÷ por
+ *   "-" e × por "x" sem avisar — a conta sai errada e legível;
+ * - **potência e raiz**: o expoente vira "*", "?", aspas ("13* = 2,197"), e √ vira lixo;
+ * - **glifo próprio da matemática**: ℓ, ′, ″, ², ³, √, π, ≤, ≥, ≠, ±, ÷, ½.
+ *
+ * Variável solta ("x", "n", "m") e sinal de relação (<, >, =) **não** ligam: o tesseract os lê bem,
+ * e mandar à visão todo exercício de "x < 34" gastaria a hora de GPU de ~3 mil itens. O grau (°) e
+ * a moeda ($) também ficam de fora.
+ */
+export function mathSignals(text: string, orphans: number): readonly string[] {
+  const reasons: string[] = [];
+  if (orphans > 0) reasons.push(`${orphans} linha(s) curta(s) de dígitos soltas: numerador e denominador de fração empilhada`);
+
+  const flat = text.replace(/\s+/g, " ");
+  const mark = findAnswerMark(flat);
+  const statement = mark === null ? flat : flat.slice(0, mark.start);
+  const prose = statement.replace(/^\s*\d{1,3}\s*[.,]\s*/, "");
+
+  if (
+    /\p{L}{2,}\s[:;>~|*"'‘’“”]\s\p{L}{2,}/u.test(flat) ||
+    /\p{L}{2,}\s[-—–]\s(?:de|del)\b/u.test(flat) ||
+    // A fração entre o artigo e o "de" lida como letra ou pontuação solta: "los í de un rollo",
+    // "los u del total", "los : de mi dinero", "equivalen a los - de". Letra solta entre "los/las" e a
+    // preposição não existe em espanhol, e é o que sobra de um numerador e um denominador.
+    /\b(?:los|las|a los|a las|de los|de las|con los|con las)\s+(?:[^\s\p{L}\d]|[íìúùóòáàéèaeiouIEAUO])\s+(?:de|del|que|y|en)\b/u.test(flat)
+  ) {
+    reasons.push("símbolo solto entre palavras: a barra de uma fração lida como pontuação");
+  }
+  if (/[√ℓπ∞≤≥≠±÷½¼¾⅓⅔²³′″]/u.test(flat)) reasons.push("glifo de matemática que o OCR não garante");
+  // O expoente que o OCR lê como símbolo: "13* = 2,197", "2?=8", "cm*" (cm³), "varas”" (varas²).
+  if (/\d[*”"](?=\s|=|\d|$)|\d\?(?=[=\d])|\b\p{L}{1,4}[*”](?=[\s.,;]|$)/u.test(prose)) reasons.push("expoente lido como símbolo");
+  if (/\^|√/.test(flat)) reasons.push("potência ou raiz no texto");
+  // "200es2": o OCR não separou as palavras do número, e o que ele leu entre eles é palpite.
+  if (/\d[A-Za-z]{1,2}\d/.test(prose)) reasons.push("dígitos e letras colados: o OCR não separou os termos");
+
+  const compact = prose.replace(/\s/g, "");
+  const mathChars = (compact.match(/[0-9+\-−×x÷:*/()=<>.,%$]/g) ?? []).length;
+  const operators = (compact.match(/[+\-−×÷*/]|(?<=\d)x(?=\d|\()/g) ?? []).length;
+  if (compact.length >= 5 && operators >= 2 && mathChars / compact.length >= 0.6) {
+    reasons.push("expressão numérica: o OCR confunde ÷, × e − sem avisar");
+  }
+  return reasons;
+}
+
+// ---------------------------------------------------------------------------------------------
+// A estrutura: capítulos, seções, blocos de exercícios, itens
+// ---------------------------------------------------------------------------------------------
+
+interface Cell {
+  readonly pieces: Piece[];
+  readonly anchor: Anchor | null;
+}
+
+interface Extent {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
+interface ItemDraft {
+  number: number;
+  column: number;
+  pageNumber: number;
+  texts: string[];
+  slices: Map<number, Extent>;
+  orphans: number;
+  hasAnswer: boolean;
+  /** O número foi corrigido pela sequência: o OCR não o leu, ou o leu fora de ordem. */
+  repaired: boolean;
+  /** A caixa inteira virou este item, porque o OCR não sustentou nenhum número (a grade de frações). */
+  notSegmented?: boolean;
+  /** Onde o número do item está na página: a âncora da grade (`fillLattice`). */
+  anchorX?: number;
+  anchorY?: number;
+  /** O item não veio do OCR: a grade o deu pela posição (linha e coluna), e o recorte é o que importa. */
+  fromLattice?: boolean;
+}
+
+interface GroupDraft {
+  key: string;
+  number: number | null;
+  numberFrom: "ocr" | "sequência" | "cor" | "desconhecido";
+  pageNumber: number;
+  instruction: string;
+  fromTab: boolean;
+  items: ItemDraft[];
+  slices: Map<number, Extent>;
+  /** O número que o OCR leu no círculo da aba, só para conferir com a contagem das abas. */
+  ocrNumber?: number | null;
+  /** O texto de cada linha da caixa, para o caso de o OCR não sustentar nenhum item. */
+  rawTexts?: string[];
+  rawBox?: { readonly pageNumber: number; readonly extent: Extent; readonly whole?: boolean }[];
+}
+
+type Node =
+  | { readonly type: "draft"; readonly draft: DraftItem }
+  | { readonly type: "group"; readonly group: GroupDraft; readonly parentKey: string | null };
+
+interface PageGeometry {
+  readonly pageNumber: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** O retângulo com uma folga, preso à página: a visão precisa da borda do que lê. */
+function padded(extent: Extent, page: PageGeometry): Rect {
+  const padX = page.width * 0.012;
+  const padY = page.height * 0.004;
+  return { x0: extent.x0 - padX, x1: extent.x1 + padX, y0: extent.y0 - padY, y1: extent.y1 + padY };
+}
+
+const regionsOf = (slices: ReadonlyMap<number, Extent>, geometry: ReadonlyMap<number, PageGeometry>): ProposedRegion[] =>
+  [...slices.keys()]
+    .sort((a, b) => a - b)
+    .flatMap((pageNumber, index) => {
+      const page = geometry.get(pageNumber);
+      const extent = slices.get(pageNumber);
+      return page && extent
+        ? [{ pageNumber, box: toNormalizedBox(padded(extent, page), page), role: index === 0 ? ("PRIMARY" as const) : ("CONTINUATION" as const) }]
+        : [];
+    });
+
+function grow(target: Map<number, Extent>, pageNumber: number, rect: Extent): void {
+  const current = target.get(pageNumber);
+  target.set(
+    pageNumber,
+    current
+      ? { x0: Math.min(current.x0, rect.x0), x1: Math.max(current.x1, rect.x1), y0: Math.min(current.y0, rect.y0), y1: Math.max(current.y1, rect.y1) }
+      : { ...rect },
+  );
+}
+
+/**
+ * O que fazer com a linha que vem depois de um item com resposta e não abre com número.
+ *
+ * O bloco acaba no fim da caixa amarela, e o OCR não dá a caixa. O que se vê:
+ * - o exemplo resolvido ("1) Efectuar…", "2) …"), o título em versal e o vão maior que duas
+ *   entrelinhas e meia **fecham** o bloco;
+ * - uma linha **curta**, ou que começa em minúscula, é a resposta que deu a volta ("J., 27 a");
+ * - uma linha longa que começa em maiúscula e está **no recuo do texto do bloco** é o item seguinte
+ *   com o número perdido pelo OCR — comum: o dígito pequeno e cinza some, e o texto fica; fora do
+ *   recuo é teoria (o enunciado em negrito de um problema resolvido começa 20 pt antes).
+ */
+function afterAnswer(
+  line: OcrLine,
+  previous: OcrLine | undefined,
+  step: number,
+  indent: number | null,
+  width: number,
+  answered: boolean,
+): "end" | "item" | "continue" {
+  if (EXAMPLE_START.test(line.text) || isCaps(line.text)) return "end";
+  if (previous && line.y - previous.y > step * 2.5) return "end";
+  if (!answered || indent === null) return "continue";
+  // O número perdeu-se por inteiro, ou virou uma letra ("e De 75°…"): a linha começa um pouco antes
+  // do recuo, no lugar do número, e o texto vem depois dele.
+  const hanging = line.x0 < indent - width * 0.012 && line.x0 > indent - width * 0.07;
+  if (hanging && /^\S{1,2}\s+[¿¡"(]?\p{Lu}/u.test(line.text) && line.text.length >= 20) return "item";
+  if (!/^[¿¡"(]?\p{Lu}/u.test(line.text) || line.text.length < 28) return "continue";
+  return Math.abs(line.x0 - indent) <= width * 0.014 ? "item" : "end";
+}
+
+/** A linha como células: um trecho que abre com número abre uma célula; o resto continua a anterior. */
+function cellsOf(line: OcrLine): Cell[] {
+  const cells: Cell[] = [];
+  for (const [index, piece] of line.pieces.entries()) {
+    const anchor = anchorOf(piece);
+    const previous = line.pieces[index - 1];
+    // Duas âncoras na mesma linha de base só são dois itens se há vão entre elas e o trecho de
+    // antes acaba como resposta ou frase: "3.5" e "2,5" dentro do texto são decimais.
+    const apart = previous === undefined || piece.x0 - previous.x1 > 12;
+    const last = cells.at(-1);
+    if (anchor && apart && (index === 0 || /[\p{L}\p{N}.?!:;)%$]$/u.test(previous?.text ?? ""))) cells.push({ pieces: [piece], anchor });
+    else if (last) last.pieces.push(piece);
+    else cells.push({ pieces: [piece], anchor: null });
+  }
+  return cells;
+}
+
+/**
+ * As colunas da página, pelas linhas que trazem dois ou mais números lado a lado (a grade). Sem
+ * nenhuma, a página tem uma coluna só — e um item que começa mais à direita, no meio da página,
+ * não cria coluna: a lista centrada das somas é uma coluna recuada, não duas.
+ */
+function columnStarts(rows: readonly (readonly Cell[])[], width: number): number[] {
+  const xs = rows.flatMap((row) => {
+    const anchors = row.filter((cell) => cell.anchor !== null);
+    return anchors.length >= 2 ? anchors.map((cell) => cell.pieces[0]!.x0) : [];
+  });
+  if (xs.length === 0) return [];
+  const sorted = [...xs].sort((a, b) => a - b);
+  const clusters: number[][] = [[sorted[0]!]];
+  for (const x of sorted.slice(1)) {
+    const last = clusters.at(-1)!;
+    if (x - last[last.length - 1]! > width * 0.12) clusters.push([x]);
+    else last.push(x);
+  }
+  return clusters.map((cluster) => Math.min(...cluster));
+}
+
+const columnOf = (starts: readonly number[], x: number, width: number): number => {
+  let found = 0;
+  starts.forEach((start, index) => {
+    if (x >= start - width * 0.04) found = index;
+  });
+  return found;
+};
+
+interface WalkState {
+  chapterNumber: number | null;
+  chapterTitle: string | null;
+  chapterKey: string | null;
+  chapterPage: number;
+  sectionKey: string | null;
+  lastExercise: number | null;
+  group: GroupDraft | null;
+  keys: Set<string>;
+  runStartsAtBook: boolean;
+}
+
+/** O número do bloco: o do círculo quando a sequência o confirma, senão o seguinte ao último. */
+function exerciseNumber(state: WalkState, ocr: number | null, byColor = false): { value: number | null; from: GroupDraft["numberFrom"] } {
+  const last = state.lastExercise;
+  // Pela cor, cada aba é um Ejercicio e a numeração é contínua (1 a 363): conta-se. O círculo lido
+  // pelo OCR só confere — e só dá o número da primeira aba de uma varredura que não começa no livro.
+  if (byColor) {
+    if (last !== null) return { value: last + 1, from: "cor" };
+    if (ocr !== null) return { value: ocr, from: "ocr" };
+    return state.runStartsAtBook ? { value: 1, from: "cor" } : { value: null, from: "desconhecido" };
+  }
+  if (ocr !== null && (last === null || (ocr > last && ocr <= last + 3))) return { value: ocr, from: "ocr" };
+  if (last !== null) return { value: last + 1, from: "sequência" };
+  return state.runStartsAtBook ? { value: 1, from: "sequência" } : { value: null, from: "desconhecido" };
+}
+
+/**
+ * A instrução comum, das linhas que ficaram logo acima do item 1.
+ *
+ * Com aba, é tudo o que está colado ao item (o vão para a linha anterior é pequeno), mesmo sem dois
+ * pontos: "Decir, por simple inspección, ¿qué % de" + "200 es 2?" é uma frase só. Sem aba, só se a
+ * linha acaba em dois pontos, que é como o livro anuncia ("Efectuar:") — sem isso, a última linha
+ * da teoria viraria instrução.
+ */
+function instructionOf(pending: readonly OcrLine[], anchorY: number, step: number, hasTab: boolean): string {
+  const picked: OcrLine[] = [];
+  let below = anchorY;
+  for (const line of [...pending].reverse()) {
+    if (below - line.y > step * 1.9 || line.text.length > 160 || findAnswerMark(line.text) !== null) break;
+    picked.unshift(line);
+    below = line.y;
+  }
+  const text = picked
+    .map((line) => line.text)
+    .join(" ")
+    .replace(/^[|!¡[\]\s]+/, "")
+    .replace(/[|]+\s*$/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  // Um enunciado com a resposta colada ("…uniformidad? Rm-p=n-q") é um item sem número, não instrução.
+  if (text === "" || /\?\s*$/.test(text) || /[?.]\s*R\S/.test(text)) return "";
+  return hasTab || /:\s*$/.test(text) ? text : "";
+}
+
+/** O título em versal e as linhas em versal logo abaixo dele ("MANERA DE HALLAR EL CUBO…" / "SE CONOCE…"). */
+function sectionAt(rows: readonly OcrLine[], at: number, step: number): { title: string; rect: Rect; last: number } | null {
+  const first = rows[at];
+  if (!first || !isCaps(first.text)) return null;
+  let last = at;
+  while (rows[last + 1] && isCaps(rows[last + 1]!.text) && rows[last + 1]!.y - rows[last]!.y <= step * 1.7) last++;
+  const lines = rows.slice(at, last + 1);
+  return {
+    title: sentenceCase(lines.map((line) => line.text.replace(/^[^\p{L}]+/u, "")).join(" ")),
+    rect: {
+      x0: Math.min(...lines.map((line) => line.x0)),
+      x1: Math.max(...lines.map((line) => line.x1)),
+      y0: first.y - step * 0.8,
+      y1: rows[last]!.y + step * 0.4,
+    },
+    last,
+  };
+}
+
+/**
+ * O número que o item leva: o que o OCR leu, quando cabe na sequência do bloco; senão, o seguinte
+ * ao último da mesma coluna. Na grade, a leitura é por linha e a numeração por coluna ("1 4", "2 5"
+ * e "3 6"): um número ainda não usado vale mesmo fora de ordem.
+ */
+function pickNumber(group: GroupDraft, anchor: Anchor | null, column: number, multi: boolean): { number: number; repaired: boolean } | null {
+  const used = new Set(group.items.map((item) => item.number));
+  const max = Math.max(0, ...used);
+  const read = anchor?.read ?? null;
+  const tight = anchor?.tight ?? false;
+
+  if (group.items.length === 0) {
+    const first = read !== null && read >= 1 && read <= 3 && !tight ? read : 1;
+    return tight && read !== 1 ? null : { number: first, repaired: read !== first };
+  }
+  if (read !== null && read >= 1 && !used.has(read)) {
+    if (tight) return read === max + 1 || (multi && read <= max + 40) ? { number: read, repaired: false } : null;
+    // Na grade o número salta de uma coluna para a outra (de 1 a 11), mas não passa de umas quatro colunas.
+    if ((multi && read <= max + 40) || read <= max + 8) return { number: read, repaired: false };
+  }
+  // O decimal colado ("1,200") que não cabe na sequência é texto, não item.
+  if (tight) return null;
+  // Reparo: o seguinte ao último da coluna, e se já estiver em uso, ao maior do bloco.
+  const inColumn = [...group.items].reverse().find((item) => item.column === column);
+  let candidate = (inColumn?.number ?? max) + 1;
+  while (used.has(candidate)) candidate++;
+  return { number: candidate, repaired: true };
+}
+
+/**
+ * O próximo item emendado no texto do anterior, depois da resposta: "R. 1 dam 603 m 10. 89,306 km".
+ * Devolve onde ele começa, o número lido e quanto do texto é o número e o ponto.
+ */
+function embeddedAnchor(text: string, used: ReadonlySet<number>): { index: number; read: number; prefix: number } | null {
+  const mark = findAnswerMark(text);
+  if (mark === null) return null;
+  const max = Math.max(0, ...used);
+  // "10. 89,306": o número, o ponto e um espaço. Ou "— 22 600es" / "— 24.600es", o travessão que o
+  // livro põe entre as colunas da grade, com o número sem o ponto ou com o dígito colado.
+  const patterns = [/(?<=\s)(\d{1,3})\s*[.,]\s+(?=\S)/g, /[—–-]\s*(\d{1,3})\s*[.,]?\s*(?=\d)/g];
+  const found: { index: number; read: number; prefix: number }[] = [];
+  for (const pattern of patterns) {
+    pattern.lastIndex = mark.end;
+    for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+      const read = Number.parseInt(match[1]!, 10);
+      if (read >= 2 && !used.has(read) && read <= max + 40) {
+        found.push({ index: match.index, read, prefix: match[0].length });
+        break;
+      }
+    }
+  }
+  return found.sort((x, y) => x.index - y.index)[0] ?? null;
+}
+
+/** O bloco de exercícios abre na aba, ou no item 1 com um "R." logo adiante (a teoria não tem "R."). */
+function opensGroup(rows: readonly (readonly Cell[])[], at: number, anchor: Anchor, hasTab: boolean): boolean {
+  if (hasTab) return anchor.read === null || anchor.read <= 3;
+  if ((anchor.read !== 1 && anchor.read !== 2) || anchor.tight) return false;
+  const ahead = rows.slice(at, at + 14);
+  const text = ahead.map((row) => row.map((cell) => cell.pieces.map((piece) => piece.text).join(" ")).join(" ")).join(" ");
+  const next = (number: number) => ahead.slice(1).some((row) => row.some((cell) => cell.anchor?.read === number));
+  // Com resposta no próprio item, ou com o item seguinte logo abaixo: nem todo bloco traz o "R."
+  // (há blocos só de enunciados), e a lista numerada de teoria quase nunca chega ao 2 em linhas
+  // seguidas. O bloco que abre no 2 é o que perdeu o "1." para o OCR (o enunciado em tabela).
+  return anchor.read === 1 ? hasAnswerMark(text) || next(2) : next(3);
+}
+
+/**
+ * A grade de itens que o OCR não sustenta: dois, três ou quatro itens por linha, numerados por
+ * coluna ("1 a 10" na primeira, "11 a 20" na segunda), cada um uma fração empilhada. O OCR lê o
+ * número de alguns e perde o resto — mas a grade é regular, e a posição dos que ele leu dá a dos que
+ * perdeu.
+ *
+ * O que se mede, só dos itens que têm âncora na mesma página: as linhas por coluna `R` (a diferença
+ * entre os números de dois itens na mesma altura, em colunas vizinhas), a altura de cada linha e o
+ * começo de cada coluna. Cada número que falta de 1 ao maior ganha um item com a célula da grade como
+ * região — e os que o OCR achou também passam a ter a célula, e não só a linha de texto, porque a
+ * fração empilhada ocupa mais que a linha. Só dispara com ao menos duas colunas e três linhas
+ * medidas: uma lista de uma coluna não tem grade.
+ */
+export function fillLattice(group: GroupDraft, page: { readonly pageNumber: number; readonly width: number; readonly height: number }): void {
+  // Número acima de 120 em bloco de grade é leitura errada do OCR, e não entra na medida.
+  const placed = group.items.filter((item) => item.anchorX !== undefined && item.anchorY !== undefined && item.pageNumber === page.pageNumber && !item.notSegmented && item.number <= 120);
+  if (placed.length < 4) return;
+  const sameRow = page.height * 0.012;
+  const apart = page.width * 0.1;
+
+  const steps: number[] = [];
+  for (const a of placed) {
+    for (const b of placed) {
+      if (b.number <= a.number || Math.abs(a.anchorY! - b.anchorY!) > sameRow || b.anchorX! - a.anchorX! < apart) continue;
+      steps.push(b.number - a.number);
+    }
+  }
+  if (steps.length < 2) return;
+  const counts = new Map<number, number>();
+  for (const step of steps) counts.set(step, (counts.get(step) ?? 0) + 1);
+  const [rows, support] = [...counts.entries()].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0]!;
+  if (rows < 3 || rows > 25 || support < 2) return;
+
+  // As colunas e as linhas medidas.
+  const colOf = (n: number) => Math.floor((n - 1) / rows);
+  const rowOf = (n: number) => (n - 1) % rows;
+  const colX = new Map<number, number[]>();
+  const rowY = new Map<number, number[]>();
+  for (const item of placed) {
+    (colX.get(colOf(item.number)) ?? colX.set(colOf(item.number), []).get(colOf(item.number))!).push(item.anchorX!);
+    (rowY.get(rowOf(item.number)) ?? rowY.set(rowOf(item.number), []).get(rowOf(item.number))!).push(item.anchorY!);
+  }
+  const mean = (values: readonly number[]) => values.reduce((sum, v) => sum + v, 0) / values.length;
+  const knownRows = [...rowY.keys()].sort((a, b) => a - b);
+  const knownCols = [...colX.keys()].sort((a, b) => a - b);
+  if (knownRows.length < 3 || knownCols.length < 2) return;
+  const pitchOf = (known: readonly number[], at: (k: number) => number) => {
+    const per = known.slice(1).map((k, i) => (at(k) - at(known[i]!)) / (k - known[i]!));
+    return per.length > 0 ? median(per) : 0;
+  };
+  const rowPitch = pitchOf(knownRows, (r) => mean(rowY.get(r)!));
+  const colPitch = pitchOf(knownCols, (c) => mean(colX.get(c)!));
+  if (rowPitch < page.height * 0.02 || colPitch < page.width * 0.1) return;
+  const yOf = (r: number) => (rowY.has(r) ? mean(rowY.get(r)!) : mean(rowY.get(knownRows[0]!)!) + (r - knownRows[0]!) * rowPitch);
+  const xOf = (c: number) => (colX.has(c) ? mean(colX.get(c)!) : mean(colX.get(knownCols[0]!)!) + (c - knownCols[0]!) * colPitch);
+
+  // A última coluna completa a grade quando o OCR leu ao menos dois dos itens dela: o último pode ser
+  // o que se perdeu (a fração do canto). Parcial de verdade, a revisão apaga o que sobrar.
+  // Uma grade tem no máximo cinco colunas: o que passa disso é número lido errado.
+  const limit = rows * 5;
+  const known = group.items.filter((item) => item.number <= limit);
+  const lastCol = colOf(Math.max(...known.map((item) => item.number)));
+  const inLast = known.filter((item) => colOf(item.number) === lastCol && item.anchorX !== undefined).length;
+  const maxNumber = inLast >= 2 ? (lastCol + 1) * rows : Math.max(...known.map((item) => item.number));
+  const cell = (n: number): Extent => ({
+    x0: xOf(colOf(n)) - page.width * 0.015,
+    x1: xOf(colOf(n)) + colPitch - page.width * 0.03,
+    y0: yOf(rowOf(n)) - rowPitch * 0.55,
+    y1: yOf(rowOf(n)) + rowPitch * 0.45,
+  });
+  const have = new Map(group.items.map((item) => [item.number, item]));
+  for (let n = 1; n <= maxNumber; n++) {
+    const found = have.get(n);
+    const extent = cell(n);
+    if (found) {
+      // O item do OCR passa a ter a célula como região: a fração empilhada cabe nela.
+      if (found.pageNumber === page.pageNumber) {
+        const next = new Map(found.slices);
+        next.set(page.pageNumber, extent);
+        found.slices = next;
+      }
+      continue;
+    }
+    const slices = new Map<number, Extent>([[page.pageNumber, extent]]);
+    group.items.push({ number: n, column: colOf(n), pageNumber: page.pageNumber, texts: [], slices, orphans: 0, hasAnswer: false, repaired: true, fromLattice: true });
+    grow(group.slices, page.pageNumber, extent);
+  }
+}
+
+/** O número do bloco, e quanto se confia nele: a contagem das abas confere com o círculo, ou diverge dele. */
+function groupContinuity(group: GroupDraft): number {
+  if (group.numberFrom === "cor") return group.ocrNumber == null || !plausibleDivergence(group) ? (group.ocrNumber === group.number ? 0.98 : 0.9) : 0.55;
+  return group.numberFrom === "ocr" ? 0.95 : group.numberFrom === "sequência" ? 0.8 : 0.4;
+}
+
+/**
+ * O círculo lido diverge da contagem de um jeito que merece atenção: perto dela (de 1 a 6 de
+ * diferença), que é o que um bloco perdido ou a mais produz. O OCR lê o círculo errado quase sempre
+ * ("4", "1", "290" para o 28, o 142…): leitura longe da contagem é ruído, e não diz nada.
+ */
+const plausibleDivergence = (group: GroupDraft): boolean =>
+  group.ocrNumber != null && group.number !== null && group.ocrNumber !== group.number && Math.abs(group.ocrNumber - group.number) <= 6;
+
+function groupNumberEvidence(group: GroupDraft): string {
+  switch (group.numberFrom) {
+    case "cor":
+      if (group.ocrNumber == null) return "número pela contagem das abas (o círculo não foi lido pelo OCR)";
+      if (group.ocrNumber === group.number) return "número pela contagem das abas, e o círculo lido pelo OCR confere";
+      return plausibleDivergence(group)
+        ? `número pela contagem das abas; o círculo lido pelo OCR diz ${group.ocrNumber}, e diverge — confira`
+        : "número pela contagem das abas (o círculo lido pelo OCR está ilegível)";
+    case "ocr":
+      return "número do círculo lido e coerente com a sequência";
+    case "sequência":
+      return "número pela sequência dos blocos (o círculo não foi lido)";
+    default:
+      return "número desconhecido: a varredura começou no meio do livro";
+  }
+}
+
+/**
+ * Os itens, os blocos e a árvore de um livro inteiro.
+ *
+ * Uma máquina de estados sobre as páginas, em ordem: o capítulo vem do cabeçalho e da abertura; a
+ * seção, da linha em versal; o bloco abre na aba ou no item 1; o item abre no número; e cada linha
+ * entra no item aberto na coluna dela. O número do item é o que o OCR leu quando a sequência o
+ * confirma, e o seguinte ao último quando não (o dígito pequeno e cinza se perde com frequência); o
+ * número do bloco é o do círculo quando bate com a sequência, e o seguinte ao último quando não. O
+ * que a sequência decidiu sozinha fica marcado, e a confiança cai.
+ */
+function buildItems(pages: readonly PageModel[]): DraftItem[] {
+  const state: WalkState = {
+    chapterNumber: null,
+    chapterTitle: null,
+    chapterKey: null,
+    chapterPage: 0,
+    sectionKey: null,
+    lastExercise: null,
+    group: null,
+    keys: new Set(),
+    runStartsAtBook: (pages[0]?.pageNumber ?? 1) <= 45,
+  };
+  const nodes: Node[] = [];
+  const geometry = new Map<number, PageGeometry>();
+  const uniqueKey = (base: string): string => {
+    let key = base;
+    for (let n = 2; state.keys.has(key); n++) key = `${base}#${n}`;
+    state.keys.add(key);
+    return key;
+  };
+
+  const heading = (read: ReadPage, rect: Rect, draft: Omit<DraftItem, "regions" | "pageNumber" | "printedPage" | "lines" | "confidence" | "latex" | "needsMath" | "metadata">) => {
+    nodes.push({
+      type: "draft",
+      draft: {
+        ...draft,
+        pageNumber: read.pageNumber,
+        printedPage: null,
+        regions: [{ pageNumber: read.pageNumber, box: toNormalizedBox(rect, read), role: "PRIMARY" }],
+        latex: null,
+        needsMath: false,
+        confidence: 0,
+        metadata: {},
+        lines: [],
+      },
+    });
+  };
+
+  const openChapter = (read: ReadPage, chapter: number | null, title: string | null, rect: Rect, source: string, fromHeader = false) => {
+    const sameTitle = state.chapterTitle !== null && title !== null && similarity(state.chapterTitle, title) >= 0.6;
+    // O cabeçalho corrente só abre capítulo quando a abertura não foi lida (a ilustração de página
+    // inteira falhou no OCR): com título de verdade, o número seguinte ao do capítulo atual e um título
+    // bem diferente do dele. O cabeçalho sujo do OCR ("Division e Anta A ama", "Capítulo XIV" sem
+    // título) é o que mais gerava capítulo falso — 108 numa leitura que tem 55.
+    if (fromHeader && state.chapterKey !== null) {
+      const next = state.chapterNumber !== null && chapter === state.chapterNumber + 1;
+      const real = title !== null && title.length >= 8 && state.chapterTitle !== null && similarity(state.chapterTitle, title) < 0.45;
+      if (!(next && real)) return;
+    }
+    if (state.chapterKey !== null && (sameTitle || chapter === state.chapterNumber || (title === null && chapter === null))) return;
+    const previous = state.chapterNumber;
+    // O capítulo seguinte é o seguinte: a abertura traz o número em itálico grande, que o OCR erra
+    // (VII lido VIII, IX lido X), e uma varredura contínua não pula capítulo. O número lido só vale
+    // fora da sequência quando há um vão grande de páginas — uma amostra espalhada, ou um capítulo
+    // que o OCR não deixou ler — e então ele pode saltar um tanto proporcional ao vão.
+    const gap = read.pageNumber - state.chapterPage;
+    const allowed = gap >= 30 ? 2 + Math.ceil(gap / 8) : 1;
+    const fits = chapter !== null && (previous === null || (chapter > previous && chapter <= previous + allowed));
+    const number = fits ? chapter : previous === null ? chapter : previous + 1;
+    state.chapterNumber = number;
+    state.chapterPage = read.pageNumber;
+    state.chapterTitle = title;
+    state.sectionKey = null;
+    state.group = null;
+    const key = uniqueKey(`CHAPTER:${read.pageNumber}:${number ?? "?"}`);
+    state.chapterKey = key;
+    const roman = number === null ? null : toRoman(number);
+    const label = roman === null ? "Capítulo" : `Capítulo ${roman}`;
+    heading(read, rect, {
+      key,
+      parentKey: null,
+      kind: "CHAPTER",
+      originalLabel: label,
+      number: roman,
+      title,
+      text: [label, title ?? ""].join(" ").trim(),
+      confidenceParts: { pattern: fits ? 0.92 : 0.7, layout: 0.9 },
+      evidence: [source, fits ? "número romano lido" : "número pela sequência dos capítulos (o OCR não o leu)"],
+    });
+  };
+
+  for (const page of pages) {
+    const read = readPage(page);
+    geometry.set(read.pageNumber, { pageNumber: read.pageNumber, width: read.width, height: read.height });
+    const W = read.width;
+
+    if (read.opening) openChapter(read, read.opening.chapter, read.opening.title, read.opening.rect, "abertura de capítulo: rótulo grande e título em versal");
+    else if (read.header) openChapter(read, read.header.chapter, read.header.title, read.header.rect, "cabeçalho corrente da página", true);
+
+    const rows = read.lines.map(cellsOf);
+    const starts = columnStarts(rows, W);
+    const columnAt = (x: number) => columnOf(starts, x, W);
+    const examples = read.tabs.filter((tab) => tab.kind === "example");
+    const exerciseTabs = read.tabs.filter((tab) => tab.kind === "exercise");
+    const usedTabs = new Set<Tab>();
+
+    // O bloco que vinha da página anterior só continua se esta abre com um item, ou com a volta
+    // de uma resposta que quebrou de página.
+    const colored = read.boxes !== null;
+    if (state.group) {
+      if (read.boxes !== null) {
+        // Pela cor: o bloco continua se a primeira caixa da página não tem aba e começa no alto.
+        const top = read.boxes[0];
+        if (!top || top.tab || top.y0 > read.height * 0.15) state.group = null;
+      } else {
+        const first = rows[0]?.[0];
+        const continues = first?.anchor != null && !first.anchor.tight && first.anchor.read !== 1;
+        if (!continues && !/^\p{Ll}/u.test(first?.pieces[0]?.text ?? "")) state.group = null;
+      }
+    }
+    let currentBox = -1;
+
+    const open = new Map<number, ItemDraft>();
+    let previous: OcrLine | undefined;
+    let pending: OcrLine[] = [];
+    const consumed = new Set<number>();
+
+    const add = (item: ItemDraft, span: { readonly x0: number; readonly x1: number }, text: string, line: OcrLine, kind: "text" | "orphan") => {
+      const extent: Extent = {
+        x0: span.x0,
+        x1: span.x1,
+        y0: line.y - read.step * (kind === "orphan" ? 0.4 : 0.8),
+        y1: line.y + read.step * (kind === "orphan" ? 0.4 : 0.45),
+      };
+      grow(item.slices, read.pageNumber, extent);
+      if (state.group) grow(state.group.slices, read.pageNumber, extent);
+      if (kind === "orphan") {
+        item.orphans++;
+        return;
+      }
+      item.texts.push(text);
+      if (hasAnswerMark(item.texts.join(" "))) item.hasAnswer = true;
+    };
+
+    const section = (rowIndex: number): boolean => {
+      const found = state.chapterKey ? sectionAt(read.lines, rowIndex, read.step) : null;
+      const line = read.lines[rowIndex]!;
+      const insideOpening = read.opening !== null && line.y >= read.opening.rect.y0 && line.y <= read.opening.rect.y1;
+      if (!found || insideOpening || line.x0 > W * 0.25 || EXAMPLE_START.test(line.text)) return false;
+      if (state.chapterTitle !== null && similarity(state.chapterTitle, found.title) >= 0.8) return false;
+      for (let i = rowIndex; i <= found.last; i++) consumed.add(i);
+      state.sectionKey = uniqueKey(`SECTION:${read.pageNumber}:${rowIndex}`);
+      heading(read, found.rect, {
+        key: state.sectionKey,
+        parentKey: state.chapterKey,
+        kind: "SECTION",
+        originalLabel: null,
+        number: null,
+        title: found.title,
+        text: found.title,
+        confidenceParts: { pattern: 0.8, layout: 0.85 },
+        evidence: ["título em versal, fora de bloco de exercícios"],
+      });
+      return true;
+    };
+
+    /** O recuo do texto do bloco nesta página: onde começam as linhas que continuam um item. */
+    const indents: number[] = [];
+    const indentNow = (): number | null => {
+      if (indents.length > 0) return median(indents);
+      const hangs = [...(state.group?.items ?? [])].filter((item) => item.pageNumber === read.pageNumber).length;
+      return hangs > 0 ? hangX.at(-1)! + W * 0.021 : null;
+    };
+    const hangX: number[] = [];
+
+    /** Abre um item no grupo e devolve o rascunho: com número lido, ou com o que a sequência dá. */
+    const startItem = (group: GroupDraft, anchor: Anchor | null, column: number, multi: boolean, at: { readonly x: number; readonly y: number }): ItemDraft | null => {
+      const picked = pickNumber(group, anchor, column, multi);
+      if (picked === null) return null;
+      const item: ItemDraft = {
+        number: picked.number,
+        column,
+        pageNumber: read.pageNumber,
+        texts: [],
+        slices: new Map(),
+        orphans: 0,
+        hasAnswer: false,
+        repaired: picked.repaired,
+        anchorX: at.x,
+        anchorY: at.y,
+      };
+      open.set(column, item);
+      group.items.push(item);
+      return item;
+    };
+
+    for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+      const row = rows[rowIndex]!;
+      const line = read.lines[rowIndex]!;
+      if (consumed.has(rowIndex)) continue;
+
+      /*
+        Pela cor, a caixa manda: a linha fora de caixa é teoria (e fecha o bloco), a caixa com aba abre
+        um Ejercicio, a sem aba no alto da página continua o último, e a sem aba no meio da página é
+        exemplo resolvido — que não é exercício.
+      */
+      if (read.boxes !== null) {
+        // Caixas que se sobrepõem na altura da linha (um fundo amarelo maior sob a caixa do exercício):
+        // vale a que tem aba, e depois a menor.
+        const box = read.boxes
+          .map((candidate, index) => ({ candidate, index }))
+          .filter(({ candidate }) => line.y >= candidate.y0 && line.y <= candidate.y1 + read.step * 0.5)
+          .sort((a, b) => Number(b.candidate.tab) - Number(a.candidate.tab) || (a.candidate.x1 - a.candidate.x0) * (a.candidate.y1 - a.candidate.y0) - (b.candidate.x1 - b.candidate.x0) * (b.candidate.y1 - b.candidate.y0))[0]?.index ?? -1;
+        if (box < 0) {
+          state.group = null;
+          open.clear();
+          currentBox = -1;
+          pending = section(rowIndex) ? [] : [...pending.slice(-3), line];
+          previous = line;
+          continue;
+        }
+        if (box !== currentBox) {
+          currentBox = box;
+          open.clear();
+          indents.length = 0;
+          hangX.length = 0;
+          const shape = read.boxes[box]!;
+          if (shape.tab) {
+            // A aba abre o bloco; a instrução é o que a caixa traz antes do primeiro item.
+            const inBox: number[] = [];
+            for (let i = rowIndex; i < rows.length && read.lines[i]!.y <= shape.y1 + read.step * 0.5; i++) inBox.push(i);
+            const firstItem = inBox.find((i) => rows[i]!.some((cell) => cell.anchor !== null));
+            const before = (firstItem === undefined ? [] : inBox.filter((i) => i < firstItem)).map((i) => read.lines[i]!);
+            const instruction = firstItem === undefined ? "" : instructionOf(before, read.lines[firstItem]!.y, read.step, true);
+            if (instruction !== "") before.forEach((_, k) => consumed.add(inBox[k]!));
+            const ocr = read.tabs.find((tab) => tab.kind === "exercise" && Math.abs(tab.y - shape.y0) < read.height * 0.2)?.number ?? null;
+            const number = exerciseNumber(state, ocr, true);
+            const group: GroupDraft = {
+              key: uniqueKey(`EXERCISE_GROUP:${read.pageNumber}:${number.value ?? "?"}`),
+              number: number.value,
+              numberFrom: number.from,
+              ocrNumber: ocr,
+              pageNumber: read.pageNumber,
+              instruction,
+              fromTab: true,
+              items: [],
+              slices: new Map(),
+              rawTexts: [],
+              rawBox: [],
+            };
+            state.group = group;
+            group.rawBox!.push({ pageNumber: read.pageNumber, extent: { x0: shape.x0, x1: shape.x1, y0: shape.y0, y1: shape.y1 }, whole: true });
+            if (number.value !== null) state.lastExercise = number.value;
+            nodes.push({ type: "group", group, parentKey: state.sectionKey ?? state.chapterKey });
+            pending = [];
+            if (consumed.has(rowIndex)) continue;
+          } else if (!(state.group && box === 0)) {
+            state.group = null;
+          } else {
+            state.group.rawBox?.push({ pageNumber: read.pageNumber, extent: { x0: shape.x0, x1: shape.x1, y0: shape.y0, y1: shape.y1 }, whole: true });
+          }
+        }
+        if (!state.group) {
+          previous = line;
+          continue;
+        }
+      } else if (state.group && examples.some((tab) => line.y >= tab.y - 200)) {
+        state.group = null;
+        open.clear();
+      }
+
+      const anchors = row.filter((cell) => cell.anchor !== null);
+      const tab = exerciseTabs.find((candidate) => !usedTabs.has(candidate) && line.y >= candidate.y - 230 && line.y <= candidate.y + 400);
+      const first = anchors[0]?.anchor ?? null;
+
+      // Um bloco novo abre embaixo de outro que ainda estava aberto: o item 1 de novo.
+      if (!colored && state.group && first && !first.tight && first.read === 1 && state.group.items.some((item) => item.number === 1) && opensGroup(rows, rowIndex, first, tab !== undefined)) {
+        state.group = null;
+        open.clear();
+      }
+
+      let lostNumber = false;
+      if (colored) {
+        // Pela cor, a caixa já disse onde o bloco acaba: só o item de número perdido interessa.
+        if (anchors.length === 0 && state.group!.items.length > 0) {
+          const current = open.get(columnAt(line.x0)) ?? state.group!.items.at(-1);
+          lostNumber = afterAnswer(line, previous, read.step, indentNow(), W, current?.hasAnswer === true) === "item";
+        }
+      } else if (!state.group) {
+        if (first && opensGroup(rows, rowIndex, first, tab !== undefined)) {
+          const number = exerciseNumber(state, tab?.number ?? null);
+          const group: GroupDraft = {
+            key: uniqueKey(`EXERCISE_GROUP:${read.pageNumber}:${number.value ?? "?"}`),
+            number: number.value,
+            numberFrom: number.from,
+            pageNumber: read.pageNumber,
+            instruction: instructionOf(pending, line.y, read.step, tab !== undefined),
+            fromTab: tab !== undefined,
+            items: [],
+            slices: new Map(),
+            rawTexts: [],
+            rawBox: [],
+          };
+          if (tab) usedTabs.add(tab);
+          state.group = group;
+          open.clear();
+          indents.length = 0;
+          hangX.length = 0;
+          if (number.value !== null) state.lastExercise = number.value;
+          nodes.push({ type: "group", group, parentKey: state.sectionKey ?? state.chapterKey });
+          pending = [];
+        } else {
+          pending = section(rowIndex) ? [] : [...pending.slice(-3), line];
+          previous = line;
+          continue;
+        }
+      } else if (anchors.length === 0 && state.group.items.length > 0) {
+        const current = open.get(columnAt(line.x0)) ?? state.group.items.at(-1);
+        const verdict = afterAnswer(line, previous, read.step, indentNow(), W, current?.hasAnswer === true);
+        if (verdict === "end") {
+          state.group = null;
+          open.clear();
+          pending = section(rowIndex) ? [] : [line];
+          previous = line;
+          continue;
+        }
+        lostNumber = verdict === "item";
+      }
+
+      const group = state.group!;
+      if (colored) {
+        group.rawTexts?.push(line.text);
+        group.rawBox?.push({ pageNumber: read.pageNumber, extent: { x0: line.x0, x1: line.x1, y0: line.y - read.step * 0.8, y1: line.y + read.step * 0.45 } });
+      }
+      const spanOf = (pieces: readonly Piece[]) => ({ x0: Math.min(...pieces.map((piece) => piece.x0)), x1: Math.max(...pieces.map((piece) => piece.x1)) });
+      const usedNumbers = () => new Set(group.items.map((item) => item.number));
+
+      /**
+       * Põe o texto no item, e abre os itens que o OCR emendou nele: na grade de duas colunas o
+       * trecho "R. 1 dam³ 603 m³ 10. 89,306 km³" traz o fim de um item e o começo do seguinte.
+       * Só depois de uma resposta, e só um número ainda não usado seguido de ponto e espaço — o
+       * decimal ("5.6") e o número no meio da resposta não abrem item.
+       */
+      const feed = (target: ItemDraft, span: { x0: number; x1: number }, text: string) => {
+        const embedded = embeddedAnchor(text, usedNumbers());
+        if (embedded === null) {
+          add(target, span, text, line, "text");
+          return;
+        }
+        const width = Math.max(1, text.length);
+        const cut = span.x0 + ((span.x1 - span.x0) * embedded.index) / width;
+        add(target, { x0: span.x0, x1: cut }, text.slice(0, embedded.index).replace(/\s*[—–-]\s*$/, "").trim(), line, "text");
+        const column = columnAt(cut);
+        const next = startItem(group, { read: embedded.read, tight: false, prefix: embedded.prefix }, column, true, { x: cut, y: line.y });
+        if (next) feed(next, { x0: cut, x1: span.x1 }, `${next.number}. ${text.slice(embedded.index + embedded.prefix).trim()}`.trim());
+      };
+
+      if (lostNumber) {
+        // O número se perdeu inteiro, mas o item está no recuo do texto: é o seguinte da coluna.
+        const item = startItem(group, null, columnAt(line.x0), false, { x: line.x0, y: line.y });
+        if (item) {
+          const [head, ...rest] = row;
+          feed(item, spanOf(head!.pieces), `${item.number}. ${joinPieces(head!.pieces).replace(/^\S{1,2}\s+(?=\p{Lu})/u, "")}`);
+          for (const cell of rest) feed(item, spanOf(cell.pieces), joinPieces(cell.pieces));
+          previous = line;
+          continue;
+        }
+      }
+
+      for (const cell of row) {
+        const column = columnAt(cell.pieces[0]!.x0);
+        const text = joinPieces(cell.pieces);
+        const span = spanOf(cell.pieces);
+        // Na grade, o número que o OCR deixou sem o ponto: "— 22 600es100?" no começo da coluna.
+        const bare = cell.anchor === null && starts.length >= 2 ? /^[—–-]{0,2}\s*(\d{1,3})\s+(?=\S)/.exec(text) : null;
+        const bareRead = bare ? Number.parseInt(bare[1]!, 10) : null;
+        const anchor: Anchor | null =
+          cell.anchor ??
+          (bare && bareRead !== null && !usedNumbers().has(bareRead) && starts.some((start) => Math.abs(start - span.x0) <= W * 0.05)
+            ? { read: bareRead, tight: false, prefix: bare[0].length }
+            : null);
+        if (anchor) {
+          const item = startItem(group, anchor, column, anchors.length >= 2 || anchor !== cell.anchor, { x: span.x0, y: line.y });
+          if (item === null) {
+            // Um número que não cabe na sequência é texto do item aberto.
+            const target = open.get(column) ?? group.items.at(-1);
+            if (target) feed(target, span, text);
+            continue;
+          }
+          hangX.push(cell.pieces[0]!.x0);
+          feed(item, span, `${item.number}. ${text.slice(anchor.prefix).trim()}`.trim());
+        } else {
+          const target = open.get(column) ?? group.items.at(-1);
+          if (!target) continue;
+          const orphan = /^[\d.,]{1,5}$/.test(text);
+          // A linha só de dígitos é o numerador ou o denominador de uma fração empilhada.
+          if (orphan) add(target, span, text, line, "orphan");
+          else {
+            feed(target, span, text);
+            if (/^\p{Ll}/u.test(text)) indents.push(cell.pieces[0]!.x0);
+          }
+        }
+      }
+      previous = line;
+    }
+    // A grade que o OCR não sustentou inteira: os itens que faltam saem pela posição dos que ele leu.
+    for (const node of nodes) if (node.type === "group" && node.group.items.some((item) => item.pageNumber === read.pageNumber)) fillLattice(node.group, read);
+    // Pela cor, o bloco só passa para a página seguinte se a caixa vai até o pé desta.
+    const lastBox = read.boxes?.at(-1);
+    if (read.boxes !== null && state.group && !(lastBox && lastBox.y1 >= read.height * 0.9)) state.group = null;
+  }
+
+  // ---- Os rascunhos, na ordem do livro ----
+  const drafts: DraftItem[] = [];
+  for (const node of nodes) {
+    if (node.type === "draft") {
+      drafts.push(node.draft);
+      continue;
+    }
+    const { group } = node;
+    // A região do bloco é a da caixa amarela em cada página, não só a das linhas que o OCR leu.
+    for (const box of group.rawBox ?? []) if (box.whole) grow(group.slices, box.pageNumber, box.extent);
+    // A caixa em que o OCR não sustentou nenhum número (a grade de frações): a aba prova que há
+    // exercício, e a caixa inteira vira um item só — com o recorte à visão e a marca de que não foi
+    // segmentado, para a revisão dividir. Melhor um item sinalizado que um bloco que some.
+    if (group.items.length === 0 && (group.rawBox?.length ?? 0) > 0) {
+      const slices = new Map<number, Extent>();
+      for (const box of group.rawBox!) grow(slices, box.pageNumber, box.extent);
+      for (const [pageNumber, extent] of slices) grow(group.slices, pageNumber, extent);
+      group.items.push({
+        number: 1,
+        column: 0,
+        pageNumber: Math.min(...slices.keys()),
+        texts: group.rawTexts ?? [],
+        slices,
+        orphans: 0,
+        hasAnswer: false,
+        repaired: true,
+        notSegmented: true,
+      });
+    }
+    if (group.items.length === 0 || group.slices.size === 0) continue;
+    const label = group.number === null ? "Ejercicio" : `Ejercicio ${group.number}`;
+    drafts.push({
+      key: group.key,
+      parentKey: node.parentKey,
+      kind: "EXERCISE_GROUP",
+      originalLabel: label,
+      number: group.number === null ? null : String(group.number),
+      title: label,
+      pageNumber: Math.min(...group.slices.keys()),
+      printedPage: null,
+      regions: regionsOf(group.slices, geometry),
+      text: [label, group.instruction].filter((part) => part !== "").join("\n"),
+      latex: null,
+      needsMath: false,
+      confidence: 0,
+      confidenceParts: {
+        pattern: group.fromTab ? 0.92 : 0.75,
+        continuity: groupContinuity(group),
+      },
+      evidence: [
+        group.numberFrom === "cor"
+          ? "caixa amarela com aba vermelha, lida pela cor da página"
+          : group.fromTab
+            ? 'aba "Ejercicio" lida pelo OCR'
+            : "item 1 seguido de resposta (a aba não foi lida)",
+        groupNumberEvidence(group),
+      ],
+      metadata: group.instruction === "" ? {} : { instruction: group.instruction },
+      lines: [],
+    });
+
+    for (const item of [...group.items].sort((a, b) => a.number - b.number)) {
+      const text = item.texts.join("\n");
+      const reasons = item.fromLattice ? ["item pela grade: o OCR não o leu, e o recorte da célula é o que importa"] : item.notSegmented ? ["caixa inteira como um item: o OCR não sustentou os itens (grade?), e o recorte é o que importa"] : mathSignals(text, item.orphans);
+      const mark = item.hasAnswer;
+      drafts.push({
+        key: uniqueKey(`QUESTION:${item.pageNumber}:${group.key}:${item.number}`),
+        parentKey: group.key,
+        kind: "QUESTION",
+        originalLabel: `${item.number}.`,
+        number: String(item.number),
+        title: null,
+        pageNumber: item.pageNumber,
+        printedPage: null,
+        regions: regionsOf(item.slices, geometry),
+        text,
+        latex: null,
+        needsMath: reasons.length > 0,
+        confidence: 0,
+        confidenceParts: {
+          pattern: item.repaired ? 0.7 : 0.9,
+          layout: mark ? 0.9 : 0.6,
+          continuity: item.repaired ? 0.6 : 0.97,
+        },
+        evidence: [
+          item.fromLattice
+            ? "item pela posição na grade (linha e coluna), sem texto do OCR"
+            : item.notSegmented
+            ? "itens não segmentados: a caixa inteira é um item para dividir na revisão"
+            : item.repaired
+              ? "número do item pela sequência (o OCR não o leu)"
+              : "número lido, na sequência do bloco",
+          mark ? 'resposta "R." no próprio item' : 'sem "R.": a resposta não foi encontrada',
+          ...reasons.map((reason) => `visão: ${reason}`),
+        ],
+        metadata: {
+          ...(group.number === null ? {} : { exercise: String(group.number) }),
+          ...(group.instruction === "" ? {} : { instruction: group.instruction }),
+          ...(mark ? { answerMark: "R." } : {}),
+        },
+        lines: [],
+      });
+    }
+  }
+  return drafts;
+}
+
+// ---------------------------------------------------------------------------------------------
+// O perfil
+// ---------------------------------------------------------------------------------------------
+
+const CONTAINS: Readonly<Record<string, readonly ScanKind[]>> = {
+  ROOT: ["CHAPTER", "EXERCISE_GROUP", "QUESTION"],
+  CHAPTER: ["SECTION", "EXERCISE_GROUP"],
+  SECTION: ["EXERCISE_GROUP"],
+  // O item é uma questão por si: o grupo só a agrupa, e a instrução vai para dentro de cada uma.
+  EXERCISE_GROUP: ["QUESTION"],
+};
+
+export const bookBaldorAritmeticaV1: CaptureProfile = {
+  id: "book-baldor-aritmetica-v1",
+  version: 1,
+  label: "Baldor — Aritmética",
+  documentKind: "BOOK",
+  description:
+    'A Aritmética de Baldor (Nueva Imagen, 2012), em espanhol, lida do PDF pesquisável (OCR): capítulos, blocos "Ejercicio N" numerados de 1 a 363 pela aba vermelha, cada item uma questão com a resposta "R." no próprio texto.',
+  kinds: ["CHAPTER", "SECTION", "EXERCISE_GROUP", "QUESTION"],
+  settings: {
+    defaultQuestionType: "DISCURSIVE",
+    // A teoria (parágrafos numerados em medalhões) não é lida nesta versão: o foco são os exercícios.
+    emitContent: false,
+    autoAcceptThreshold: 0.85,
+  },
+
+  /*
+    A nota: três assinaturas que um livro de OCR não finge. A aba "Ejercicio" lida na margem, o
+    cabeçalho "CAPÍTULO <romano>" no alto da página e o "R." no meio das linhas. O texto de um
+    livro qualquer tem um deles; o Baldor tem os três, página após página.
+  */
+  score(sample) {
+    const paginas = Math.max(1, sample.length);
+    let abas = 0;
+    let cabecalhos = 0;
+    let baldor = 0;
+    let respostas = 0;
+    for (const page of sample) {
+      const read = readPage(page);
+      abas += read.tabs.filter((tab) => tab.kind === "exercise").length;
+      if (read.header || read.opening) cabecalhos++;
+      if (page.lines.some((line) => line.y0 < page.height * 0.075 && /BALDOR/i.test(stripAccents(line.text)))) baldor++;
+      if (read.lines.filter((line) => hasAnswerMark(line.text)).length >= 3) respostas++;
+    }
+    const sinais = abas * 2 + cabecalhos + baldor * 2 + respostas * 2;
+    return {
+      score: Math.min(1, sinais / (paginas * 2.5)),
+      evidence: `${abas} abas "Ejercicio", ${cabecalhos} cabeçalhos de capítulo, ${baldor} cabeçalhos "BALDOR" e ${respostas} páginas com "R." no meio das linhas em ${paginas} páginas`,
+    };
+  },
+
+  classifyLine: () => null,
+
+  canContain(parent, child) {
+    return (CONTAINS[parent ?? "ROOT"] ?? []).includes(child);
+  },
+
+  /*
+    A cor da página: a caixa amarela do exercício e a aba vermelha que a abre (`color-boxes.ts`). O
+    OCR lê a aba em metade das páginas e o número do círculo quase nunca; a cor os acha todos.
+    36 dpi bastam — a caixa é grande — e custam uma renderização leve por página.
+  */
+  pixelGraphics: { dpi: 36, analyze: colorGraphics },
+
+  buildItems,
+
+  buildSemanticPrompt: (input) =>
+    semanticPrompt(
+      input,
+      'O documento é a Aritmética de Baldor, digitalizada e lida por OCR, em espanhol: capítulo (CHAPTER), seção em versal (SECTION), bloco "Ejercicio N" (EXERCISE_GROUP) e item numerado com a resposta "R." no próprio texto (QUESTION).',
+    ),
+};

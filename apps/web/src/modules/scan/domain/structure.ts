@@ -140,7 +140,8 @@ function withoutFigures(full: ScanDocument, profile: CaptureProfile): { doc: Sca
 
   const figures = profile.kinds.includes("FIGURE")
     ? findFigures({
-        graphics: full.graphics,
+        // Os gráficos de cor (`color-*`) são de perfil que lê cor, e a figura não os conhece.
+        graphics: full.graphics.flatMap((g) => (g.kind === "image" || g.kind === "drawing" ? [{ ...g, kind: g.kind }] : [])),
         lines: full.lines,
         bodySize: full.style.bodySize,
         lineSpacing: full.style.lineSpacing,

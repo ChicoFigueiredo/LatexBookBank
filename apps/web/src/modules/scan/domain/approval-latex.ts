@@ -1020,3 +1020,63 @@ function withLatexSymbols(latex: string): string {
       : command;
   });
 }
+
+/**
+ * A resposta que o livro imprime no próprio item, depois de "R." (perfil `book-baldor-aritmetica-v1`).
+ *
+ * Na página, o enunciado e a resposta (em vermelho) dividem a linha: "Compro un reproductor… ¿cuánto
+ * tenía? R. $800". O recorte que o reconhecimento lê traz os dois, e o LaTeX volta com eles juntos.
+ * Aqui eles se separam: o enunciado vai ao enunciado, e o que vem depois do "R." vai à Resposta.
+ *
+ * O "R." tem as formas que a visão e o OCR dão: "R.", "\textbf{R.}", "$\mathbf{R.}$", e o "R" colado ao
+ * resultado ("R1%", "R3<5"). A busca é **fora da matemática** (`outsideMath`), para que um "R." dentro
+ * de "$…$" não corte a fórmula ao meio — o `$\textbf{R.}$` é desembrulhado antes. Devolve `null` quando
+ * não há marca, e o chamador diz isso (a questão vai para "Com problema"), em vez de inventar a resposta.
+ */
+const WRAPPED_MARK = /\$\s*\\(?:textbf|mathbf|mathrm|text)\s*\{\s*R\s*\.?\s*\}\s*\$|\\(?:textbf|mathbf|mathrm|text)\s*\{\s*R\s*\.?\s*\}/g;
+const BOOK_MARK = /(?:^|[\s—–-])(R\s?\.)(?=\s|[\p{N}$¿(−-]|\\|\p{L}|$)|(?:^|[\s—–-])(R)(?=\s?[\p{N}$<>=])/u;
+
+export function splitBookAnswer(source: string): { readonly statement: string; readonly answer: string } | null {
+  const plain = source.replace(WRAPPED_MARK, " R. ");
+  const masked = outsideMath(plain);
+  const match = BOOK_MARK.exec(masked);
+  if (!match) return null;
+  const mark = match[1] ?? match[2] ?? "R";
+  const start = match.index + match[0].length - mark.length;
+  const statement = plain.slice(0, start).replace(/[\s—–-]+$/, "").trim();
+  const answer = plain.slice(start + mark.length).trim();
+  return answer === "" || statement === "" ? null : { statement, answer };
+}
+
+/**
+ * O enunciado e a resposta de uma questão de livro que traz as duas coisas no mesmo item, com a
+ * instrução comum do bloco na frente.
+ *
+ * Dois dados do perfil viajam em `metadata`, como `questionType` e `figureKind`:
+ * - `instruction` — a frase que vale para todos os itens do bloco ("Hallar el m.c.d. de:"). É copiada
+ *   para o **começo do enunciado de cada questão**, para que ela valha sozinha, fora do bloco;
+ * - `answerMark` — o item traz "R." e a resposta vai depois dele.
+ *
+ * Sem nenhum dos dois, devolve o LaTeX como veio e nenhuma resposta: nada muda para os outros perfis.
+ */
+export function withBookParts(
+  item: ScanItem,
+  latex: QuestionLatex,
+): { readonly latex: QuestionLatex; readonly answerLatex: string; readonly flag: string | null } {
+  const instruction = typeof item.metadata["instruction"] === "string" ? item.metadata["instruction"].trim() : "";
+  const wantsAnswer = typeof item.metadata["answerMark"] === "string";
+  if (instruction === "" && !wantsAnswer) return { latex, answerLatex: "", flag: null };
+
+  let statement = latex.statementLatex;
+  let answerLatex = "";
+  let flag: string | null = null;
+  if (wantsAnswer) {
+    const split = splitBookAnswer(statement);
+    if (split) {
+      statement = split.statement;
+      answerLatex = split.answer;
+    } else flag = 'o item tem "R." mas a resposta não pôde ser separada do enunciado: confira';
+  }
+  if (instruction !== "") statement = `${escapeLatexText(instruction)} ${statement}`.trim();
+  return { latex: { ...latex, statementLatex: statement }, answerLatex, flag };
+}

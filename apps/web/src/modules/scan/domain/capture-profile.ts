@@ -1,7 +1,7 @@
 import type { QuestionType } from "@modules/questions/domain/question-type";
 
 import type { DocLine, ScanDocument } from "./document";
-import type { PageModel, TextLine } from "./page";
+import type { Graphic, PageModel, PagePixels, TextLine } from "./page";
 import type { ConfidenceParts, Diagnostic, ItemMetadataValue, ProposedItem, ScanKind } from "./proposal";
 import type { SpanTextDecoder } from "./symbol-fonts";
 import type { PublicationStyle } from "./typography";
@@ -229,6 +229,19 @@ export interface CaptureProfile {
    * `decodeSpanText: decodeSymbolFontText` (`symbol-fonts.ts`).
    */
   readonly decodeSpanText?: SpanTextDecoder;
+  /**
+   * Lê a **cor** da página renderizada e devolve gráficos para ela, em pontos do PDF.
+   *
+   * Existe para o livro digitalizado cuja estrutura se vê pela cor, não pelo texto: a caixa amarela
+   * do exercício e a aba vermelha que a abre. O OCR perde a aba, o número e o item; a cor não. A
+   * varredura renderiza cada página a `dpi` e entrega os pixels a `analyze`; o que ele devolve entra
+   * em `RawPage.graphics` (e, com a página, no cache da execução). Perfil que não o define não
+   * renderiza nada.
+   */
+  readonly pixelGraphics?: {
+    readonly dpi: number;
+    analyze(pixels: PagePixels, page: { readonly width: number; readonly height: number }): readonly Graphic[];
+  };
   /**
    * As zonas do documento, cada uma com regra própria (ADR 0009).
    *

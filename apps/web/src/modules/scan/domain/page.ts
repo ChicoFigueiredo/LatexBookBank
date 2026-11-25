@@ -27,7 +27,21 @@ export interface RawSpan {
   readonly endsLine: boolean;
 }
 
-export type GraphicKind = "image" | "drawing";
+/**
+ * O que a página tem de gráfico. `image` e `drawing` vêm do PDF; os três `color-*` vêm da **cor da
+ * página renderizada** (`pixelGraphics` do perfil, `color-boxes.ts`) e existem para livros digitalizados,
+ * em que a página é uma imagem só e a caixa colorida do exercício não está no PDF como desenho:
+ * `color-page` diz que a análise rodou (e, sem caixa nenhuma, que a página não tem exercício),
+ * `color-box` é a caixa e `color-tab` a aba vermelha que a abre.
+ */
+export type GraphicKind = "image" | "drawing" | "color-page" | "color-box" | "color-tab";
+
+/** Os pixels de uma página renderizada, RGBA, para os perfis que leem cor (`pixelGraphics`). */
+export interface PagePixels {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Uint8ClampedArray;
+}
 
 export interface Graphic extends Rect {
   readonly kind: GraphicKind;

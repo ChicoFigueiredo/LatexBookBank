@@ -5,7 +5,7 @@ import path from "node:path";
 
 import type { NormalizedBox } from "@/shared/geometry/normalized-box";
 import type { OpenedPdf, PdfDocumentOpener } from "@modules/scan/application/pdf-document";
-import type { Graphic, RawPage, RawSpan } from "@modules/scan/domain/page";
+import type { Graphic, PagePixels, RawPage, RawSpan } from "@modules/scan/domain/page";
 import type * as PdfJsModule from "pdfjs-dist/legacy/build/pdf.mjs";
 
 /**
@@ -217,9 +217,83 @@ export class PdfjsDocumentReader implements PdfDocumentOpener {
       return new Uint8Array(await canvas.encode("png"));
     };
 
+    /*
+      A página como pixels, para o perfil que lê cor.
+
+      A página digitalizada é **uma imagem só**, e é a imagem que interessa. O pdf.js decodifica o JPEG
+      (com perfil ICC, como o da *Aritmética* de Baldor) e entrega os bytes em `page.objs`, mas ao
+      pintá-la no canvas do Node a página sai em branco — o mesmo desenho, sem a imagem. Por isso
+      os pixels vêm da imagem decodificada, reduzidos ao `dpi` pedido; só a página sem imagem de
+      página inteira (PDF nascido digital) passa pela renderização.
+    */
+    const readPixels = async (pageNumber: number, dpi: number): Promise<PagePixels> => {
+      const page = await doc.getPage(pageNumber);
+      const viewport = page.getViewport({ scale: dpi / 72 });
+      const w = Math.max(1, Math.ceil(viewport.width));
+      const h = Math.max(1, Math.ceil(viewport.height));
+
+      const ops = await page.getOperatorList();
+      for (let i = 0; i < ops.fnArray.length; i++) {
+        if (ops.fnArray[i] !== pdfjs.OPS.paintImageXObject) continue;
+        const [id, iw, ih] = ops.argsArray[i] as [string, number, number];
+        const pageArea = page.view[2]! * page.view[3]!;
+        // Só a imagem que cobre a maior parte da página (em pixels do PDF, 1:1 com o ponto).
+        if (!(iw * ih >= pageArea * 0.5)) continue;
+        // O objeto chega quando o pdf.js termina de decodificar: o callback espera por ele.
+        const image = await new Promise<{ width: number; height: number; kind: number; data?: Uint8ClampedArray } | undefined>((resolve) => {
+          page.objs.get(id, resolve);
+        });
+        if (!image?.data || ![2, 3].includes(image.kind)) continue;
+        const channels = image.kind === 2 ? 3 : 4;
+        const out = new Uint8ClampedArray(w * h * 4);
+        for (let y = 0; y < h; y++) {
+          const y0 = Math.floor((y * image.height) / h);
+          const y1 = Math.max(y0 + 1, Math.floor(((y + 1) * image.height) / h));
+          for (let x = 0; x < w; x++) {
+            const x0 = Math.floor((x * image.width) / w);
+            const x1 = Math.max(x0 + 1, Math.floor(((x + 1) * image.width) / w));
+            let r = 0;
+            let g = 0;
+            let b = 0;
+            let n = 0;
+            for (let yy = y0; yy < y1; yy++) {
+              for (let xx = x0; xx < x1; xx++) {
+                const at = (yy * image.width + xx) * channels;
+                r += image.data[at]!;
+                g += image.data[at + 1]!;
+                b += image.data[at + 2]!;
+                n++;
+              }
+            }
+            const o = (y * w + x) * 4;
+            out[o] = r / n;
+            out[o + 1] = g / n;
+            out[o + 2] = b / n;
+            out[o + 3] = 255;
+          }
+        }
+        page.cleanup();
+        return { width: w, height: h, data: out };
+      }
+
+      const { createCanvas } = await import("@napi-rs/canvas");
+      const canvas = createCanvas(w, h);
+      const context = canvas.getContext("2d");
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, w, h);
+      await page.render({
+        canvas: canvas as unknown as HTMLCanvasElement,
+        canvasContext: context as unknown as CanvasRenderingContext2D,
+        viewport,
+      }).promise;
+      page.cleanup();
+      return { width: w, height: h, data: new Uint8ClampedArray(context.getImageData(0, 0, w, h).data) };
+    };
+
     return {
       pageCount: doc.numPages,
       readPage,
+      readPixels,
       renderRegion,
       close: () => task.destroy(),
     };

@@ -18,6 +18,7 @@ import {
   exampleTitle,
   headingTitle,
   questionLatex,
+  withBookParts,
   type QuestionLatex,
 } from "./approval-latex";
 import { boxRect } from "@/shared/geometry/normalized-box";
@@ -287,6 +288,8 @@ interface QuestionPlan {
   readonly figureHome: ReadonlyMap<string, number | null>;
   /** A letra da alternativa correta, quando a lista a)–e) virou múltipla escolha. */
   readonly correctLetter: string | null;
+  /** A resposta que o livro imprime no próprio item, depois de "R."; vazia nos outros perfis. */
+  readonly bookAnswerLatex: string;
 }
 
 export function planApproval(input: ApprovalInput): ApprovalPlan {
@@ -490,7 +493,10 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
     const tentativa = questionLatex(item, children, withOptions);
     const rebaixa = fromZone && withOptions && tentativa.options.length < MIN_ALTERNATIVES;
     const type: QuestionType = rebaixa ? "DISCURSIVE" : wanted;
-    const latex: QuestionLatex = rebaixa ? questionLatex(item, children, false) : tentativa;
+    // A instrução comum do bloco entra na frente do enunciado, e a resposta do "R." sai dele (livro
+    // que traz as duas no próprio item): só quando o perfil as marcou em `metadata`.
+    const book = withBookParts(item, rebaixa ? questionLatex(item, children, false) : tentativa);
+    const latex: QuestionLatex = book.latex;
 
     const answerItems = items.filter(
       (candidate) =>
@@ -520,7 +526,7 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
       type,
       statementLatex: [latex.statementLatex, ...figures.map((figure) => figure.latex)].filter(hasText).join("\n\n"),
       // A resposta de uma questão de alternativas é a letra, e quem a marca é o passo da resposta.
-      answerLatex: optionsOf(type) === null ? answerText : "",
+      answerLatex: optionsOf(type) === null ? answerText || book.answerLatex : "",
       solutionLatex: latex.solutionLatex,
       options: latex.options.map((statementLatex) => ({ statementLatex, isCorrect: false })),
     };
@@ -539,7 +545,7 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
 
     /** O texto sem as figuras: cada uma entra depois, pelo passo dela, e não duas vezes. */
     const bare = (text: string): string => figures.reduce((rest, figure) => without(rest, figure.latex), text);
-    const base: PlannedQuestion = { type, ...latex, boundToParent: false, flagged: null, marks: null };
+    const base: PlannedQuestion = { type, ...latex, boundToParent: false, flagged: book.flag, marks: null };
 
     const figureHome = new Map<string, number | null>();
     const subquestions: PlannedSubquestion[] = [];
@@ -608,6 +614,7 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
       subquestions,
       figureHome,
       correctLetter,
+      bookAnswerLatex: book.answerLatex,
     };
     questionPlans.set(item.key, built);
     return built;
@@ -831,6 +838,26 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
         });
         plannedQuestions.add(ref);
       });
+
+      // A resposta do "R." do próprio item: a mesma escrita da resposta das páginas de respostas.
+      if (plan.bookAnswerLatex !== "") {
+        const split = plan.decision.kind === "split" ? plan.decision : null;
+        const parts = (split?.parts ?? []).flatMap((part) =>
+          hasText(part.answerLatex ?? "") ? [{ label: part.originalLabel, answerLatex: part.answerLatex ?? "" }] : [],
+        );
+        steps.push({
+          type: "setAnswer",
+          itemIds: [],
+          target: { type: "planned", ref: item.id },
+          answerLatex: plan.bookAnswerLatex,
+          correctLetter: null,
+          parts,
+          parentAnswerLatex: parts.length > 0 ? (split?.answerLatex ?? "") : "",
+          anchors: [],
+          sourceText: item.text,
+          cropAssetIds: [],
+        });
+      }
       continue;
     }
 

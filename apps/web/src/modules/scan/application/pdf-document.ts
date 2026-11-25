@@ -1,4 +1,4 @@
-import type { RawPage } from "@modules/scan/domain/page";
+import type { PagePixels, RawPage } from "@modules/scan/domain/page";
 import type { NormalizedBox } from "@/shared/geometry/normalized-box";
 
 /**
@@ -20,6 +20,11 @@ export interface OpenedPdf {
    * não vai ao reconhecimento do texto em volta dela (D78).
    */
   renderRegion(pageNumber: number, box: NormalizedBox, dpi: number, masks?: readonly NormalizedBox[]): Promise<Uint8Array>;
+  /**
+   * A página inteira renderizada como pixels RGBA, para os perfis que leem cor (`pixelGraphics`).
+   * Opcional: o leitor de teste, de páginas sintéticas, não renderiza.
+   */
+  readPixels?(pageNumber: number, dpi: number): Promise<PagePixels>;
   close(): Promise<void>;
 }
 

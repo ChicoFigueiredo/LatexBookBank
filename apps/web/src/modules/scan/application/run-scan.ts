@@ -146,7 +146,13 @@ export async function runScan(deps: RunScanDeps, runId: string): Promise<void> {
 
     for (let page = Math.max(initial.pageFrom, initial.lastPageRead + 1); page <= lastPage; page++) {
       if (await cancelled()) return await stop();
-      await store.savePage(runId, await pdf.readPage(page));
+      const raw = await pdf.readPage(page);
+      // O perfil que lê cor (`pixelGraphics`) ganha a página renderizada, e o que ele achou vai nos
+      // gráficos dela — para o cache da execução e para a varredura de novo sem reabrir o PDF.
+      const colors = profile.pixelGraphics;
+      const pixels = colors && pdf.readPixels ? await pdf.readPixels(page, colors.dpi) : null;
+      const extra = colors && pixels ? colors.analyze(pixels, raw) : [];
+      await store.savePage(runId, extra.length > 0 ? { ...raw, graphics: [...raw.graphics, ...extra] } : raw);
       await store.updateRun(runId, { lastPageRead: page, heartbeatAt: now() });
     }
 
