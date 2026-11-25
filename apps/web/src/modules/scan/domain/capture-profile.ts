@@ -3,6 +3,7 @@ import type { QuestionType } from "@modules/questions/domain/question-type";
 import type { DocLine, ScanDocument } from "./document";
 import type { PageModel, TextLine } from "./page";
 import type { ConfidenceParts, Diagnostic, ItemMetadataValue, ProposedItem, ScanKind } from "./proposal";
+import type { SpanTextDecoder } from "./symbol-fonts";
 import type { PublicationStyle } from "./typography";
 
 /**
@@ -217,6 +218,17 @@ export interface CaptureProfile {
    * mesma altura é lido da esquerda para a direita.
    */
   readonly singleColumn?: boolean;
+  /**
+   * Decide o texto de um trecho a partir da fonte dele, antes de o trecho virar linha.
+   *
+   * Existe para o livro cuja fonte de símbolos entrega o código do glifo como se fosse caractere
+   * ("=" sai "5", "−" sai "2": a MathematicalPi do *Fundamentos*). Devolve o texto certo, ou
+   * `null` quando a fonte não é dele — e então o trecho segue o caminho de sempre. Símbolo que o
+   * decodificador não conhece sai como o marcador de ilegível (U+F8FF), o item ganha `needsMath`
+   * e a visão cuida só dele. Perfil que não o define não muda em nada. Ligar:
+   * `decodeSpanText: decodeSymbolFontText` (`symbol-fonts.ts`).
+   */
+  readonly decodeSpanText?: SpanTextDecoder;
   /**
    * As zonas do documento, cada uma com regra própria (ADR 0009).
    *

@@ -2,6 +2,7 @@ import { wordFromBaseline, type TextPage } from "@/shared/pdf-text/text-layer";
 
 import { fontTraits, looksLikeMath } from "./fonts";
 import { median, type Rect } from "./geometry";
+import type { SpanTextDecoder } from "./symbol-fonts";
 import { composeSpacingAccents, endsWithSpacingAccent, isSpacingAccent } from "./text";
 
 /**
@@ -116,12 +117,17 @@ const NUL_STAND_IN = "";
 const SYMBOL_PI_FONT = /MathematicalPi/i;
 const ASCII = /[!-~]/g;
 
-export function toTextSpan(raw: RawSpan): TextSpan {
+/**
+ * `decode` é o gancho `decodeSpanText` do perfil: quando devolve texto, ele decide o trecho (e o
+ * ASCII-é-símbolo acima não se aplica, porque o decodificador já sabe o que cada código é); quando
+ * devolve `null`, a fonte não é dele e o trecho segue o caminho de sempre.
+ */
+export function toTextSpan(raw: RawSpan, decode?: SpanTextDecoder): TextSpan {
   const traits = fontTraits(raw.fontName);
-  const normalized = raw.text.normalize("NFC").replace(NUL, NUL_STAND_IN);
-  const text = SYMBOL_PI_FONT.test(raw.fontName)
-    ? normalized.replace(ASCII, NUL_STAND_IN)
-    : normalized;
+  const decoded = decode?.(raw.fontName, raw.text) ?? null;
+  const normalized = (decoded ?? raw.text).normalize("NFC").replace(NUL, NUL_STAND_IN);
+  const text =
+    decoded === null && SYMBOL_PI_FONT.test(raw.fontName) ? normalized.replace(ASCII, NUL_STAND_IN) : normalized;
   const hanging = EXTENSION_FONT.test(traits.family);
 
   return {
@@ -154,6 +160,21 @@ export function toTextSpan(raw: RawSpan): TextSpan {
  * cedilha — falha em silêncio (ver `segment-page.ts`).
  */
 export function buildLines(page: RawPage): PageModel {
+  return buildPageModel(page);
+}
+
+/**
+ * `buildLines` com o decodificador de fontes de símbolos do perfil (`decodeSpanText`).
+ *
+ * Devolve a função que `.map` espera: `pages.map(buildLinesWith(profile.decodeSpanText))`.
+ * Sem decodificador é exatamente `buildLines`.
+ */
+export const buildLinesWith =
+  (decode: SpanTextDecoder | undefined) =>
+  (page: RawPage): PageModel =>
+    buildPageModel(page, decode);
+
+function buildPageModel(page: RawPage, decode?: SpanTextDecoder): PageModel {
   const lines: TextLine[] = [];
   let current: TextSpan[] = [];
   let bounds: Rect | null = null;
@@ -182,7 +203,7 @@ export function buildLines(page: RawPage): PageModel {
       continue;
     }
 
-    const span = toTextSpan(raw);
+    const span = toTextSpan(raw, decode);
     if (bounds) {
       // O acento solto do TeX antigo fica em cima da letra seguinte: o trecho depois dele começa
       // "para trás", e isso não é outra linha.

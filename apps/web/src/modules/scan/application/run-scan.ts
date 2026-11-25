@@ -1,6 +1,6 @@
 import { asStorageKey, type StorageProvider } from "@shared/ports/storage-provider";
 
-import { buildLines } from "@modules/scan/domain/page";
+import { buildLinesWith } from "@modules/scan/domain/page";
 import { captureProfile } from "@modules/scan/domain/profiles";
 import { applyInheritedReview } from "@modules/scan/domain/inherit-review";
 import { buildProposal } from "@modules/scan/domain/structure";
@@ -152,7 +152,7 @@ export async function runScan(deps: RunScanDeps, runId: string): Promise<void> {
 
     if (await cancelled()) return await stop();
     await store.updateRun(runId, { state: "ANALYZING_LAYOUT", heartbeatAt: now() });
-    const pages = (await store.loadPages(runId, initial.pageFrom, lastPage)).map(buildLines);
+    const pages = (await store.loadPages(runId, initial.pageFrom, lastPage)).map(buildLinesWith(profile.decodeSpanText));
 
     await store.updateRun(runId, { state: "STRUCTURING", heartbeatAt: now() });
     const proposal = buildProposal(pages, profile);

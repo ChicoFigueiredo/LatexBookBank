@@ -146,6 +146,33 @@ export const UNICODE_MATH: Readonly<Record<string, string>> = {
   // O ponto de produto e o triângulo de marcador do vol. 11.
   "∙": "\\cdot",
   "▲": "\\blacktriangle",
+  // Os que o decodificador das fontes de símbolos do *Fundamentos* entrega (`symbol-fonts.ts`): o
+  // til de semelhança e de negação, o triângulo, "divide", o ℓ, a integral e as letras gregas que
+  // a `Symbol` dá e que faltavam. Sem eles o `pdflatex` recusava o documento inteiro.
+  "∼": "\\sim",
+  "∣": "\\mid",
+  ℓ: "\\ell",
+  "△": "\\triangle",
+  "∄": "\\nexists",
+  "∴": "\\therefore",
+  "∫": "\\int",
+  "↑": "\\uparrow",
+  ι: "\\iota",
+  κ: "\\kappa",
+  ν: "\\nu",
+  ξ: "\\xi",
+  υ: "\\upsilon",
+  χ: "\\chi",
+  ψ: "\\psi",
+  ς: "\\varsigma",
+  ϖ: "\\varpi",
+  Γ: "\\Gamma",
+  Θ: "\\Theta",
+  Λ: "\\Lambda",
+  Ξ: "\\Xi",
+  Π: "\\Pi",
+  Φ: "\\Phi",
+  Ψ: "\\Psi",
   // O somatório e o produtório soltos na camada de texto (vols. 4 e 6).
   "∑": "\\sum",
   "∏": "\\prod",
