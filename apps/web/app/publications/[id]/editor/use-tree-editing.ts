@@ -136,6 +136,17 @@ export function useTreeEditing({ publicationId, titleOf, siblingOrderOf, onSelec
     [call, onSelect, publicationId],
   );
 
+  /**
+   * Cria uma subquestão no fim das filhas de `parentNodeId` (ADR 0012): uma discursiva em
+   * rascunho. É o mesmo `createQuestion` — questão e nó numa chamada só —, com o pai como destino;
+   * o tipo se troca depois, na aba Metadados, como em qualquer questão.
+   */
+  const createSubquestion = useCallback(
+    (parentNodeId: string) =>
+      createQuestion({ kind: "lastChild", parentId: parentNodeId }, "DISCURSIVE"),
+    [createQuestion],
+  );
+
   const move = useCallback(
     async (nodeId: string, placement: Placement) => {
       await call(
@@ -230,6 +241,7 @@ export function useTreeEditing({ publicationId, titleOf, siblingOrderOf, onSelec
     rename,
     create,
     createQuestion,
+    createSubquestion,
     duplicate,
     move,
     confirmDelete,

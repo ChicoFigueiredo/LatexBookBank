@@ -32,6 +32,11 @@ const METADATA_COLUMNS = new Set([
   "roleLevel",
   "publisher",
   "videoUrl",
+  // A estrutura de subquestões (ADR 0012) volta com a revisão; o agente não a propõe (o schema do
+  // patch não a aceita), mas o snapshot a leva.
+  "instructionsLatex",
+  "shuffleSubquestions",
+  "boundToParent",
 ]);
 
 export class PrismaPatchApplier implements PatchApplier {

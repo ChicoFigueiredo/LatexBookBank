@@ -45,6 +45,12 @@ export interface TreeDndProps {
   /** Descendentes de cada nó, incluindo ele — para recusar soltar dentro do próprio ramo. */
   readonly subtreeOf: (nodeId: string) => readonly string[];
   readonly onMove: (nodeId: string, placement: Placement) => void;
+  /**
+   * A soltura é uma posição que a árvore aceita? Perguntada a cada movimento: `false` pinta a linha
+   * de vermelho, como no ramo próprio. Ausente, tudo vale e quem recusa é o servidor — a questão só
+   * aceita questão por filha (ADR 0012), e a mão não deveria precisar de um 409 para descobrir.
+   */
+  readonly isAllowed?: (activeId: string, overId: string, zone: "before" | "after" | "child") => boolean;
   readonly children: ReactNode;
 }
 
@@ -73,7 +79,7 @@ export function placementFor(zone: Exclude<Zone, "blocked">, overId: string): Pl
     : { kind: zone, siblingId: overId };
 }
 
-export function TreeDnd({ subtreeOf, onMove, children }: TreeDndProps) {
+export function TreeDnd({ subtreeOf, onMove, isAllowed, children }: TreeDndProps) {
   injectCss("lbb-dnd-css", CSS);
   const [drag, setDrag] = useState<DragState | null>(null);
 
@@ -107,9 +113,11 @@ export function TreeDnd({ subtreeOf, onMove, children }: TreeDndProps) {
       }
 
       const ratio = (activeRect.top - overRect.top) / overRect.height;
-      setDrag({ activeId, overId, zone: zoneFromOffset(ratio) });
+      const zone = zoneFromOffset(ratio);
+      const allowed = zone === "blocked" || !isAllowed || isAllowed(activeId, overId, zone);
+      setDrag({ activeId, overId, zone: allowed ? zone : "blocked" });
     },
-    [subtreeOf],
+    [isAllowed, subtreeOf],
   );
 
   const handleDragEnd = useCallback(

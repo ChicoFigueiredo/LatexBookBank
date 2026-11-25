@@ -16,8 +16,15 @@ import type { RevisionSnapshot } from "@modules/questions/domain/revision-diff";
  * escala que chegasse ao banco por outro caminho chegaria ao `MetadataPanel` sem aviso. O contrato
  * registra a forma real; quem estreita é o cliente, num lugar só.
  */
-export type QuestionMetadataDto = Omit<QuestionMetadata, "difficulty"> & {
+export type QuestionMetadataDto = Omit<
+  QuestionMetadata,
+  "difficulty" | "instructionsLatex" | "shuffleSubquestions" | "boundToParent"
+> & {
   readonly difficulty: number;
+  /** A estrutura de subquestões (ADR 0012): a rota sempre as manda. */
+  readonly instructionsLatex: string;
+  readonly shuffleSubquestions: boolean;
+  readonly boundToParent: boolean;
 };
 
 /** `GET /api/publications/:id/questions/:questionId`, 200. */

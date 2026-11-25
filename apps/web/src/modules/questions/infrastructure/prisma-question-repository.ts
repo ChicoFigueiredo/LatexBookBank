@@ -28,6 +28,9 @@ const SELECT = {
   roleLevel: true,
   publisher: true,
   videoUrl: true,
+  instructionsLatex: true,
+  shuffleSubquestions: true,
+  boundToParent: true,
   status: true,
   updatedAt: true,
 } as const;
@@ -42,6 +45,8 @@ export class PrismaQuestionRepository implements QuestionRepository {
     // questão que some é pior que uma exibida com o rótulo errado.
     return {
       ...row,
+      // Coluna anulável: a questão comum nunca teve instruções, e para a tela "sem" é o texto vazio.
+      instructionsLatex: row.instructionsLatex ?? "",
       type: isQuestionType(row.type) ? row.type : "DISCURSIVE",
       status: (QUESTION_STATUSES as readonly string[]).includes(row.status)
         ? (row.status as QuestionStatus)

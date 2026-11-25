@@ -18,6 +18,17 @@ export interface QuestionMetadata {
   readonly roleLevel: string | null;
   readonly publisher: string | null;
   readonly videoUrl: string | null;
+  /**
+   * A estrutura de subquestões (ADR 0012). Viajam com os metadados porque vivem na mesma linha, vão
+   * no mesmo `PATCH` e entram no mesmo snapshot de revisão — mas não são "de onde a questão veio".
+   * Ausentes quando quem lê não os pediu (o diff de revisão antiga, por exemplo).
+   */
+  /** Instruções para a avaliação ("Julgue cada item…"). Só a questão-pai as usa. */
+  readonly instructionsLatex?: string;
+  /** A ordem das filhas pode ser embaralhada numa avaliação. Só a questão-pai. */
+  readonly shuffleSubquestions?: boolean;
+  /** Presa: as alternativas do pai a citam, ou ela só se responde junto das outras. Só a filha. */
+  readonly boundToParent?: boolean;
 }
 
 export interface MetadataIssue {
@@ -88,7 +99,13 @@ export interface MetadataInput {
   readonly roleLevel?: string | null;
   readonly publisher?: string | null;
   readonly videoUrl?: string | null;
+  readonly instructionsLatex?: string;
+  readonly shuffleSubquestions?: boolean;
+  readonly boundToParent?: boolean;
 }
+
+/** O limite de uma instrução: a mesma folga dos campos de LaTeX da questão. */
+export const INSTRUCTIONS_LIMIT = 200_000;
 
 /**
  * Normaliza a entrada, ou recusa.
@@ -134,6 +151,27 @@ export function normalizeMetadata(
   }
 
   if (input.videoUrl !== undefined) result["videoUrl"] = normalizeVideoUrl(input.videoUrl);
+
+  if (input.instructionsLatex !== undefined) {
+    if (typeof input.instructionsLatex !== "string") {
+      throw new MetadataError("instructionsLatex", "As instruções precisam ser texto.");
+    }
+    if (input.instructionsLatex.length > INSTRUCTIONS_LIMIT) {
+      throw new MetadataError(
+        "instructionsLatex",
+        `As instruções passam de ${INSTRUCTIONS_LIMIT} caracteres.`,
+      );
+    }
+    result["instructionsLatex"] = input.instructionsLatex;
+  }
+
+  for (const field of ["shuffleSubquestions", "boundToParent"] as const) {
+    if (input[field] === undefined) continue;
+    if (typeof input[field] !== "boolean") {
+      throw new MetadataError(field, `\`${field}\` precisa ser verdadeiro ou falso.`);
+    }
+    result[field] = input[field];
+  }
 
   return result as Partial<QuestionMetadata>;
 }

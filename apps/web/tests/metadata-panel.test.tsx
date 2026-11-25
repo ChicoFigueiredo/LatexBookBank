@@ -105,3 +105,42 @@ describe("MetadataPanel", () => {
     expect(screen.getByRole("combobox", { name: "Dificuldade" })).toHaveProperty("disabled", true);
   });
 });
+
+describe("MetadataPanel — estrutura de subquestões (ADR 0012)", () => {
+  it("a questão comum não mostra campo de subquestão nenhum", () => {
+    show();
+    expect(screen.queryByRole("textbox", { name: "Instruções para a avaliação" })).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  it("a questão-pai mostra as instruções e o 'embaralhável', e não a chave de presa", () => {
+    const onChange = vi.fn();
+    show({ onChange, structure: { subquestionCount: 2, isSubquestion: false } });
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Instruções para a avaliação" }), {
+      target: { value: "Julgue cada item." },
+    });
+    expect(onChange).toHaveBeenLastCalledWith({ instructionsLatex: "Julgue cada item." });
+
+    fireEvent.click(screen.getByRole("switch", { name: "Subquestões podem ser embaralhadas" }));
+    expect(onChange).toHaveBeenLastCalledWith({ shuffleSubquestions: true });
+
+    expect(screen.queryByRole("switch", { name: /Presa/ })).toBeNull();
+  });
+
+  it("a subquestão mostra a chave de presa, ligada quando já é presa", () => {
+    const onChange = vi.fn();
+    show({
+      onChange,
+      metadata: metadata({ boundToParent: true }),
+      structure: { subquestionCount: 0, isSubquestion: true },
+    });
+
+    const presa = screen.getByRole("switch", { name: "Presa (as alternativas do pai a citam)" });
+    expect(presa.getAttribute("aria-checked")).toBe("true");
+
+    fireEvent.click(presa);
+    expect(onChange).toHaveBeenLastCalledWith({ boundToParent: false });
+    expect(screen.queryByRole("switch", { name: /embaralhadas/ })).toBeNull();
+  });
+});

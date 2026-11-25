@@ -67,6 +67,9 @@ const base: QuestionSnapshot = {
   roleLevel: null,
   publisher: null,
   videoUrl: null,
+  instructionsLatex: "",
+  shuffleSubquestions: false,
+  boundToParent: false,
   updatedAt: T0,
 };
 
@@ -112,6 +115,23 @@ describe("salvamento normal", () => {
     expect(result.written).toBe(true);
     expect(result.snapshot.answerLatex).toBe("$4$");
     expect(result.snapshot.solutionLatex).toBe(base.solutionLatex);
+  });
+
+  it("a estrutura de subquestões é campo da edição, e a chave sozinha é escrita", async () => {
+    // O autosave manda as chaves no mesmo `PATCH`; sem elas na lista de campos o salvamento diria
+    // "nada mudou" e engoliria o clique.
+    const result = await saveQuestion(repository, {
+      questionId: "q-1",
+      expectedUpdatedAt: T0,
+      edit: { shuffleSubquestions: true, boundToParent: true, instructionsLatex: "Julgue." },
+    });
+
+    expect(result.written).toBe(true);
+    expect(result.snapshot).toMatchObject({
+      shuffleSubquestions: true,
+      boundToParent: true,
+      instructionsLatex: "Julgue.",
+    });
   });
 
   it("recusa questão inexistente em vez de criar uma", async () => {

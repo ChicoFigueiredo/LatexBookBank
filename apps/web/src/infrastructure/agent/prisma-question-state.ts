@@ -36,6 +36,9 @@ export async function readQuestionState(
       roleLevel: true,
       publisher: true,
       videoUrl: true,
+      instructionsLatex: true,
+      shuffleSubquestions: true,
+      boundToParent: true,
       options: {
         orderBy: { sortKey: "asc" },
         select: { id: true, sortKey: true, statementLatex: true, isCorrect: true },

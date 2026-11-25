@@ -5,6 +5,10 @@ import type {
 } from "@modules/document-tree/domain/document-tree-repository";
 import { isQuestionType, optionLabelAt, type QuestionType } from "@modules/questions/domain/question-type";
 import { nodeKindLabel, type NodeKind } from "@modules/document-tree/domain/node-kind";
+import {
+  inferLabelStyle,
+  projectLabel,
+} from "@modules/questions/domain/subquestion-label";
 import { isToReview } from "@modules/questions/domain/to-review";
 import { isBodyToReview } from "@modules/document-tree/domain/node-body";
 import {
@@ -93,6 +97,14 @@ export interface TreeNodeDto {
   readonly hasProblem: boolean;
   /** Questão, ou corpo de nó, que uma máquina escreveu e ninguém conferiu (D40, #252). */
   readonly toReview: boolean;
+  /**
+   * O rótulo da subquestão — `a)`, `II.`, `1.` —, **projeção da ordem** entre as irmãs (ADR 0012).
+   * `null` quando o nó não é filho de uma questão. Não é o `originalLabel`: esse é o que o livro
+   * imprimiu, e só serve para descobrir o estilo.
+   */
+  readonly subquestionLabel: string | null;
+  /** Quantas subquestões diretas o nó tem. Zero na maioria; é o que faz a questão virar pai. */
+  readonly subquestionCount: number;
 }
 
 const DIFFICULTY_LABELS: Readonly<Record<number, string>> = {
@@ -114,16 +126,51 @@ export async function getPublicationTree(
 /** Achata de novo para exibição, agora com `depth` — a UI indenta sem recursão própria. */
 function flatten(nodes: readonly TreeNode<TreeNodeRecord>[]): readonly TreeNodeDto[] {
   const out: TreeNodeDto[] = [];
+  const subquestionLabels = labelSubquestions(nodes);
 
   const visit = (entries: readonly TreeNode<TreeNodeRecord>[]): void => {
     for (const entry of entries) {
-      out.push(toDto(entry));
+      out.push(toDto(entry, subquestionLabels.get(entry.node.id) ?? null));
       visit(entry.children);
     }
   };
 
   visit(nodes);
   return out;
+}
+
+/**
+ * O rótulo de cada subquestão: o filho de uma questão que também é questão.
+ *
+ * O estilo vem do **conjunto** das irmãs (`inferLabelStyle` sobre os `originalLabel`), e a posição
+ * é a ordem em que a árvore as entrega. Quem reordena as filhas não renomeia nenhuma.
+ */
+function labelSubquestions(
+  roots: readonly TreeNode<TreeNodeRecord>[],
+): ReadonlyMap<string, string> {
+  const labels = new Map<string, string>();
+
+  const visit = (entry: TreeNode<TreeNodeRecord>): void => {
+    if (entry.node.kind === "QUESTION") {
+      const children = entry.children.filter((child) => child.node.kind === "QUESTION");
+      const style = inferLabelStyle(children.map((child) => child.node.originalLabel));
+      children.forEach((child, index) => labels.set(child.node.id, projectLabel(index, style)));
+    }
+    entry.children.forEach(visit);
+  };
+
+  roots.forEach(visit);
+  return labels;
+}
+
+/** O começo do enunciado sem o LaTeX que atrapalha a leitura de uma linha curta. */
+function statementExcerpt(statement: string): string {
+  const plain = statement
+    .replace(/\\[a-zA-Z]+\s*/g, " ")
+    .replace(/[{}$\\]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return plain.length > 60 ? `${plain.slice(0, 57)}…` : plain;
 }
 
 /**
@@ -149,23 +196,15 @@ function titleFor(node: TreeNodeRecord): string {
   // Pelo tipo: o item de teoria "1." do Fundamentos aparecia como "Questão 1" (D76).
   if (node.originalLabel) return `${nodeKindLabel(node.kind)} ${node.originalLabel}`;
 
-  const statement = node.question?.statementLatex.trim() ?? "";
-  if (statement !== "") {
-    // O LaTeX cru viraria "\\textbf{Calcule" na árvore. Isto não é renderização — é uma limpeza
-    // do que atrapalha a leitura de uma linha de 30 caracteres.
-    const plain = statement
-      .replace(/\\[a-zA-Z]+\s*/g, " ")
-      .replace(/[{}$\\]/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
-
-    if (plain !== "") return plain.length > 60 ? `${plain.slice(0, 57)}…` : plain;
-  }
+  // O LaTeX cru viraria "\\textbf{Calcule" na árvore. Isto não é renderização — é uma limpeza
+  // do que atrapalha a leitura de uma linha de 30 caracteres.
+  const excerpt = statementExcerpt(node.question?.statementLatex ?? "");
+  if (excerpt !== "") return excerpt;
 
   return node.question ? "Questão nova" : "Sem título";
 }
 
-const toDto = (entry: TreeNode<TreeNodeRecord>): TreeNodeDto => {
+const toDto = (entry: TreeNode<TreeNodeRecord>, subquestionLabel: string | null): TreeNodeDto => {
   const { node, depth } = entry;
 
   // Nó estrutural não tem estado a mostrar: um capítulo com selo de validação seria ruído.
@@ -179,7 +218,14 @@ const toDto = (entry: TreeNode<TreeNodeRecord>): TreeNodeDto => {
   return {
     id: node.id,
     kind: node.kind,
-    title: titleFor(node),
+    // A subquestão se chama pela letra que a ordem lhe dá, e não "Questão 3": é uma parte da
+    // questão-pai, e "Questão" na linha da filha a faria parecer outra questão do livro.
+    title:
+      subquestionLabel === null
+        ? titleFor(node)
+        : `${subquestionLabel} ${
+            node.title || statementExcerpt(node.question?.statementLatex ?? "") || "Subquestão nova"
+          }`,
     originalLabel: node.originalLabel,
     depth,
     question: node.question
@@ -206,6 +252,12 @@ const toDto = (entry: TreeNode<TreeNodeRecord>): TreeNodeDto => {
           })),
         }
       : null,
+    subquestionLabel,
+    // Só a questão tem subquestões: as questões de um capítulo são filhas dele, não partes dele.
+    subquestionCount:
+      node.kind === "QUESTION"
+        ? entry.children.filter((child) => child.node.kind === "QUESTION").length
+        : 0,
     status: node.question ? statusFor(facts) : null,
     hasProblem: node.question ? hasProblem(facts) : false,
     // O nó sem questão também: o exemplo e a teoria que a aprovação do scan escreveu (#252).

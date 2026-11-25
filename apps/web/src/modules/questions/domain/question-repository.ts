@@ -49,6 +49,11 @@ export interface QuestionEdit {
   readonly roleLevel?: string | null;
   readonly publisher?: string | null;
   readonly videoUrl?: string | null;
+
+  /** A estrutura de subquestões (ADR 0012), pelo mesmo caminho e pela mesma versão. */
+  readonly instructionsLatex?: string;
+  readonly shuffleSubquestions?: boolean;
+  readonly boundToParent?: boolean;
 }
 
 export interface QuestionSnapshot {
@@ -72,6 +77,9 @@ export interface QuestionSnapshot {
   readonly roleLevel: string | null;
   readonly publisher: string | null;
   readonly videoUrl: string | null;
+  readonly instructionsLatex: string;
+  readonly shuffleSubquestions: boolean;
+  readonly boundToParent: boolean;
   /**
    * Carimbo de versão. É `Date` e não número de revisão porque o Prisma já mantém `@updatedAt`
    * em toda linha — inventar um contador seria uma segunda fonte de verdade para a mesma coisa.

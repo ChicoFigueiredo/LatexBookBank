@@ -58,7 +58,16 @@ const METADATA_LABELS: Readonly<Record<string, string>> = {
   roleLevel: "Nível do cargo",
   publisher: "Origem",
   videoUrl: "Vídeo",
+  instructionsLatex: "Instruções para a avaliação",
+  shuffleSubquestions: "Subquestões embaralháveis",
+  boundToParent: "Subquestão presa",
 };
+
+/** Booleanos do snapshot: revisão antiga não os tem, e ausente é `false` — não uma mudança. */
+const BOOLEAN_METADATA: ReadonlySet<string> = new Set(["shuffleSubquestions", "boundToParent"]);
+
+const metadataValue = (key: string, value: unknown): unknown =>
+  BOOLEAN_METADATA.has(key) ? (value === true ? "sim" : "não") : value;
 
 /**
  * O que mudou entre `before` e `after`.
@@ -142,8 +151,8 @@ export function diffSnapshots(
 
   const keys = new Set([...Object.keys(before.metadata), ...Object.keys(after.metadata)]);
   for (const key of [...keys].sort()) {
-    const from = before.metadata[key] ?? null;
-    const to = after.metadata[key] ?? null;
+    const from = metadataValue(key, before.metadata[key] ?? null) ?? null;
+    const to = metadataValue(key, after.metadata[key] ?? null) ?? null;
     if (String(from ?? "") === String(to ?? "")) continue;
 
     changes.push({

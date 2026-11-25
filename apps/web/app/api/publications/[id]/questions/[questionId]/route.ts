@@ -54,6 +54,9 @@ function metadataFrom(body: Record<string, unknown>): MetadataInput {
     "roleLevel",
     "publisher",
     "videoUrl",
+    "instructionsLatex",
+    "shuffleSubquestions",
+    "boundToParent",
   ] as const;
 
   return Object.fromEntries(
@@ -96,6 +99,9 @@ export async function GET(
         roleLevel: snapshot.roleLevel,
         publisher: snapshot.publisher,
         videoUrl: snapshot.videoUrl,
+        instructionsLatex: snapshot.instructionsLatex,
+        shuffleSubquestions: snapshot.shuffleSubquestions,
+        boundToParent: snapshot.boundToParent,
       },
     } satisfies QuestionDetailResponse);
   } catch (error) {

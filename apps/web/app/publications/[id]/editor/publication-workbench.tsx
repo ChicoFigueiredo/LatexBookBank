@@ -24,6 +24,7 @@ import {
   type IconName,
   type TreeNode,
 } from "@/design-system";
+import type { PreviewSubquestionSource } from "@modules/preview/domain/build-preview-model";
 import type { AiSetupDescription } from "@modules/agents/domain/ai-setup";
 import { selectionItem } from "@modules/agents/domain/agent-context";
 import { AgentPanel } from "@modules/agents/ui/AgentPanel";
@@ -32,6 +33,12 @@ import type { EditorSelection } from "@modules/latex/ui/LatexEditor";
 import type { TreeNodeDto } from "@modules/document-tree/application/get-publication-tree";
 import { isContainerKind, placementForAdd } from "@modules/document-tree/domain/add-placement";
 import { nodeKindLabel } from "@modules/document-tree/domain/node-kind";
+import {
+  dropIsAllowed,
+  previewSubquestionsOf,
+  rootQuestionIdOf,
+  subquestionPath,
+} from "./subquestion-view";
 import { previousSource } from "@modules/questions/domain/inherited-metadata";
 import type { SearchHit } from "@modules/questions/domain/search-query";
 import { countTags, matchesAllTags } from "@modules/questions/domain/tag-filter";
@@ -449,7 +456,18 @@ export function PublicationWorkbench({
    * destino de uma captura aprovada precisam responder igual, e três telas decidindo por conta
    * própria divergem no primeiro caso de borda.
    */
-  const addPlacement = placementForAdd(selected ? { id: selected.id, kind: selected.kind } : null);
+  /*
+   * Com uma subquestão selecionada, o que se adiciona vai **depois da questão que a abre**, e não
+   * ao lado da subquestão: capítulo, seção ou questão nova dentro de uma questão só entram como
+   * subquestão (ADR 0012), e esse gesto tem o item "Subquestão" para si.
+   */
+  const anchorNode =
+    selected && selected.subquestionLabel !== null
+      ? (nodes.find((node) => node.id === rootQuestionIdOf(nodes, selected.id)) ?? selected)
+      : selected;
+  const addPlacement = placementForAdd(
+    anchorNode ? { id: anchorNode.id, kind: anchorNode.kind } : null,
+  );
 
   /*
    * De quem a próxima questão herda banca e ano.
@@ -463,22 +481,40 @@ export function PublicationWorkbench({
     selected ? nodes.findIndex((node) => node.id === selected.id) : null,
   );
 
-  const destinationLabel = selected
-    ? isContainerKind(selected.kind)
-      ? selected.title
-      : (parentTitleOf(selected.id) ?? publicationTitle)
+  const destinationLabel = anchorNode
+    ? isContainerKind(anchorNode.kind)
+      ? anchorNode.title
+      : (parentTitleOf(anchorNode.id) ?? publicationTitle)
     : null;
+
+  /** Só com uma questão selecionada — a subquestão vira filha dela, no fim das filhas. */
+  const subquestionParent = selected?.kind === "QUESTION" && selected.question ? selected : null;
+
+  const dropAllowed = useCallback(
+    (activeId: string, overId: string, zone: "before" | "after" | "child") =>
+      dropIsAllowed(nodes, activeId, overId, zone),
+    [nodes],
+  );
 
   const menuFor = useCallback(
     (nodeId: string): readonly (readonly ContextMenuItem[])[] => [
       [
-        {
-          id: "child",
-          label: "Novo nó filho",
-          icon: "plus",
-          shortcut: "Ctrl+Shift+N",
-          onSelect: () => editing.handleCommand({ kind: "createChild", nodeId }),
-        },
+        // A questão só aceita subquestão por filha (ADR 0012): "Novo nó filho" criaria uma seção
+        // dentro dela e voltaria 409. O item troca de nome em vez de oferecer o que vai falhar.
+        kindById.get(nodeId) === "QUESTION"
+          ? {
+              id: "subquestion",
+              label: "Nova subquestão",
+              icon: "plus",
+              onSelect: () => void editing.createSubquestion(nodeId),
+            }
+          : {
+              id: "child",
+              label: "Novo nó filho",
+              icon: "plus",
+              shortcut: "Ctrl+Shift+N",
+              onSelect: () => editing.handleCommand({ kind: "createChild", nodeId }),
+            },
         {
           id: "sibling",
           label: "Novo irmão",
@@ -514,7 +550,7 @@ export function PublicationWorkbench({
         },
       ],
     ],
-    [editing],
+    [editing, kindById],
   );
 
   const commands: readonly Command[] = useMemo(
@@ -724,7 +760,7 @@ export function PublicationWorkbench({
               />
             )
           ) : (
-            <TreeDnd subtreeOf={subtreeOf} onMove={editing.move}>
+            <TreeDnd subtreeOf={subtreeOf} onMove={editing.move} isAllowed={dropAllowed}>
               <Tree
                 nodes={treeNodes}
                 selected={selected?.id}
@@ -775,6 +811,9 @@ export function PublicationWorkbench({
             onOpenChange={setAddOpen}
             onCreateStructure={(kind) => void editing.create(addPlacement, kind)}
             onCreateQuestion={(type) => void editing.createQuestion(addPlacement, type)}
+            onCreateSubquestion={
+              subquestionParent ? () => void editing.createSubquestion(subquestionParent.id) : undefined
+            }
           />
         </>
       }
@@ -844,6 +883,8 @@ export function PublicationWorkbench({
             publisher={publisher}
             publicationId={publicationId}
             workspaceId={workspaceId}
+            path={subquestionPath(nodes, selected.id)}
+            subquestions={previewSubquestionsOf(nodes, selected.id)}
             onDirtyChange={setUnsavedQuestionId}
             {...(ai
               ? { onAttachSelection: (selection) => agent.attach(selectionItem(selection)) }
@@ -889,10 +930,16 @@ function NodeDetail({
   publisher,
   publicationId,
   workspaceId,
+  path,
+  subquestions,
   onDirtyChange,
   onAttachSelection,
 }: {
   node: TreeNodeDto;
+  /** `Questão 3 › a)` quando o nó é subquestão (ADR 0012); `null` nas outras. */
+  path: readonly string[] | null;
+  /** As filhas do nó no formato do preview rápido; vazio quando não tem. */
+  subquestions: readonly PreviewSubquestionSource[];
   publisher: string | null;
   publicationId: string;
   workspaceId: string;
@@ -904,8 +951,15 @@ function NodeDetail({
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
       <PageHeader
-        eyebrow={node.originalLabel ? `${nodeKindLabel(node.kind)} · ${node.originalLabel}` : nodeKindLabel(node.kind)}
-        title={node.title}
+        eyebrow={
+          path !== null
+            ? "Subquestão"
+            : node.originalLabel
+              ? `${nodeKindLabel(node.kind)} · ${node.originalLabel}`
+              : nodeKindLabel(node.kind)
+        }
+        // O caminho inteiro, e não só a letra: "a)" sozinho não diz de que questão ela é parte.
+        title={path !== null ? path.join(" › ") : node.title}
         status={<ArtifactStatus status={node.question ? "unvalidated" : "draft"} size="sm" />}
         meta={
           node.question
@@ -1032,6 +1086,11 @@ function NodeDetail({
                   complementLatex: node.question.complementLatex,
                 }}
                 {...(onAttachSelection ? { onAttachSelection } : {})}
+                subquestions={subquestions}
+                structure={{
+                  subquestionCount: node.subquestionCount,
+                  isSubquestion: node.subquestionLabel !== null,
+                }}
                 options={node.question.options.map((option) => ({
                   statementLatex: option.statementLatex,
                   isCorrect: option.isCorrect,

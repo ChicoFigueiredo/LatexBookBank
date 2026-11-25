@@ -52,6 +52,12 @@ export interface AddMenuProps {
   readonly disabled?: boolean;
   readonly onCreateStructure: (kind: NodeKind) => void;
   readonly onCreateQuestion: (type: QuestionType) => void;
+  /**
+   * Cria uma subquestão **da questão selecionada** (ADR 0012). Presente só quando há uma questão
+   * selecionada: sem ela a opção nem aparece, e não fica uma entrada desabilitada ensinando o
+   * usuário a procurar um pai que ele ainda não escolheu.
+   */
+  readonly onCreateSubquestion?: (() => void) | undefined;
   /** Onde vai entrar, em texto — "em Capítulo 3 › Exercícios". Some quando é a raiz. */
   readonly destinationLabel?: string | null;
   /**
@@ -75,6 +81,7 @@ export function AddMenu({
   disabled = false,
   onCreateStructure,
   onCreateQuestion,
+  onCreateSubquestion,
   destinationLabel,
   open: openProp,
   onOpenChange,
@@ -130,6 +137,26 @@ export function AddMenu({
         <div className="lbb-addmenu-sep" />
 
         <div className="lbb-addmenu-group">Questões</div>
+        {onCreateSubquestion && (
+          <button
+            type="button"
+            role="menuitem"
+            className="lbb-addmenu-item"
+            onClick={pick(onCreateSubquestion)}
+          >
+            <Icon name="arrow-right" />
+            <span style={{ flex: 1 }}>Subquestão</span>
+            <span
+              style={{
+                fontFamily: "var(--font-mono)",
+                fontSize: "var(--text-micro)",
+                color: "var(--text-muted)",
+              }}
+            >
+              dentro da questão selecionada
+            </span>
+          </button>
+        )}
         {QUESTIONS.map((entry) => (
           <button
             key={entry.type}

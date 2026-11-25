@@ -56,6 +56,9 @@ function changedFields(current: QuestionSnapshot, edit: QuestionEdit): (keyof Qu
     "roleLevel",
     "publisher",
     "videoUrl",
+    "instructionsLatex",
+    "shuffleSubquestions",
+    "boundToParent",
     "type",
     "status",
   ];

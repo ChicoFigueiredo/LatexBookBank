@@ -22,7 +22,8 @@ import { useQuestionHistory } from "@modules/questions/ui/use-question-history";
 import { figureSnippet } from "@modules/assets/domain/asset-ingestion";
 import type { Provenance } from "@modules/assets/domain/provenance";
 import { OriginPanel } from "@modules/assets/ui/OriginPanel";
-import { MetadataPanel } from "@modules/questions/ui/MetadataPanel";
+import { MetadataPanel, type MetadataStructure } from "@modules/questions/ui/MetadataPanel";
+import type { PreviewSubquestionSource } from "@modules/preview/domain/build-preview-model";
 import { ValidationPane } from "@modules/questions/ui/ValidationPane";
 import { QUESTION_FIELDS, type QuestionFieldId } from "@modules/latex/domain/latex-language";
 import "@modules/questions/domain/plugins";
@@ -134,6 +135,13 @@ export interface QuestionEditorProps {
   readonly initialVersion: string;
   readonly options?: readonly QuestionEditorOption[];
   /**
+   * As subquestões da questão, para o preview rápido montar o pai com as filhas (ADR 0012). O PDF
+   * compilado não precisa: o servidor as lê do banco.
+   */
+  readonly subquestions?: readonly PreviewSubquestionSource[];
+  /** Se a questão tem filhas e se é filha: decide quais campos de estrutura a aba mostra. */
+  readonly structure?: MetadataStructure;
+  /**
    * Anexa o trecho selecionado ao contexto do agente (Fase 8).
    *
    * O gesto mora aqui e não no painel porque quem sabe o que está selecionado é o editor — e o
@@ -158,6 +166,8 @@ export function QuestionEditor({
   initial,
   initialVersion,
   options = [],
+  subquestions = [],
+  structure,
   onAttachSelection,
   onDirtyChange,
 }: QuestionEditorProps) {
@@ -540,7 +550,12 @@ export function QuestionEditor({
                 </Field>
 
                 <div style={{ marginTop: "var(--space-4)" }}>
-                  <MetadataPanel metadata={metadata} onChange={changeMetadata} disabled={blocked} />
+                  <MetadataPanel
+                    metadata={metadata}
+                    onChange={changeMetadata}
+                    disabled={blocked}
+                    {...(structure ? { structure } : {})}
+                  />
                 </div>
               </div>
             )
@@ -645,6 +660,7 @@ export function QuestionEditor({
                       // A discursiva guarda as alternativas de quando foi escolha simples; o
                       // preview mostra as do tipo, como o PDF (ARQ-05).
                       options: visibleOptions(questionType, options),
+                      ...(subquestions.length > 0 ? { subquestions } : {}),
                     }}
                     // Só enquanto um campo de texto está aberto: nas abas de alternativas, tags e
                     // metadados não há cursor no LaTeX para acender coisa nenhuma.

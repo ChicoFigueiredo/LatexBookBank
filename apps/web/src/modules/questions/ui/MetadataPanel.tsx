@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 
-import { Banner, Input, Select } from "@/design-system";
+import { Banner, Input, Select, Toggle } from "@/design-system";
 import {
   MetadataError,
   metadataWarnings,
@@ -25,13 +25,34 @@ import { DIFFICULTIES, DIFFICULTY_LABELS } from "@modules/questions/domain/quest
  * deles ficaria para trás.
  */
 
+/**
+ * O lugar da questão na árvore de subquestões (ADR 0012), para a aba mostrar só o que vale.
+ *
+ * Os campos de estrutura moram aqui, na aba Metadados, e **aparecem conforme o papel**: a
+ * questão-pai (tem filhas) mostra as instruções e o "embaralhável"; a subquestão mostra a chave de
+ * "presa". Mostrar os três em toda questão faria quem edita uma questão comum procurar o que fazer
+ * com um campo que não tem efeito nela.
+ */
+export interface MetadataStructure {
+  /** Quantas subquestões diretas a questão tem. */
+  readonly subquestionCount: number;
+  /** A questão é filha de outra questão. */
+  readonly isSubquestion: boolean;
+}
+
 export interface MetadataPanelProps {
   readonly metadata: QuestionMetadata;
   readonly onChange: (patch: Partial<QuestionMetadata>) => void;
   readonly disabled?: boolean;
+  readonly structure?: MetadataStructure;
 }
 
-export function MetadataPanel({ metadata, onChange, disabled = false }: MetadataPanelProps) {
+export function MetadataPanel({
+  metadata,
+  onChange,
+  disabled = false,
+  structure = { subquestionCount: 0, isSubquestion: false },
+}: MetadataPanelProps) {
   const [error, setError] = useState<string | null>(null);
   const [videoDraft, setVideoDraft] = useState(metadata.videoUrl ?? "");
 
@@ -182,6 +203,50 @@ export function MetadataPanel({ metadata, onChange, disabled = false }: Metadata
           onBlur={(event) => commit({ videoUrl: event.target.value })}
         />
       </Field>
+
+      {structure.subquestionCount > 0 && (
+        <>
+          <Field label="Instruções para a avaliação">
+            <textarea
+              value={metadata.instructionsLatex ?? ""}
+              disabled={disabled}
+              aria-label="Instruções para a avaliação"
+              placeholder="Ex.: Julgue cada item como verdadeiro ou falso."
+              rows={4}
+              onChange={(event) => commit({ instructionsLatex: event.target.value })}
+              style={{
+                width: "100%",
+                resize: "vertical",
+                padding: "var(--space-2)",
+                border: "1px solid var(--border-default)",
+                borderRadius: "var(--radius-md)",
+                background: "var(--surface)",
+                color: "var(--text-primary)",
+                fontFamily: "var(--font-mono)",
+                fontSize: "var(--text-body-sm)",
+              }}
+            />
+          </Field>
+
+          <Toggle
+            checked={metadata.shuffleSubquestions === true}
+            disabled={disabled}
+            label="Subquestões podem ser embaralhadas"
+            title="Numa avaliação, a ordem das subquestões livres muda de uma versão para outra. As presas ficam sempre na ordem do livro."
+            onChange={(checked) => commit({ shuffleSubquestions: checked })}
+          />
+        </>
+      )}
+
+      {structure.isSubquestion && (
+        <Toggle
+          checked={metadata.boundToParent === true}
+          disabled={disabled}
+          label="Presa (as alternativas do pai a citam)"
+          title="A subquestão que só se responde junto das outras: entra sempre na avaliação, na ordem do livro."
+          onChange={(checked) => commit({ boundToParent: checked })}
+        />
+      )}
     </div>
   );
 }

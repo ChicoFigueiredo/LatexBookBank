@@ -215,3 +215,44 @@ describe("restaurar devolve o estado exato", () => {
     expect(correct[0]?.id).toBe("o-2");
   });
 });
+
+describe("a estrutura de subquestões no diff da revisão", () => {
+  it("nomeia as três mudanças, com sim e não nas chaves", () => {
+    const changes = diffSnapshots(
+      snapshot({ metadata: { board: "CESPE", year: 2024 } }),
+      snapshot({
+        metadata: {
+          board: "CESPE",
+          year: 2024,
+          instructionsLatex: "Julgue cada item.",
+          shuffleSubquestions: true,
+          boundToParent: true,
+        },
+      }),
+    );
+
+    expect(changes.map((change) => [change.label, change.before, change.after])).toEqual([
+      ["Subquestão presa", "não", "sim"],
+      ["Instruções para a avaliação", "(vazio)", "Julgue cada item."],
+      ["Subquestões embaralháveis", "não", "sim"],
+    ]);
+  });
+
+  it("revisão antiga, sem os campos, não vira mudança contra o padrão", () => {
+    // Ausente é `false` e texto vazio: a questão comum não tinha estrutura nenhuma.
+    const changes = diffSnapshots(
+      snapshot(),
+      snapshot({
+        metadata: {
+          board: "CESPE",
+          year: 2024,
+          instructionsLatex: "",
+          shuffleSubquestions: false,
+          boundToParent: false,
+        },
+      }),
+    );
+
+    expect(changes).toEqual([]);
+  });
+});
