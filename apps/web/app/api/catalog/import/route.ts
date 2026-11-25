@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { importFromCatalog } from "@modules/publications/application/import-from-catalog";
 import { CalibreCatalogProvider } from "@modules/publications/infrastructure/calibre-catalog-provider";
 import {
+  discardImportedPublication,
   existingPublicationsOf,
   PrismaCatalogAssetWriter,
   PrismaPublicationOriginWriter,
@@ -29,6 +30,7 @@ export async function POST(request: Request) {
         publications: new PrismaPublicationRepository(),
         assets: new PrismaCatalogAssetWriter(),
         origin: new PrismaPublicationOriginWriter(),
+        discard: discardImportedPublication,
         existing: existingPublicationsOf,
       },
       {

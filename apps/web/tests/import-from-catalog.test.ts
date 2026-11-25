@@ -114,6 +114,7 @@ class FakePublications implements PublicationRepository {
   }
 
   written: PublicationWrite[] = [];
+  discarded: string[] = [];
 
   listByWorkspaceSlug = async (): Promise<readonly PublicationSummary[]> => [];
   listByWorkspaceId = async (): Promise<readonly PublicationSummary[]> => [];
@@ -175,6 +176,7 @@ const importar = async (
   const publications = new FakePublications();
   const assets = new FakeAssets();
   const origin = new FakeOrigin();
+  const discarded: string[] = [];
 
   const result = await importFromCatalog(
     {
@@ -183,6 +185,9 @@ const importar = async (
       publications,
       assets,
       origin,
+      discard: async (id) => {
+        discarded.push(id);
+      },
       existing: async () => existing,
     },
     {
@@ -194,7 +199,7 @@ const importar = async (
     },
   );
 
-  return { result, publications, assets, origin };
+  return { result, publications, assets, origin, discarded };
 };
 
 describe("do catálogo para o formulário", () => {
@@ -321,6 +326,120 @@ describe("importar do catálogo", () => {
   });
 });
 
+describe("importar é tudo-ou-nada", () => {
+  const GRANDE = 512 * 1024 * 1024 + 1;
+
+  const catalogoComPdfGrande = (): LibraryCatalogProvider => {
+    const base = new FakeCatalog([entrada()]);
+    return {
+      ...base,
+      id: base.id,
+      describe: base.describe,
+      list: base.list,
+      read: async (id, formats) => {
+        const book = await base.read(id, formats);
+        if (!book) return null;
+        return {
+          ...book,
+          files: book.files.map((item) => ({ ...item, content: new Uint8Array(GRANDE) })),
+        };
+      },
+    };
+  };
+
+  const montar = (over: { catalog?: LibraryCatalogProvider; assets?: CatalogAssetWriter } = {}) => {
+    const publications = new FakePublications();
+    const assets = new FakeAssets();
+    const deps = {
+      catalog: over.catalog ?? new FakeCatalog([entrada()]),
+      libraries,
+      publications,
+      assets: over.assets ?? assets,
+      origin: new FakeOrigin(),
+      discard: async (id: string) => {
+        publications.discarded.push(id);
+      },
+      existing: async () => [],
+    };
+    return { deps, publications, assets };
+  };
+
+  const comando = { libraryId: "lib-1", externalId: "uuid-1", maxYear: 2027, now: NOW };
+
+  it("PDF acima do limite é recusado antes de criar a publicação", async () => {
+    const { deps, publications, assets } = montar({ catalog: catalogoComPdfGrande() });
+
+    await expect(importFromCatalog(deps, comando)).rejects.toThrow(/limite/);
+
+    expect(publications.written).toHaveLength(0);
+    expect(assets.stored).toHaveLength(0);
+  });
+
+  it("falha na gravação do asset depois da criação desfaz a publicação", async () => {
+    const assets: CatalogAssetWriter = {
+      store: async () => {
+        throw new Error("disco cheio");
+      },
+    };
+    const { deps, publications } = montar({ assets });
+
+    await expect(importFromCatalog(deps, comando)).rejects.toThrow("disco cheio");
+
+    expect(publications.written).toHaveLength(1);
+    expect(publications.discarded).toEqual(["pub-1"]);
+  });
+
+  it("falha ao gravar a origem também desfaz, e a falha do desfazer não esconde a causa", async () => {
+    const { deps, publications } = montar();
+    deps.origin.attachOrigin = async () => {
+      throw new Error("banco travou");
+    };
+    deps.discard = async () => {
+      throw new Error("discard falhou");
+    };
+
+    await expect(importFromCatalog(deps, comando)).rejects.toThrow("banco travou");
+    expect(publications.written).toHaveLength(1);
+  });
+
+  it("caminho feliz não desfaz nada", async () => {
+    const { deps, publications, assets } = montar();
+    await importFromCatalog(deps, comando);
+    expect(publications.discarded).toEqual([]);
+    expect(assets.stored).toHaveLength(2);
+  });
+
+  it("no lote, o livro grande falha limpo e o outro entra", async () => {
+    const grande = entrada({ externalId: "grande", title: "Baldor", isbn: null });
+    const normal = entrada({ externalId: "ok", title: "Outro", isbn: null });
+    const base = new FakeCatalog([grande, normal]);
+    const catalog: LibraryCatalogProvider = {
+      id: base.id,
+      describe: base.describe,
+      list: base.list,
+      read: async (id, formats) => {
+        const book = await base.read(id, formats);
+        if (!book || id !== "grande") return book;
+        return {
+          ...book,
+          files: book.files.map((item) => ({ ...item, content: new Uint8Array(GRANDE) })),
+        };
+      },
+    };
+    const { deps, publications } = montar({ catalog });
+
+    const report = await importManyFromCatalog(deps, {
+      libraryId: "lib-1",
+      externalIds: ["grande", "ok"],
+      maxYear: 2027,
+      now: NOW,
+    });
+
+    expect(report.results.map((r) => r.outcome.kind)).toEqual(["failed", "imported"]);
+    expect(publications.written.map((w) => w.title)).toEqual(["Outro"]);
+  });
+});
+
 describe("importação em lote — beta-editorial.md, 'o que o Calibre ainda não faz'", () => {
   const importarVarios = async (
     entries: readonly CatalogEntry[],
@@ -343,6 +462,9 @@ describe("importação em lote — beta-editorial.md, 'o que o Calibre ainda nã
         publications,
         assets,
         origin,
+        discard: async (id) => {
+          publications.discarded.push(id);
+        },
         existing: async () => [
           ...existing,
           ...publications.written.map((write, index) => ({

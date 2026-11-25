@@ -7,6 +7,7 @@ import {
   type DuplicateSignal,
   type ExistingPublication,
 } from "@modules/publications/domain/catalog-import";
+import { assertAcceptable } from "@modules/assets/domain/asset-ingestion";
 import { InvalidPublicationError } from "@modules/publications/domain/publication-draft";
 import type { PublicationDetail } from "@modules/publications/domain/publication-repository";
 import { LibraryNotFoundError } from "@modules/workspaces/domain/library";
@@ -76,6 +77,13 @@ export interface PublicationOriginWriter {
   ): Promise<void>;
 }
 
+/**
+ * Desfaz uma publicação recém-criada: apaga o livro, os assets que a tentativa gravou e os arquivos
+ * do storage que ficaram sem dono. É o "rollback" da importação — o storage e o banco não dividem
+ * transação, então a compensação é explícita.
+ */
+export type DiscardPublication = (publicationId: string) => Promise<void>;
+
 export interface ImportFromCatalogResult {
   readonly publication: PublicationDetail;
   readonly href: string;
@@ -88,6 +96,8 @@ interface Deps {
   readonly publications: Parameters<typeof createPublication>[0]["publications"];
   readonly assets: CatalogAssetWriter;
   readonly origin: PublicationOriginWriter;
+  /** Desfaz a publicação criada quando um passo posterior falha (importar é tudo-ou-nada). */
+  readonly discard: DiscardPublication;
   /** As publicações que já existem na biblioteca, para a checagem de duplicata. */
   readonly existing: (libraryId: string) => Promise<readonly ExistingPublication[]>;
 }
@@ -129,6 +139,25 @@ export async function importFromCatalog(
     );
   }
 
+  // Tudo-ou-nada, parte 1: recusar o arquivo **antes** de criar o livro. O mesmo `assertAcceptable`
+  // do `storeAsset`, aplicado cedo — um PDF grande demais ou uma capa que não é imagem não pode
+  // deixar para trás uma publicação sem arquivo.
+  const pdf = pdfDoCatalogo(book);
+  if (pdf !== undefined) {
+    assertAcceptable({
+      filename: pdf.file.filename,
+      mimeType: "application/pdf",
+      sizeBytes: pdf.content.byteLength,
+    });
+  }
+  if (book.cover) {
+    assertAcceptable({
+      filename: book.cover.filename,
+      mimeType: "image/jpeg",
+      sizeBytes: book.cover.content.byteLength,
+    });
+  }
+
   /**
    * O ISBN do catálogo é campo livre no Calibre, e vem errado com frequência.
    *
@@ -160,31 +189,40 @@ export async function importFromCatalog(
     );
   }
 
-  // Os arquivos entram **depois** da publicação: eles são dela, e um asset gravado antes ficaria
-  // órfão se a criação falhasse. O storage não é transacional; a ordem é a proteção que há.
+  // Os arquivos entram **depois** da publicação: eles são dela. O storage não é transacional, então
+  // se qualquer passo daqui falhar, a publicação e o que a tentativa gravou são desfeitos
+  // (`discard`) e o erro original segue adiante — o livro ou entra inteiro, ou não entra.
   //
   // A cópia em si é o passo que `attachFromCatalog` divide com este caso de uso (D44): importar é
   // *criar a publicação e depois anexar a origem a ela*. Capa sempre, porque o livro acabou de
   // nascer e não tem nenhuma.
-  const copiados = await copyCatalogFilesTo(deps, {
-    workspaceId: library.id,
-    publicationId: publication.id,
-    book,
-    withCover: true,
-  });
+  let origem: Parameters<PublicationOriginWriter["attachOrigin"]>[1];
 
-  if (pdfDoCatalogo(book) === undefined) {
-    warnings.push("O catálogo não tem PDF deste livro — a captura por recorte não vai funcionar.");
+  try {
+    const copiados = await copyCatalogFilesTo(deps, {
+      workspaceId: library.id,
+      publicationId: publication.id,
+      book,
+      withCover: true,
+    });
+
+    origem = {
+      coverAssetId: copiados.coverAssetId,
+      sourcePdfAssetId: copiados.sourcePdfAssetId,
+      metadataJson: JSON.stringify(originOf(deps.catalog.id, entry, command.now.toISOString())),
+      importedAt: command.now,
+    };
+
+    await deps.origin.attachOrigin(publication.id, origem);
+  } catch (error) {
+    // A falha da compensação não pode esconder a causa: engole-se e a original é a que sobe.
+    await deps.discard(publication.id).catch(() => undefined);
+    throw error;
   }
 
-  const origem = {
-    coverAssetId: copiados.coverAssetId,
-    sourcePdfAssetId: copiados.sourcePdfAssetId,
-    metadataJson: JSON.stringify(originOf(deps.catalog.id, entry, command.now.toISOString())),
-    importedAt: command.now,
-  };
-
-  await deps.origin.attachOrigin(publication.id, origem);
+  if (pdf === undefined) {
+    warnings.push("O catálogo não tem PDF deste livro — a captura por recorte não vai funcionar.");
+  }
 
   return {
     // Com a capa e a fonte já ligadas. A publicação devolvida por `createPublication` é de antes

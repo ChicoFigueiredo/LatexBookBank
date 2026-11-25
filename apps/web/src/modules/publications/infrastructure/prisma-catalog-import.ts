@@ -11,6 +11,7 @@ import type {
 } from "@modules/publications/application/attach-from-catalog";
 import type { CatalogAssetWriter } from "@modules/publications/application/catalog-source";
 import type { PublicationOriginWriter } from "@modules/publications/application/import-from-catalog";
+import { PrismaPublicationRepository } from "@modules/publications/infrastructure/prisma-publication-repository";
 import type { ExistingPublication } from "@modules/publications/domain/catalog-import";
 
 /**
@@ -42,6 +43,17 @@ export class PrismaCatalogAssetWriter implements CatalogAssetWriter {
       ...(input.publicationId ? { publicationId: input.publicationId } : {}),
     });
   }
+}
+
+/**
+ * Desfaz uma importação que falhou no meio: apaga a publicação, seus assets e, do storage, só o que
+ * ficou sem dono (a mesma regra da exclusão de livro — o arquivo é endereçado pelo hash e pode ser
+ * de outro livro). Best-effort no disco, como em `deletePublication`.
+ */
+export async function discardImportedPublication(publicationId: string): Promise<void> {
+  const orphaned = await new PrismaPublicationRepository().delete(publicationId);
+  const disk = storage();
+  await Promise.all((orphaned ?? []).map((key) => disk.delete(key).catch(() => undefined)));
 }
 
 /** Liga capa, fonte e a origem do catálogo à publicação. */
