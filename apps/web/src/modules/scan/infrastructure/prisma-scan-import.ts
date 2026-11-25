@@ -9,6 +9,14 @@ import { appendNodeRevision } from "@modules/document-tree/infrastructure/prisma
 import { removeFromBody } from "@modules/document-tree/domain/node-body";
 import type { AppendedPieces, DetachedPieces, ScanImportStore } from "@modules/scan/application/remove-import";
 import type { ImportedNode } from "@modules/scan/domain/import-removal";
+import {
+  RESOLUTION_BOOK_TAG,
+  RESOLUTION_REVIEW_TAG,
+  RESOLUTION_REVISION_SOURCE,
+  type ResolutionRevertPlan,
+  type WrittenResolution,
+} from "@modules/scan/domain/resolution-write";
+import { CROSS_RESOLUTION_ANCHOR, runTag } from "./prisma-resolution-approval";
 
 /**
  * Os nós que uma execução criou, com os sinais de quem mexeu neles depois (D57, ADR 0006).
@@ -152,7 +160,14 @@ export class PrismaScanImport implements ScanImportStore {
   async listAppendedPieces(runId: string): Promise<readonly AppendedPieces[]> {
     const links = await prisma.documentNodeAnchor.findMany({
       where: {
-        sourceAnchor: { metadataJson: { contains: `"scanRunId":${JSON.stringify(runId)}` } },
+        // A âncora da resolução do livro de resoluções não é trecho de corpo: quem a desfaz é
+        // `revertResolutions`, que também devolve a Resolução ao que era.
+        sourceAnchor: {
+          AND: [
+            { metadataJson: { contains: `"scanRunId":${JSON.stringify(runId)}` } },
+            { NOT: { metadataJson: { contains: CROSS_RESOLUTION_ANCHOR } } },
+          ],
+        },
         documentNode: {
           deletedAt: null,
           OR: [{ createdByScanRunId: null }, { createdByScanRunId: { not: runId } }],
@@ -241,6 +256,133 @@ export class PrismaScanImport implements ScanImportStore {
       { timeout: 120_000, maxWait: 10_000 },
     );
     return changedQuestions;
+  }
+
+  /*
+    As questões em que a execução escreveu a Resolução (ADR 0013): as âncoras `SOLUTION` que ela
+    deixou, e o que mexeu na questão depois.
+
+    "Editada depois" é a revisão de pessoa (ou de agente a mando dela) com número maior que o da
+    revisão que a aprovação gravou — a história guarda o estado **anterior** a cada gravação, então
+    a edição de hoje deixa uma revisão `USER` com número maior que a de ontem. Sem a revisão da
+    aprovação (alguém a apagou), vale a data da âncora.
+  */
+  async listResolutionWrites(runId: string): Promise<readonly WrittenResolution[]> {
+    const links = await prisma.documentNodeAnchor.findMany({
+      where: {
+        role: "SOLUTION",
+        documentNode: { deletedAt: null, questionId: { not: null } },
+        sourceAnchor: {
+          AND: [
+            { metadataJson: { contains: `"scanRunId":${JSON.stringify(runId)}` } },
+            { metadataJson: { contains: CROSS_RESOLUTION_ANCHOR } },
+          ],
+        },
+      },
+      select: {
+        documentNodeId: true,
+        sourceAnchor: { select: { createdAt: true } },
+        documentNode: {
+          select: {
+            originalLabel: true,
+            questionId: true,
+            question: { select: { solutionLatex: true } },
+            parent: { select: { originalLabel: true, kind: true } },
+          },
+        },
+      },
+    });
+
+    const byNode = new Map<string, { link: (typeof links)[number]; createdAt: Date }>();
+    for (const link of links) {
+      const known = byNode.get(link.documentNodeId);
+      if (!known || link.sourceAnchor.createdAt < known.createdAt) {
+        byNode.set(link.documentNodeId, { link, createdAt: link.sourceAnchor.createdAt });
+      }
+    }
+
+    const written: WrittenResolution[] = [];
+    for (const [nodeId, { link, createdAt }] of byNode) {
+      const node = link.documentNode;
+      const questionId = node.questionId;
+      if (questionId === null) continue;
+
+      const revisions = await prisma.revision.findMany({
+        where: { entityType: "QUESTION", entityId: questionId },
+        select: { revisionNumber: true, origin: true, summary: true, createdAt: true },
+      });
+      const ours = revisions
+        .filter(
+          (revision) =>
+            revision.origin === "SYSTEM" &&
+            revision.summary.startsWith(RESOLUTION_REVISION_SOURCE) &&
+            revision.summary.includes(runTag(runId)),
+        )
+        .sort((a, b) => b.revisionNumber - a.revisionNumber)[0];
+      const editedAfter = revisions.some(
+        (revision) =>
+          BY_HAND.includes(revision.origin) &&
+          (ours ? revision.revisionNumber > ours.revisionNumber : revision.createdAt > createdAt),
+      );
+
+      const own = node.originalLabel ?? "";
+      const label = node.parent?.kind === "QUESTION" ? `${node.parent.originalLabel ?? ""} ${own}`.trim() : own;
+      written.push({ questionId, nodeId, label, solutionLatex: node.question?.solutionLatex ?? "", editedAfter });
+    }
+    return written;
+  }
+
+  /**
+   * Desfaz a escrita nas questões que a remoção liberou: a Resolução volta ao que era (a revisão
+   * de antes fica no Histórico), as âncoras `SOLUTION` desta execução saem, e as tags também.
+   * Devolve as questões mudadas: revalidá-las é do caso de uso, depois da transação.
+   */
+  async revertResolutions(runId: string, reverts: ResolutionRevertPlan["revert"]): Promise<readonly string[]> {
+    if (reverts.length === 0) return [];
+    const changed: string[] = [];
+    await prisma.$transaction(
+      async (tx) => {
+        for (const entry of reverts) {
+          const question = await tx.question.findUnique({ where: { id: entry.questionId }, select: { solutionLatex: true } });
+          if (!question) continue;
+          if (question.solutionLatex !== entry.solutionLatex) {
+            await appendQuestionRevision(tx, {
+              questionId: entry.questionId,
+              origin: "SYSTEM",
+              summary: `${RESOLUTION_REVISION_SOURCE}: trecho retirado com a importação ${runTag(runId)}`,
+            });
+            await tx.question.update({ where: { id: entry.questionId }, data: { solutionLatex: entry.solutionLatex } });
+          }
+
+          const links = await tx.documentNodeAnchor.findMany({
+            where: { documentNodeId: entry.nodeId },
+            orderBy: { sortOrder: "asc" },
+            select: { sourceAnchorId: true, role: true, sourceAnchor: { select: { metadataJson: true } } },
+          });
+          const leaving = links.filter(
+            (link) =>
+              link.role === "SOLUTION" &&
+              (link.sourceAnchor.metadataJson ?? "").includes(`"scanRunId":${JSON.stringify(runId)}`) &&
+              (link.sourceAnchor.metadataJson ?? "").includes(CROSS_RESOLUTION_ANCHOR),
+          );
+          const leavingIds = new Set(leaving.map((link) => link.sourceAnchorId));
+          const staying = links
+            .filter((link) => !leavingIds.has(link.sourceAnchorId) && isAnchorRole(link.role))
+            .map((link) => ({ sourceAnchorId: link.sourceAnchorId, role: link.role as NodeAnchorLink["role"] }));
+          await writeNodeAnchors(tx, entry.nodeId, planNodeAnchors(staying));
+          await tx.sourceAnchor.deleteMany({
+            where: { id: { in: [...leavingIds] }, nodeAnchors: { none: {} }, nodes: { none: {} }, questions: { none: {} } },
+          });
+
+          await tx.questionTag.deleteMany({
+            where: { questionId: entry.questionId, tag: { name: { in: [RESOLUTION_BOOK_TAG, RESOLUTION_REVIEW_TAG] } } },
+          });
+          changed.push(entry.questionId);
+        }
+      },
+      { timeout: 120_000, maxWait: 10_000 },
+    );
+    return changed;
   }
 
   /**

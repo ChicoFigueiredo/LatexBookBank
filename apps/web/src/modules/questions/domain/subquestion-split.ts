@@ -199,6 +199,36 @@ function repartition(text: string, kind: MarkerKind, allowed: ReadonlySet<number
   return { ok: true, prefix: intro.trim(), byRank: assigned.bodies, leftover: assigned.leftover };
 }
 
+/**
+ * O texto repartido pelas letras de uma lista que já existe: o que vem antes da primeira letra, e o
+ * texto de cada uma, pela letra (`a`, `b`…).
+ *
+ * É o `repartition` do divisor com a porta de fora: quem já tem as subquestões — o livro de
+ * resoluções, que escreve a resolução de cada letra na filha dela (ADR 0013) — repartiria o texto
+ * pelo mesmo critério que dividiu o enunciado, e não por um segundo.
+ */
+export type LetterRepartition =
+  | {
+      readonly ok: true;
+      readonly prefix: string;
+      readonly byLetter: ReadonlyMap<string, string>;
+      /** Figuras que não casaram com letra nenhuma: ficam com o que vem antes da primeira. */
+      readonly leftover: readonly string[];
+    }
+  | { readonly ok: false; readonly why: "noMarkers" | "leak" | "unknown" | "duplicate" | "figures"; readonly detail: string };
+
+export function repartitionByLetters(text: string, letters: readonly string[]): LetterRepartition {
+  const allowed = new Set(letters.map((letter) => letter.toLowerCase().charCodeAt(0) - 96));
+  const result = repartition(text, "letter", allowed);
+  if (!result.ok) return result;
+  return {
+    ok: true,
+    prefix: result.prefix,
+    leftover: result.leftover,
+    byLetter: new Map([...result.byRank].map(([rank, body]) => [String.fromCharCode(96 + rank), body])),
+  };
+}
+
 /** Por que uma resposta sem rótulo não se reparte — o que ela é, quando dá para dizer. */
 function unrepartableReason(answer: string): string {
   const plain = plainOf(answer);

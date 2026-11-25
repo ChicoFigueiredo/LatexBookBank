@@ -6,6 +6,7 @@ import {
 import { isInProgress } from "../domain/scan-run";
 import { bodyPieceLatex } from "../domain/approval-latex";
 import { planImportRemoval, type ImportedNode, type ImportRemovalPlan } from "../domain/import-removal";
+import { planResolutionRevert, type ResolutionRevertPlan, type WrittenResolution } from "../domain/resolution-write";
 // O mesmo erro do resto do scan: uma execução que não existe é 404 em qualquer rota, e dois tipos
 // com o mesmo nome dariam dois caminhos para a mesma resposta.
 import { ScanRunNotFoundError, ScanRunStateError } from "./control-scan";
@@ -49,6 +50,14 @@ export interface ScanImportStore {
   listAppendedPieces(runId: string): Promise<readonly AppendedPieces[]>;
   /** Tira os trechos e as âncoras, e devolve as questões cujo enunciado mudou. */
   detachPieces(entries: readonly DetachedPieces[]): Promise<readonly string[]>;
+  /**
+   * As questões de **outra publicação** em que a execução escreveu a Resolução — o livro de
+   * resoluções (ADR 0013) —, com o sinal de quem mexeu nelas depois. Quem não o implementa não
+   * tem esse tipo de execução.
+   */
+  listResolutionWrites?(runId: string): Promise<readonly WrittenResolution[]>;
+  /** Tira o trecho, as âncoras `SOLUTION` e as tags das questões liberadas; devolve as mudadas. */
+  revertResolutions?(runId: string, reverts: ResolutionRevertPlan["revert"]): Promise<readonly string[]>;
 }
 
 export interface RemoveImportDeps {
@@ -64,7 +73,28 @@ export interface ImportPreview extends ImportRemovalPlan {
   readonly keptRows: readonly { readonly id: string; readonly label: string; readonly reason: string }[];
   /** Quantos nós que já existiam perdem o texto que esta execução lhes acrescentou (#249). */
   readonly detached: number;
+  /** As questões do livro resolvido em que a execução escreveu, e o que acontece com cada uma. */
+  readonly resolutions: ResolutionRemoval;
 }
+
+/** O que a remoção faz com o texto que o livro de resoluções escreveu em outro livro (ADR 0013). */
+export interface ResolutionRemoval {
+  /** Quantas questões voltam ao que eram. */
+  readonly reverted: number;
+  /** As que ficam como estão, com o motivo — "48 a)": a resolução foi editada à mão. */
+  readonly refused: readonly { readonly label: string; readonly reason: string }[];
+}
+
+const NO_RESOLUTIONS: ResolutionRemoval = { reverted: 0, refused: [] };
+
+async function resolutionRevertOf(deps: RemoveImportDeps, runId: string): Promise<ResolutionRevertPlan> {
+  return planResolutionRevert((await deps.imports.listResolutionWrites?.(runId)) ?? []);
+}
+
+const resolutionRemovalOf = (plan: ResolutionRevertPlan): ResolutionRemoval => ({
+  reverted: plan.revert.length,
+  refused: plan.refused.map(({ label, reason }) => ({ label, reason })),
+});
 
 const labelOf = (node: ImportedNode): string =>
   node.title ?? (node.originalLabel ? `${node.kind} ${node.originalLabel}` : node.kind);
@@ -77,9 +107,11 @@ export async function previewImportRemoval(deps: RemoveImportDeps, runId: string
   const plan = planImportRemoval(nodes);
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const appended = await deps.imports.listAppendedPieces(runId);
+  const resolutions = resolutionRemovalOf(await resolutionRevertOf(deps, runId));
 
   return {
     ...plan,
+    resolutions,
     runId,
     created: nodes.length,
     detached: appended.length,
@@ -100,6 +132,8 @@ export interface RemovalResult {
   readonly figures: number;
   /** Quantos nós que já existiam perderam o texto que a execução lhes acrescentou. */
   readonly detached: number;
+  /** A Resolução que o livro de resoluções escreveu em outro livro: o que voltou e o que ficou. */
+  readonly resolutions: ResolutionRemoval;
 }
 
 /*
@@ -145,17 +179,24 @@ export async function removeImport(
       sem caminho de volta — e a tela promete o contrário.
     */
     const created = await deps.imports.listCreatedNodes(input.runId);
+    const wrote = (await deps.imports.listResolutionWrites?.(input.runId)) ?? [];
+    if (wrote.length > 0) {
+      throw new ScanRunStateError(
+        `Esta varredura já escreveu a Resolução de ${wrote.length} questões do livro resolvido. Apague a importação inteira: sem a execução, o que ela escreveu não pode mais ser desfeito.`,
+      );
+    }
     if (created.length > 0) {
       throw new ScanRunStateError(
         `Esta varredura já criou ${created.length} nós no acervo. Apague a importação inteira, ou deixe-a como está: sem a execução, o que ela criou não pode mais ser desfeito.`,
       );
     }
     await deps.store.deleteRun(input.runId);
-    return { scope: "proposal", trashed: 0, kept: 0, counts: {}, figures: 0, detached: 0 };
+    return { scope: "proposal", trashed: 0, kept: 0, counts: {}, figures: 0, detached: 0, resolutions: NO_RESOLUTIONS };
   }
 
   const plan = planImportRemoval(await deps.imports.listCreatedNodes(input.runId));
   const detached = await piecesToDetach(deps, input.runId);
+  const resolutionPlan = await resolutionRevertOf(deps, input.runId);
 
   /*
     A lixeira primeiro, a execução depois.
@@ -165,7 +206,10 @@ export async function removeImport(
     órfãos sem nenhum caminho de volta até eles.
   */
   await deps.imports.sendToTrash(plan.trash);
-  const changedQuestions = await deps.imports.detachPieces(detached);
+  const detachedQuestions = await deps.imports.detachPieces(detached);
+  // O livro de resoluções: a Resolução volta ao que era, menos nas questões que alguém editou.
+  const revertedQuestions = (await deps.imports.revertResolutions?.(input.runId, resolutionPlan.revert)) ?? [];
+  const changedQuestions = [...detachedQuestions, ...revertedQuestions];
   await deps.store.deleteRun(input.runId);
   // O enunciado que perdeu o trecho é outro texto: o selo da árvore tem de ser o dele (D65).
   if (validation) {
@@ -179,5 +223,6 @@ export async function removeImport(
     counts: plan.counts,
     figures: plan.figures,
     detached: detached.length,
+    resolutions: resolutionRemovalOf(resolutionPlan),
   };
 }

@@ -6,6 +6,11 @@ import {
   type ExistingNode,
 } from "@modules/scan/domain/approval-plan";
 import { captureProfile } from "@modules/scan/domain/profiles";
+import {
+  planResolutionApproval,
+  type ResolutionApprovalPlan,
+  type ResolvedBook,
+} from "@modules/scan/domain/resolution-approval-plan";
 import type { ScanItem } from "@modules/scan/domain/scan-item";
 
 import { ScanRunNotFoundError, ScanRunStateError } from "./control-scan";
@@ -23,6 +28,11 @@ import type { ScanRun, ScanStore } from "./scan-store";
 export interface ApprovalContext {
   readonly nodes: readonly ExistingNode[];
   readonly anchors: readonly ExistingAnchor[];
+  /**
+   * O livro que esta publicação **resolve** (ADR 0013), com as questões dele. Presente (mesmo sem
+   * questões) quando a publicação tem `resolvesPublicationId`; `null` ou ausente, quando não tem.
+   */
+  readonly resolved?: ResolvedBook | null;
 }
 
 export interface ApprovalSummary {
@@ -41,6 +51,10 @@ export interface ApprovalSummary {
   readonly anchors: number;
   readonly alreadyInCollection: number;
   readonly materializedItems: number;
+  /** Livro de resoluções (ADR 0013): as questões em que a aprovação escreveu a Resolução. */
+  readonly resolutionWrites?: number;
+  /** Quantas dessas foram para "Com problema" por o texto não se repartir pelas subquestões. */
+  readonly resolutionFlagged?: number;
 }
 
 export interface ScanApprovalWriter {
@@ -49,6 +63,17 @@ export interface ScanApprovalWriter {
     readonly run: ScanRun;
     readonly profile: ApprovalProfile;
     readonly plan: ApprovalPlan;
+    readonly items: readonly ScanItem[];
+    readonly now: Date;
+  }): Promise<ApprovalSummary>;
+  /**
+   * A aprovação cruzada do livro de resoluções (ADR 0013): escreve na Resolução das questões de
+   * outra publicação, numa transação só. Quem não a implementa não aprova livro de resoluções.
+   */
+  executeResolutions?(input: {
+    readonly run: ScanRun;
+    readonly profile: ApprovalProfile;
+    readonly plan: ResolutionApprovalPlan;
     readonly items: readonly ScanItem[];
     readonly now: Date;
   }): Promise<ApprovalSummary>;
@@ -116,6 +141,27 @@ export async function approveScan(
 
   if (command.destinationId && !context.nodes.some((node) => node.id === command.destinationId)) {
     throw new DestinationNotInPublicationError();
+  }
+
+  /*
+    O livro de resoluções não cria nó: a aprovação dele escreve no livro que ele resolve. É o que
+    decide o tipo dos itens: a execução cujo perfil entrega resoluções vai por aqui mesmo quando a
+    publicação ainda não diz qual livro resolve, e então cada resolução é recusada com o motivo,
+    em vez de virar nó do livro de resoluções.
+  */
+  if (items.some((item) => item.kind === "RESOLUTION")) {
+    const resolutionPlan = planResolutionApproval({
+      items,
+      includeSuggested: command.includeSuggested,
+      resolved: context.resolved ?? null,
+    });
+    const empty = { createdNodes: 0, createdQuestions: 0, reusedNodes: 0, bodyAppends: 0, statementAppends: 0, answers: 0, subquestions: 0, flaggedQuestions: 0, anchors: 0, alreadyInCollection: 0, materializedItems: 0, resolutionWrites: 0, resolutionFlagged: 0 };
+    if (resolutionPlan.steps.length === 0 && resolutionPlan.skipped.length === 0) {
+      return { summary: empty, skipped: [], flagged: [] };
+    }
+    if (!deps.writer.executeResolutions) throw new ScanRunStateError("Este escritor não aprova livro de resoluções.");
+    const summary = await deps.writer.executeResolutions({ run, profile, plan: resolutionPlan, items, now: deps.now?.() ?? new Date() });
+    return { summary, skipped: resolutionPlan.skipped, flagged: resolutionPlan.flagged };
   }
 
   const plan = planApproval({

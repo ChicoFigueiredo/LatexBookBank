@@ -1,4 +1,5 @@
 import { registerCaptureProfile } from "../capture-profile";
+import { bookFmeResolucoesV1 } from "./book-fme-resolucoes-v1";
 import { bookFmeV1 } from "./book-fme-v1";
 import { bookV1 } from "./book-v1";
 import { examEnemV1 } from "./exam-enem-v1";
@@ -10,6 +11,7 @@ import { examV1 } from "./exam-v1";
  */
 registerCaptureProfile(bookV1);
 registerCaptureProfile(bookFmeV1);
+registerCaptureProfile(bookFmeResolucoesV1);
 registerCaptureProfile(examV1);
 registerCaptureProfile(examEnemV1);
 

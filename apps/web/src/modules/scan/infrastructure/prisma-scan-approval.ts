@@ -18,6 +18,7 @@ import {
   type ScanApprovalWriter,
 } from "@modules/scan/application/approve-scan";
 import type { NodeRef } from "@modules/scan/domain/approval-plan";
+import { executeResolutionApproval, readResolvedBook } from "./prisma-resolution-approval";
 import type { ProposedRegion } from "@modules/scan/domain/proposal";
 
 type ExecuteInput = Parameters<ScanApprovalWriter["execute"]>[0];
@@ -56,7 +57,15 @@ export class PrismaScanApproval implements ScanApprovalWriter {
       }),
     ]);
 
+    // O livro de resoluções diz qual livro resolve (ADR 0013); as questões dele são o destino.
+    const publication = await prisma.publication.findUnique({
+      where: { id: publicationId },
+      select: { resolvesPublicationId: true },
+    });
+    const resolved = publication?.resolvesPublicationId ? await readResolvedBook(publication.resolvesPublicationId) : null;
+
     return {
+      ...(resolved ? { resolved } : {}),
       nodes: nodes.map((node) => ({ ...node, kind: isNodeKind(node.kind) ? node.kind : "CONTENT" })),
       anchors: links.map((link) => ({
         nodeId: link.documentNodeId,
@@ -71,6 +80,11 @@ export class PrismaScanApproval implements ScanApprovalWriter {
         },
       })),
     };
+  }
+
+  /** A aprovação do livro de resoluções: escreve nas questões de outra publicação (ADR 0013). */
+  executeResolutions(input: Parameters<NonNullable<ScanApprovalWriter["executeResolutions"]>>[0]): Promise<ApprovalSummary> {
+    return executeResolutionApproval(input);
   }
 
   async execute({ run, profile, plan, items, now }: ExecuteInput): Promise<ApprovalSummary> {
