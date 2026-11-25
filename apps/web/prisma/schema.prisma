@@ -92,6 +92,13 @@ model Publication {
   /// O perfil de captura que o livro usa (D41) — `book-v1`, `exam-enem-v1`. O scan o propõe.
   captureProfileId String?
 
+  /// O livro que este livro de resoluções resolve (ADR 0013). Ligação explícita, confirmada pela
+  /// pessoa e nunca inferida em silêncio: o título e a série só servem de sugestão. Um livro de
+  /// resoluções resolve um livro só; o resolvido pode ter vários livros de resoluções.
+  resolvesPublicationId String?
+  resolvesPublication   Publication?  @relation("PublicationResolves", fields: [resolvesPublicationId], references: [id], onDelete: SetNull)
+  resolutionBooks       Publication[] @relation("PublicationResolves")
+
   /// `idPublication` legado — chave de idempotência do import.
   legacyId        Int?
   /// O legado já tinha UUID; guardá-lo reforça o upsert.
@@ -112,6 +119,7 @@ model Publication {
 
   @@unique([workspaceId, legacyId])
   @@index([workspaceId])
+  @@index([resolvesPublicationId])
   @@map("publications")
 }
 

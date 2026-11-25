@@ -85,8 +85,20 @@ const ESCOPO: Readonly<Record<string, Readonly<Record<string, Escopo>>>> = {
       porque: "a âncora tem de ser do livro da URL e do recorte aprovado",
     },
   },
+  "publications/[id]/resolves/route.ts": {
+    resolvedId: {
+      guarda: "ResolutionLinkError",
+      porque: "o livro resolvido tem de ser da mesma biblioteca, e não pode formar ciclo",
+    },
+  },
   "publications/[id]/scans/route.ts": {
     profileId: { proprio: "perfil de captura do vocabulário, não entidade do acervo" },
+  },
+  "questions/[questionId]/anchors/route.ts": {
+    sourceAssetId: {
+      guarda: "AnchorEditError",
+      porque: "o PDF tem de ser o da questão ou o de uma âncora que ela já tem",
+    },
   },
   "recognition/route.ts": {
     cropAssetId: { guarda: "CropAnchor", porque: "a transcrição só vai para a âncora do recorte" },

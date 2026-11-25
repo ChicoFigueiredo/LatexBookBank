@@ -21,6 +21,8 @@ export interface AnchoredQuestion {
   readonly links: readonly NodeAnchorLink[];
   /** O PDF das âncoras que já existem, senão o PDF fonte do livro. */
   readonly sourceAssetId: string | null;
+  /** Os PDFs das âncoras que já existem: pode ser o de outro livro (a resolução, ADR 0013). */
+  readonly anchorAssetIds?: readonly string[];
 }
 
 export interface NodeAnchorEditor {
@@ -48,6 +50,8 @@ export async function addQuestionAnchor(
     readonly pageNumber: number;
     readonly box: NormalizedBox;
     readonly role: unknown;
+    /** O PDF em que se desenhou; só vale um que a questão já usa. Sem ele, o da questão. */
+    readonly sourceAssetId?: string | null;
   },
 ): Promise<string> {
   const question = await editor.findByQuestion(command.questionId);
@@ -55,12 +59,16 @@ export async function addQuestionAnchor(
   if (!question.sourceAssetId) {
     throw new AnchorEditError("O livro não tem PDF fonte: anexe um para marcar a origem.");
   }
+  const sourceAssetId = command.sourceAssetId ?? question.sourceAssetId;
+  if (sourceAssetId !== question.sourceAssetId && !question.anchorAssetIds?.includes(sourceAssetId)) {
+    throw new AnchorEditError("Esse PDF não é uma origem desta questão.");
+  }
   const role: AnchorRole = isAnchorRole(command.role) ? command.role : "CONTINUATION";
   const normalized = normalizeAnchor({ pageNumber: command.pageNumber, box: command.box, rotation: null });
 
   const anchorId = await editor.createAnchor({
     publicationId: question.publicationId,
-    sourceAssetId: question.sourceAssetId,
+    sourceAssetId,
     pageNumber: normalized.pageNumber,
     box: normalized.box,
   });

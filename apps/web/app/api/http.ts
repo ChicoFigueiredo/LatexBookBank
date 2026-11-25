@@ -54,6 +54,8 @@ import {
   DuplicatePublicationError,
 } from "@modules/publications/application/import-from-catalog";
 import { PublicationNotFoundError } from "@modules/publications/application/manage-publications";
+import { ResolutionBookNotFoundError } from "@modules/publications/application/manage-resolution";
+import { ResolutionLinkError } from "@modules/publications/domain/resolution-link";
 import {
   InvalidPublicationError,
   PublicationConfirmationMismatchError,
@@ -354,6 +356,8 @@ const rules = (): readonly ErrorRule[] =>
     on(LibraryNotFoundError, 404, "library_not_found"),
     on(InvalidPublicationError, 400, "invalid_publication", (error) => ({ field: error.field })),
     on(PublicationNotFoundError, 404, "publication_not_found"),
+    on(ResolutionBookNotFoundError, 404, "publication_not_found"),
+    on(ResolutionLinkError, 409, (error) => `resolution_${error.problem}`),
 
     // Catálogo Calibre. 403 com a mesma mensagem para a pasta que existe e a que não existe.
     on(CatalogRootNotAllowedError, 403, "catalog_root_not_allowed"),

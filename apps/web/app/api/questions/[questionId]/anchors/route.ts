@@ -24,6 +24,8 @@ export async function GET(_request: Request, { params }: Params) {
     ]);
     return NextResponse.json({
       sourceAssetId: question?.sourceAssetId ?? null,
+      // O livro aberto: uma âncora cujo PDF é de outro livro (a resolução) se reconhece por ele.
+      publicationId: question?.publicationId ?? null,
       anchors,
     });
   } catch (error) {
@@ -44,6 +46,7 @@ export async function POST(request: Request, { params }: Params) {
       pageNumber,
       box: { x: Number(box["x"]), y: Number(box["y"]), width: Number(box["width"]), height: Number(box["height"]) },
       role: body["role"],
+      sourceAssetId: typeof body["sourceAssetId"] === "string" ? body["sourceAssetId"] : null,
     });
     return NextResponse.json({ anchorId }, { status: 201 });
   } catch (error) {

@@ -229,6 +229,11 @@ export interface PortablePublication {
   readonly authors: readonly string[];
   /** O perfil de captura que o livro usa (D41). */
   readonly captureProfileId: string | null;
+  /**
+   * A `ref` do livro que este resolve (ADR 0013), quando é um livro de resoluções. Sem o campo no
+   * arquivo, `null`: a versão do formato não sobe, porque ler sem ele continua certo.
+   */
+  readonly resolvesRef?: string | null;
 
   /**
    * Os arquivos do livro (v3): a capa, os PDFs fonte, as figuras do scan, os recortes das âncoras.

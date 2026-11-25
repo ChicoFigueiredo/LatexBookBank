@@ -27,6 +27,12 @@ export interface NodeAnchorView {
   readonly role: AnchorRole;
   readonly sortOrder: number;
   readonly sourceAssetId: string;
+  /**
+   * O livro a que o PDF da âncora pertence — pode não ser o livro aberto: a resolução de um
+   * exercício vem de outro livro (ADR 0013), e a âncora aponta para o PDF dele.
+   */
+  readonly sourcePublicationId: string | null;
+  readonly sourcePublicationTitle: string | null;
   readonly cropAssetId: string | null;
   readonly pageNumber: number;
   readonly box: NormalizedBox;
@@ -39,6 +45,7 @@ const ANCHOR_SELECT = {
     select: {
       id: true,
       sourceAssetId: true,
+      sourceAsset: { select: { publicationId: true, publication: { select: { title: true } } } },
       cropAssetId: true,
       pageNumber: true,
       xNormalized: true,
@@ -61,6 +68,8 @@ function toView(row: AnchorRow): NodeAnchorView {
     role: isAnchorRole(row.role) ? row.role : "PRIMARY",
     sortOrder: row.sortOrder,
     sourceAssetId: anchor.sourceAssetId,
+    sourcePublicationId: anchor.sourceAsset.publicationId,
+    sourcePublicationTitle: anchor.sourceAsset.publication?.title ?? null,
     cropAssetId: anchor.cropAssetId,
     pageNumber: anchor.pageNumber,
     box: {
@@ -96,6 +105,7 @@ export class PrismaNodeAnchors implements NodeAnchorEditor {
         role: isAnchorRole(link.role) ? link.role : "PRIMARY",
       })),
       sourceAssetId: node.anchors[0]?.sourceAnchor.sourceAssetId ?? node.publication.sourcePdfAssetId,
+      anchorAssetIds: node.anchors.map((link) => link.sourceAnchor.sourceAssetId),
     };
   }
 

@@ -114,7 +114,11 @@ const PORTABLE_HOME: Readonly<
   },
   Publication: {
     sample: (w) => w.publications[0]!,
-    renamed: { coverAssetId: "coverAsset", sourcePdfAssetId: "sourcePdfAsset" },
+    renamed: {
+      coverAssetId: "coverAsset",
+      sourcePdfAssetId: "sourcePdfAsset",
+      resolvesPublicationId: "resolvesRef",
+    },
     notCarried: {
       ...RUNTIME_IDENTITY,
       workspaceId: "o workspace é o próprio arquivo",

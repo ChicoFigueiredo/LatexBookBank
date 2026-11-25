@@ -24,6 +24,9 @@ export interface AnchorView {
   readonly sourceAnchorId: string;
   readonly role: string;
   readonly sourceAssetId: string;
+  /** O livro dono do PDF da âncora (ADR 0013): a resolução vem do livro de resoluções. */
+  readonly sourcePublicationId?: string | null;
+  readonly sourcePublicationTitle?: string | null;
   readonly pageNumber: number;
   readonly box: NormalizedBox;
 }
@@ -37,10 +40,24 @@ const ROLE_LABELS: Readonly<Record<string, string>> = {
   FOOTNOTE: "nota",
 };
 
+/**
+ * "principal", ou "resolução · Nome do livro" quando o PDF da âncora é de outro livro: dizer de
+ * onde veio é o que separa a resolução do livro de resoluções da página do próprio livro.
+ */
+export function roleLabel(anchor: AnchorView, openBookId: string | null): string {
+  const role = ROLE_LABELS[anchor.role] ?? anchor.role;
+  const foreign =
+    anchor.sourcePublicationTitle &&
+    anchor.sourcePublicationId &&
+    anchor.sourcePublicationId !== openBookId;
+  return foreign ? `${role} · ${anchor.sourcePublicationTitle}` : role;
+}
+
 export function QuestionSourcePane({ questionId }: { readonly questionId: string }) {
   injectCss("lbb-source-pane", CSS);
   const [anchors, setAnchors] = useState<readonly AnchorView[]>([]);
   const [sourceAssetId, setSourceAssetId] = useState<string | null>(null);
+  const [bookId, setBookId] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [current, setCurrent] = useState(0);
   const [page, setPage] = useState(1);
@@ -51,11 +68,12 @@ export function QuestionSourcePane({ questionId }: { readonly questionId: string
   useEffect(() => {
     let cancelled = false;
     void fetch(`/api/questions/${questionId}/anchors`)
-      .then((response) => response.json() as Promise<{ sourceAssetId: string | null; anchors: AnchorView[] }>)
+      .then((response) => response.json() as Promise<{ sourceAssetId: string | null; publicationId?: string | null; anchors: AnchorView[] }>)
       .then((payload) => {
         if (cancelled) return;
         setAnchors(payload.anchors);
         setSourceAssetId(payload.sourceAssetId);
+        setBookId(payload.publicationId ?? null);
         setLoaded(true);
         setCurrent((index) => Math.min(index, Math.max(0, payload.anchors.length - 1)));
         const first = payload.anchors[0];
@@ -76,13 +94,23 @@ export function QuestionSourcePane({ questionId }: { readonly questionId: string
     [anchors],
   );
 
+  // O PDF que se vê é o da âncora ativa (`sourceAssetId`), e não o do livro aberto: a âncora de
+  // uma resolução aponta para o PDF de outro livro (ADR 0013).
+  const viewedAssetId = anchors[current]?.sourceAssetId ?? sourceAssetId;
+
   const add = async (pageNumber: number, box: NormalizedBox) => {
     setDrawing(false);
     setError(null);
     const response = await fetch(`/api/questions/${questionId}/anchors`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ pageNumber, box, role: anchors.length === 0 ? "PRIMARY" : "CONTINUATION" }),
+      body: JSON.stringify({
+        pageNumber,
+        box,
+        sourceAssetId: viewedAssetId,
+        // Desenhar no PDF de outro livro é marcar a resolução de lá.
+        role: anchors.length === 0 ? "PRIMARY" : viewedAssetId !== sourceAssetId ? "SOLUTION" : "CONTINUATION",
+      }),
     });
     if (!response.ok) {
       const payload = (await response.json().catch(() => ({}))) as { message?: string };
@@ -114,7 +142,7 @@ export function QuestionSourcePane({ questionId }: { readonly questionId: string
   }
 
   const overlays: Overlay[] = anchors
-    .filter((anchor) => anchor.pageNumber === page)
+    .filter((anchor) => anchor.pageNumber === page && anchor.sourceAssetId === viewedAssetId)
     .map((anchor) => {
       const index = anchors.indexOf(anchor);
       return {
@@ -122,7 +150,7 @@ export function QuestionSourcePane({ questionId }: { readonly questionId: string
         regionIndex: index,
         box: anchor.box,
         tone: index === current ? "selected" : "question",
-        label: `${index + 1}/${anchors.length} · ${ROLE_LABELS[anchor.role] ?? anchor.role}`,
+        label: `${index + 1}/${anchors.length} · ${roleLabel(anchor, bookId)}`,
       };
     });
   const active = anchors[current];
@@ -137,7 +165,7 @@ export function QuestionSourcePane({ questionId }: { readonly questionId: string
             </Button>
             <span>
               Âncora {current + 1} de {anchors.length}
-              {active ? ` · ${ROLE_LABELS[active.role] ?? active.role}` : ""}
+              {active ? ` · ${roleLabel(active, bookId)}` : ""}
             </span>
             <Button size="sm" variant="ghost" disabled={anchors.length < 2} onClick={() => go(cycleRegion(anchors.length, current, 1))}>
               ▶
@@ -159,7 +187,7 @@ export function QuestionSourcePane({ questionId }: { readonly questionId: string
       {error && <Banner tone="danger">{error}</Banner>}
       <div style={{ flex: 1, minHeight: 0 }}>
         <SourcePdfViewer
-          fileUrl={`/api/assets/${sourceAssetId}/content`}
+          fileUrl={`/api/assets/${viewedAssetId}/content`}
           pageNumber={page}
           onPageChange={setPage}
           overlays={overlays}

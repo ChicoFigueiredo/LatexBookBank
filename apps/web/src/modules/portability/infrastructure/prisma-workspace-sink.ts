@@ -329,6 +329,16 @@ export async function writeImportedWorkspace(
       }
     }
 
+    // O livro de resoluções aponta para o livro que resolve, e só agora todos os livros existem. O
+    // que não está no arquivo fica sem ligação: não há para onde apontar.
+    for (const publication of plan.workspace.publications) {
+      if (publication.resolvesPublicationId == null) continue;
+      const id = idOf.get(publication.id);
+      const resolvedId = idOf.get(publication.resolvesPublicationId);
+      if (id === undefined || resolvedId === undefined) continue;
+      await client.publication.update({ where: { id }, data: { resolvesPublicationId: resolvedId } });
+    }
+
     for (const template of plan.workspace.templates) {
       await client.documentTemplate.create({ data: { workspaceId: workspace.id, ...template } });
     }

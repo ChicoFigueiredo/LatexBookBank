@@ -8,6 +8,7 @@ import { Banner, Button, Icon, type IconName } from "@/design-system";
 
 import { useAcervoStyles } from "../../acervo-styles";
 import { AppShell } from "../../app-shell";
+import { ResolutionBlock, type ResolutionBlockData } from "./resolution-block";
 
 /**
  * O overview de um livro — a parada entre escolher e editar (protótipo, 492–599).
@@ -48,6 +49,8 @@ export interface ScreenIssue {
 }
 
 export interface BookOverviewScreenProps {
+  /** O livro de resoluções (ADR 0013); `null` quando não há o que mostrar. */
+  readonly resolution?: ResolutionBlockData | null;
   readonly book: {
     readonly id: string;
     readonly title: string;
@@ -86,7 +89,7 @@ export interface BookOverviewScreenProps {
   };
 }
 
-export function BookOverviewScreen({ book }: BookOverviewScreenProps) {
+export function BookOverviewScreen({ book, resolution = null }: BookOverviewScreenProps) {
   useAcervoStyles();
   const router = useRouter();
 
@@ -222,6 +225,8 @@ export function BookOverviewScreen({ book }: BookOverviewScreenProps) {
             )}
           </div>
         </div>
+
+        {resolution && <ResolutionBlock bookId={book.id} data={resolution} />}
 
         {/*
           No livro vazio a faixa some. Ela diria "o livro ainda não tem questão nenhuma" e "sem

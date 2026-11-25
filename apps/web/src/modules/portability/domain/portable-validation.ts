@@ -127,6 +127,8 @@ const publication = z.object({
   notes: optionalText,
   authors: z.array(text),
   captureProfileId: optionalText,
+  // Arquivo anterior ao livro de resoluções não tem o campo: lê como "não resolve nenhum".
+  resolvesRef: optionalText.default(null),
   assets: z.array(asset),
   coverAsset: sha256.nullable(),
   sourcePdfAsset: sha256.nullable(),

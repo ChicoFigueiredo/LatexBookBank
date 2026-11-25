@@ -122,6 +122,8 @@ export interface RuntimePublication {
   readonly notes: string | null;
   readonly authors: readonly string[];
   readonly captureProfileId: string | null;
+  /** O id do livro que este resolve (ADR 0013); vira `resolvesRef` no arquivo. */
+  readonly resolvesPublicationId?: string | null;
   readonly assets: readonly RuntimeAsset[];
   readonly coverAssetSha256: string | null;
   readonly sourcePdfAssetSha256: string | null;
@@ -221,8 +223,14 @@ class RefMinter {
 
 export function toPortable(runtime: RuntimeWorkspace): PortableWorkspace {
   const mint = new RefMinter();
-  const publications = runtime.publications.map((publication) => toPublication(publication, mint));
+  const minted = runtime.publications.map((publication) => toPublication(publication, mint));
   const refOf = (id: string) => mint.refOf.get(id);
+  // O livro resolvido pode ser minted depois do que o resolve; só no fim todas as refs existem. Um
+  // livro de fora do arquivo não tem para onde apontar no destino.
+  const publications = minted.map((publication, index) => {
+    const target = runtime.publications[index]?.resolvesPublicationId ?? null;
+    return { ...publication, resolvesRef: target === null ? null : (refOf(target) ?? null) };
+  });
 
   return {
     name: runtime.name,
@@ -424,6 +432,7 @@ function toPublication(publication: RuntimePublication, mint: RefMinter): Portab
     notes: publication.notes,
     authors: publication.authors,
     captureProfileId: publication.captureProfileId,
+    resolvesRef: null,
     legacyId: publication.legacyId,
     legacyUuid: publication.legacyUuid,
     legacyUpdatedAt: publication.legacyUpdatedAt,

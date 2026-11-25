@@ -158,6 +158,7 @@ export function toRuntime(
       notes: publication.notes,
       authors: publication.authors,
       captureProfileId: publication.captureProfileId,
+      resolvesPublicationId: (publication.resolvesRef ?? null) === null ? null : newId(publication.resolvesRef as string),
       legacyId: publication.legacyId,
       legacyUuid: publication.legacyUuid,
       legacyUpdatedAt: publication.legacyUpdatedAt,

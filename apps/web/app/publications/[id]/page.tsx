@@ -1,5 +1,8 @@
 import { notFound } from "next/navigation";
 
+import { readResolution } from "@modules/publications/application/manage-resolution";
+import { looksLikeResolutionTitle } from "@modules/publications/domain/resolution-link";
+import { PrismaResolutionBooks } from "@modules/publications/infrastructure/prisma-resolution-books";
 import { readBookOverview } from "@modules/publications/infrastructure/prisma-book-overview";
 
 import { BookOverviewScreen } from "./book-overview-screen";
@@ -27,5 +30,19 @@ export default async function PublicationOverviewPage({
   const book = await readBookOverview(id);
   if (!book) notFound();
 
-  return <BookOverviewScreen book={book} />;
+  // O bloco do livro de resoluções só aparece quando há o que dizer: uma ligação, uma sugestão, um
+  // livro que o resolve, ou um título que parece de resolução (e então vale oferecer o vínculo).
+  const view = await readResolution(new PrismaResolutionBooks(), id);
+  const brief = (b: { id: string; title: string }) => ({ id: b.id, title: b.title });
+  const resolution =
+    view.resolves || view.suggestions.length > 0 || view.resolutionBooks.length > 0 || looksLikeResolutionTitle(book.title)
+      ? {
+          resolves: view.resolves ? brief(view.resolves) : null,
+          suggestions: view.suggestions.map(brief),
+          resolutionBooks: view.resolutionBooks.map(brief),
+          candidates: view.candidates.map(brief),
+        }
+      : null;
+
+  return <BookOverviewScreen book={book} resolution={resolution} />;
 }

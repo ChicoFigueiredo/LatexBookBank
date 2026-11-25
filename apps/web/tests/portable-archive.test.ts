@@ -59,6 +59,7 @@ const workspace = (over: Partial<PortableWorkspace> = {}): PortableWorkspace => 
       notes: null,
       authors: [],
       captureProfileId: null,
+      resolvesRef: null,
       legacyId: 7,
       legacyUuid: "b3f1-…",
       legacyUpdatedAt: null,
