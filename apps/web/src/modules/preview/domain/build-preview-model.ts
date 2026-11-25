@@ -1,5 +1,6 @@
 import { optionLabelAt } from "@modules/questions/domain/question-type";
 import { inferLabelStyle, projectLabel } from "@modules/questions/domain/subquestion-label";
+import { cutAtSubquestionsMark } from "@modules/questions/domain/subquestion-position";
 
 import { parseLatexPreview } from "./parse-latex-preview";
 import type { PreviewModel, PreviewOption, PreviewSubquestion } from "./preview-model";
@@ -69,14 +70,26 @@ export function buildPreviewModel(source: PreviewSource): PreviewModel {
     isCorrect: option.isCorrect,
   }));
 
+  const hasChildren = (source.subquestions?.length ?? 0) > 0;
+  const cut = hasChildren ? cutAtSubquestionsMark(source.statementLatex) : null;
+
   return {
-    statement: parseLatexPreview(source.statementLatex),
+    // Com a marca, o enunciado se lê em dois pedaços: a abertura antes da lista e o fechamento
+    // depois dela. Cada um é lido do **texto original** (o outro pedaço vira espaço, que não muda
+    // o tamanho), e por isso os `range` dos blocos continuam valendo para o editor.
+    statement: parseLatexPreview(cut ? source.statementLatex.slice(0, cut.markStart) : source.statementLatex),
+    ...(cut
+      ? {
+          statementClosing: parseLatexPreview(
+            source.statementLatex.slice(0, cut.markEnd).replace(/[^\n]/g, " ") +
+              source.statementLatex.slice(cut.markEnd),
+          ),
+        }
+      : {}),
     options,
     solution: parseLatexPreview(source.solutionLatex),
     answer: parseLatexPreview(source.answerLatex ?? ""),
     complement: parseLatexPreview(source.complementLatex),
-    ...(source.subquestions && source.subquestions.length > 0
-      ? { subquestions: previewSubquestions(source.subquestions) }
-      : {}),
+    ...(hasChildren ? { subquestions: previewSubquestions(source.subquestions ?? []) } : {}),
   };
 }

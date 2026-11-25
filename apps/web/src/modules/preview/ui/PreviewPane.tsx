@@ -83,7 +83,12 @@ export function PreviewPane({ source, cursor = null, onPick, figureSrc }: Previe
 
   const active = useMemo(() => {
     if (!cursor) return null;
-    return blockAt(model[cursor.field], cursor.offset);
+    // O enunciado do pai pode estar em dois pedaços, antes e depois da lista de subquestões.
+    const blocks =
+      cursor.field === "statement"
+        ? [...model.statement, ...(model.statementClosing ?? [])]
+        : model[cursor.field];
+    return blockAt(blocks, cursor.offset);
   }, [cursor, model]);
 
   /*
@@ -176,6 +181,17 @@ export function PreviewPane({ source, cursor = null, onPick, figureSrc }: Previe
               {/* As subquestões vêm logo depois do enunciado, antes das alternativas do pai: é a
                 ordem da compilação (ADR 0012), e o preview não pode contar outra. */}
               {model.subquestions && <SubquestionList items={model.subquestions} />}
+
+              {/* O que o enunciado diz depois da lista (a marca `% [subquestoes]`). */}
+              {model.statementClosing && (
+                <PreviewBlocks
+                  blocks={model.statementClosing}
+                  active={cursor?.field === "statement" ? active : null}
+                  {...(onPick
+                    ? { onPick: (range: SourceRange) => onPick("statement", range.from) }
+                    : {})}
+                />
+              )}
 
               <OptionList options={model.options} />
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { cutAtSubquestionsMark, SUBQUESTIONS_MARK } from "@modules/questions/domain/subquestion-position";
 import {
   decideSubquestions,
   type SplitInput,
@@ -346,7 +347,7 @@ describe("lista a)–e) cuja resposta é uma letra é de alternativas", () => {
     if (decision.kind !== "toMultipleChoice") throw new Error(decision.kind);
     expect(decision.parts.map((part) => [part.originalLabel, part.bound])).toEqual([["I)", true], ["II)", true], ["III)", true]]);
     expect(decision.parts[2]?.statementLatex).toBe("A matriz é inversível.");
-    expect(decision.statementLatex).toBe("(ITA-SP) Considere as afirmações:\n\nDessas, é (são) verdadeira(s):");
+    expect(decision.statementLatex).toBe("(ITA-SP) Considere as afirmações:\n\n% [subquestoes]\n\nDessas, é (são) verdadeira(s):");
     expect(decision.options).toHaveLength(5);
     expect(decision.options[4]?.isCorrect).toBe(true);
   });
@@ -413,7 +414,7 @@ describe("afirmações numa múltipla escolha são subquestões presas", () => {
     const decision = mc("Das afirmações:\n\nI. $p(-1) \\notin \\mathbb{R}$,\n\nII. $|p(x)| \\le 4$.\n\nIII. $a_8 = a_4$,\n\né(são) verdadeira(s) apenas:", ["I", "II", "III", "I e II", "II e III"]);
     const split = splitOf(decision);
     expect(split.parts.map((part) => [part.originalLabel, part.bound])).toEqual([["I.", true], ["II.", true], ["III.", true]]);
-    expect(split.statementLatex).toBe("Das afirmações:\n\né(são) verdadeira(s) apenas:");
+    expect(split.statementLatex).toBe("Das afirmações:\n\n% [subquestoes]\n\né(são) verdadeira(s) apenas:");
     expect(split.parts[2]?.statementLatex).toBe("$a_8 = a_4$,");
   });
 
@@ -433,7 +434,7 @@ describe("afirmações numa múltipla escolha são subquestões presas", () => {
       "Somente a afirmativa 1 é verdadeira.",
     ]);
     expect(labels(decision)).toEqual(["1.", "2.", "3."]);
-    expect(splitOf(decision).statementLatex).toBe("Considere as afirmativas:\n\nAssinale a alternativa correta:");
+    expect(splitOf(decision).statementLatex).toBe("Considere as afirmativas:\n\n% [subquestoes]\n\nAssinale a alternativa correta:");
   });
 
   it("'1, 2 e 3 apenas'", () => {
@@ -535,5 +536,130 @@ describe("os falsos positivos", () => {
 
   it("o tipo que não é discursivo nem múltipla escolha não se divide", () => {
     expect(decide({ type: "TRUE_FALSE", statementLatex: "a) $1$\nb) $2$" }).kind).toBe("none");
+  });
+});
+
+describe("o fechamento depois da lista vai depois da marca de posição", () => {
+  const MARK = "\n\n% [subquestoes]\n\n";
+  const mc = (statementLatex: string, options: readonly string[]) =>
+    decide({ type: "MULTIPLE_CHOICE", statementLatex, options: options.map((statementLatex) => ({ statementLatex, isCorrect: false })) });
+
+  it("Q354: a pergunta colada na afirmação IV (sem linha em branco) não é do item", () => {
+    const decision = mc(
+      "Seja $f(x) = e^x$. Considere as afirmações:\n\nI. $f$ é injetora.\n\nII. $f$ é contínua.\n\nIII. $f(0) = 1$.\n\nIV. $f$ não é sobrejetiva, pois $f(x) > 0$ para todo $x \\in \\mathbb{R}$.\nÉ (são) verdadeira(s):",
+      ["Apenas I", "I e II", "II e III", "I, II e III", "I, II, III e IV"],
+    );
+    const split = splitOf(decision);
+    expect(labels(decision)).toEqual(["I.", "II.", "III.", "IV."]);
+    expect(split.parts[3]?.statementLatex).toBe("$f$ não é sobrejetiva, pois $f(x) > 0$ para todo $x \\in \\mathbb{R}$.");
+    expect(split.statementLatex).toBe("Seja $f(x) = e^x$. Considere as afirmações:" + MARK + "É (são) verdadeira(s):");
+  });
+
+  it("Q44: 'Destas, é (são) falsa(s)' depois das afirmações vai depois da marca", () => {
+    const decision = mc(
+      "Considere as afirmações:\nI. $A \\subset B$.\nII. $B \\subset C$.\nIII. $A \\subset C$.\nDestas, é (são) falsa(s)",
+      ["Apenas I", "Apenas II", "Apenas III", "I e II", "II e III"],
+    );
+    const split = splitOf(decision);
+    expect(labels(decision)).toEqual(["I.", "II.", "III."]);
+    expect(split.parts[2]?.statementLatex).toBe("$A \\subset C$.");
+    expect(split.statementLatex).toBe("Considere as afirmações:" + MARK + "Destas, é (são) falsa(s)");
+  });
+
+  it("a quebra de linha só termina o item se a linha seguinte abre uma frase de fechamento", () => {
+    const body = (closing: string) =>
+      mc(`Julgue:\n\nI. A função é crescente\nem todo o domínio.\n\nII. A função é par.\n\nIII. A função é limitada\n${closing}`, ["I", "II", "III", "I e II", "II e III"]);
+    for (const closing of [
+      "São verdadeiras apenas:", "Está(ão) correta(s):", "Estão corretas:", "Das afirmações acima:", "Então:", "Pode-se afirmar que:",
+      "Assinale a correta.", "Conclui-se que:", "Com relação às afirmações:", "Logo,", "Portanto,", "Quais são verdadeiras?", "Qual é correta?",
+      "Considerando o exposto, temos:",
+    ]) {
+      const split = splitOf(body(closing));
+      expect(split.parts[2]?.statementLatex, closing).toBe("A função é limitada");
+      expect(split.statementLatex, closing).toBe("Julgue:" + MARK + closing);
+    }
+    // Continuação do item (e não frase de fechamento): fica no item, sem marca.
+    const continued = splitOf(body("em todo o intervalo."));
+    expect(continued.parts[2]?.statementLatex).toBe("A função é limitada\nem todo o intervalo.");
+    expect(continued.statementLatex).toBe("Julgue:");
+  });
+
+  it("a matemática no começo da linha não vale como frase de fechamento", () => {
+    const decision = mc("Julgue:\n\nI. A igualdade\n$Qual = 1$ vale.\n\nII. $x$ é par.\n\nIII. $x$ é primo.", ["I", "II", "III", "I e II", "II e III"]);
+    const split = splitOf(decision);
+    expect(split.parts[0]?.statementLatex).toBe("A igualdade\n$Qual = 1$ vale.");
+    expect(split.statementLatex).toBe("Julgue:");
+  });
+
+  it("o fechamento vem depois da linha em branco, como antes, e ganha a marca", () => {
+    const decision = mc("Considere:\n\n1. $x > 0$\n\n2. $x < 1$\n\n3. $x = 1$\n\nA quantidade de afirmações verdadeiras é:", ["1", "2", "3", "0"]);
+    expect(splitOf(decision).statementLatex).toBe("Considere:" + MARK + "A quantidade de afirmações verdadeiras é:");
+  });
+
+  it("sem nada depois da lista, o enunciado do pai não ganha a marca", () => {
+    const decision = mc("Considere as afirmações:\n\nI. $x > 0$\n\nII. $x < 1$\n\nIII. $x = 1$", ["I", "II", "III", "I e II", "II e III"]);
+    expect(splitOf(decision).statementLatex).toBe("Considere as afirmações:");
+  });
+
+  it("o somatório: a pergunta de fechamento depois das proposições vai depois da marca", () => {
+    const decision = decide({
+      type: "MULTIPLE_CHOICE",
+      statementLatex: "(UFBA) Sobre os números:\n(01) $2 > 1$\n(02) $3 > 2$\n(04) $4 > 5$\n(08) $0 > 1$\nA soma das verdadeiras é:",
+      answerLatex: "03",
+    });
+    const split = splitOf(decision);
+    expect(split.parts.map((part) => part.originalLabel)).toEqual(["(01)", "(02)", "(04)", "(08)"]);
+    expect(split.parts[3]?.statementLatex).toBe("$0 > 1$");
+    expect(split.statementLatex).toBe("(UFBA) Sobre os números:" + MARK + "A soma das verdadeiras é:");
+  });
+
+  it("múltipla escolha com lista de letras (toMultipleChoice): o fechamento das afirmações também", () => {
+    const decision = decide({
+      statementLatex:
+        "Considere as afirmações:\n\nI) Se $M$ é quadrada, então existe $N$.\n\nII) Se $M$ é inversível, então existe $X$.\n\nIII) A matriz é inversível.\nDestas, é (são) verdadeira(s):\n\na) Apenas II.\nd) Apenas II e III.\n\nb) Apenas I e II.\nc) Apenas I e III.\ne) Todas.",
+      answerLatex: "e",
+    });
+    if (decision.kind !== "toMultipleChoice") throw new Error(decision.kind);
+    expect(decision.parts[2]?.statementLatex).toBe("A matriz é inversível.");
+    expect(decision.statementLatex).toBe("Considere as afirmações:" + MARK + "Destas, é (são) verdadeira(s):");
+  });
+
+  it("a lista livre (discursiva) só corta na linha em branco: item de várias linhas é comum", () => {
+    const decision = decide({ statementLatex: "Resolva:\n\na) Calcule o valor de $x$\nEntão determine $y$.\nb) Calcule $z$.", answerLatex: "" });
+    const split = splitOf(decision);
+    expect(split.parts[0]?.statementLatex).toBe("Calcule o valor de $x$\nEntão determine $y$.");
+    expect(split.statementLatex).toBe("Resolva:");
+  });
+
+  it("a discursiva (somatório) com parágrafo depois da lista também ganha a marca", () => {
+    const decision = decide({
+      statementLatex: "(UF-BA) Considere:\n(01) $a > 0$\n(02) $b > 0$\n(04) $c > 0$\n\nDê como resposta a soma.",
+      answerLatex: "05",
+    });
+    const split = splitOf(decision);
+    expect(split.parts).toHaveLength(3);
+    expect(split.statementLatex).toBe("(UF-BA) Considere:" + MARK + "Dê como resposta a soma.");
+  });
+
+  it("a discursiva livre: o parágrafo depois da lista continua no último item; a figura que sobra fica com o enunciado", () => {
+    const paragraph = splitOf(decide({ statementLatex: "Considere $f$.\n\na) Calcule $f(1)$.\nb) Calcule $f(2)$.\n\nJustifique." }));
+    expect(paragraph.parts[1]?.statementLatex).toBe("Calcule $f(2)$.\n\nJustifique.");
+    expect(paragraph.statementLatex).toBe("Considere $f$.");
+
+    const figure = splitOf(decide({ statementLatex: `Considere o prisma.\n\na) Calcule a área.\n\nb) Calcule o volume.\n\n${FIG("prisma")}` }));
+    // A figura que sobrou ilustra o enunciado: fica antes da lista, sem marca.
+    expect(figure.statementLatex).toBe("Considere o prisma.\n\n" + FIG("prisma"));
+
+    // Só figura depois da última proposição (não há pergunta de fechamento): idem.
+    const sum = splitOf(decide({ statementLatex: `(UF-BA) Considere:\n(01) $a > 0$\n(02) $b > 0$\n(04) $c > 0$\n\n${FIG("g")}`, answerLatex: "03" }));
+    expect(sum.statementLatex).toBe("(UF-BA) Considere:\n\n" + FIG("g"));
+  });
+
+  it("o corte da marca devolve a abertura e o fechamento", () => {
+    const cut = cutAtSubquestionsMark("Abertura.\n\n" + SUBQUESTIONS_MARK + "\n\nFechamento.");
+    expect(cut?.opening).toBe("Abertura.\n\n");
+    expect(cut?.closing).toBe("\nFechamento.");
+    expect(cutAtSubquestionsMark("Sem marca.\n% outro comentário")).toBeNull();
+    expect(cutAtSubquestionsMark("a % [subquestoes] b")).toBeNull();
   });
 });

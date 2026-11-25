@@ -1,11 +1,13 @@
 import type { QuestionLatexBlock } from "./question-latex";
 import { inferLabelStyle, projectLabel } from "./subquestion-label";
+import { cutLinesAtSubquestionsMark } from "./subquestion-position";
 
 /**
  * A questão-pai compilada com as filhas (ADR 0012).
  *
  * O pai guarda o enunciado comum, e cada subquestão tem texto, resposta e resolução próprios. Na
- * página, as filhas entram **como lista, logo depois do enunciado do pai** — antes das alternativas,
+ * página, as filhas entram **como lista, logo depois do enunciado do pai** (ou no lugar da marca
+ * `% [subquestoes]`, quando o enunciado a traz: `subquestion-position.ts`) — antes das alternativas,
  * que na múltipla escolha continuam no pai e citam as subquestões presas pelo numeral. A resolução
  * e a resposta vêm no fim, a do pai primeiro e depois a de cada filha, com o rótulo dela.
  *
@@ -58,13 +60,42 @@ export function composeWithSubquestions<Q>(
   const children = access.children(question);
   if (children.length === 0) return own;
 
-  const blocks = [...own];
-  // Logo depois do enunciado. Plugin sem bloco de enunciado (não há hoje) deixa a lista no começo,
-  // que é o lugar menos ruim: o pai sem texto próprio é só o título da lista.
-  const statementAt = blocks.findIndex((entry) => entry.origin === "statementLatex");
-  blocks.splice(statementAt + 1, 0, listBlock(children, access));
+  const blocks = placeList(own, listBlock(children, access));
 
   if (includeSolution) blocks.push(...answerBlocks(children, access, []));
+  return blocks;
+}
+
+/**
+ * A lista entra no lugar da marca `% [subquestoes]` do enunciado, quando há: o que vem antes dela
+ * fica antes e o que vem depois (o fechamento) sai depois da lista, e ainda antes das alternativas.
+ * Sem marca, logo depois do enunciado. Plugin sem bloco de enunciado (não há hoje) deixa a lista
+ * no começo, que é o lugar menos ruim: o pai sem texto próprio é só o título da lista.
+ *
+ * O bloco do enunciado se parte em dois, ambos com a origem dele, e a linha da marca some. O
+ * segundo começa `index + 1` linhas depois do começo do campo, e `prefixLines` negativo diz isso ao
+ * mapa (`locateLatexLine`): o cursor do diagnóstico cai na linha certa do editor.
+ */
+function placeList(
+  own: readonly QuestionLatexBlock[],
+  list: QuestionLatexBlock,
+): QuestionLatexBlock[] {
+  for (const [at, entry] of own.entries()) {
+    if (entry.origin !== "statementLatex") continue;
+    const cut = cutLinesAtSubquestionsMark(entry.lines);
+    if (cut === null) continue;
+    const head: QuestionLatexBlock = { ...entry, lines: cut.before };
+    const tail: QuestionLatexBlock = {
+      origin: entry.origin,
+      lines: cut.after,
+      prefixLines: entry.prefixLines - (cut.index + 1),
+    };
+    return [...own.slice(0, at), head, list, tail, ...own.slice(at + 1)];
+  }
+
+  const blocks = [...own];
+  const statementAt = blocks.findIndex((entry) => entry.origin === "statementLatex");
+  blocks.splice(statementAt + 1, 0, list);
   return blocks;
 }
 

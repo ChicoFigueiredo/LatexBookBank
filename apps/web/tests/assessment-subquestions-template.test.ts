@@ -129,6 +129,23 @@ describe("a prova impressa", () => {
     expect(listAt).toBeLessThan(optionsAt);
   });
 
+  it("a lista entra no lugar da marca `% [subquestoes]`: abertura, lista, fechamento, alternativas", () => {
+    const c = content(letters, {
+      statementLatex: "Abertura do pai.\n\n% [subquestoes]\n\nFechamento do pai.",
+      hasOptions: true,
+      options: { o1: "um", o2: "dois" },
+      correctOptionIds: ["o2"],
+    });
+    const record = prova();
+    const variant = composeVariant(record, spec, c);
+    const student = composeVersions(record, variant, c).latexByAudience.STUDENT;
+
+    expect(student).not.toContain("subquestoes");
+    const order = ["Abertura do pai.", "\\item[{a)}]", "\\item[{c)}]", "Fechamento do pai.", "label=\\alph*)"].map((text) => student.indexOf(text));
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
   it("sem pontos na prova, a filha sai sem pontos", () => {
     const { latexByAudience } = versions(letters, prova(undefined, null), {}, false);
     expect(latexByAudience.STUDENT).not.toContain(" pt)");

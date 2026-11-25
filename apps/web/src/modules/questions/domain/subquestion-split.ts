@@ -7,6 +7,7 @@ import {
   powerOfTwoRun,
   prepare,
   segmentsOf,
+  splitAtClosing,
   splitAtParagraph,
   withoutTrailingFigures,
   type Marker,
@@ -15,6 +16,7 @@ import {
 } from "./subquestion-markers";
 // Os plugins se registram ao serem importados, e é o plugin que diz como o tipo se divide.
 import "./plugins";
+import { withSubquestionsClosing } from "./subquestion-position";
 import { isQuestionType } from "./question-type";
 import { subquestionReadingOf } from "./question-type-plugin";
 
@@ -214,8 +216,13 @@ interface Statement {
   readonly intro: string;
   /** Na ordem do rótulo. */
   readonly parts: readonly { readonly marker: Marker; readonly body: string }[];
-  /** O que sobra para o pai depois da lista: o parágrafo solto e as figuras que não casaram. */
-  readonly tail: readonly string[];
+  /**
+   * O que o livro diz **depois** da lista, em texto: a pergunta de fechamento do último item
+   * ("É (são) verdadeira(s):"). Sai depois da marca de posição (`parentStatement`).
+   */
+  readonly closing: readonly string[];
+  /** As figuras que não casaram com item nenhum: ficam com o enunciado do pai, antes da lista. */
+  readonly leftover: readonly string[];
 }
 
 type StatementOutcome =
@@ -224,8 +231,10 @@ type StatementOutcome =
 
 /**
  * `cutParagraph`: a lista é de afirmações (ou de proposições do somatório) e o último item acaba na
- * primeira linha em branco — o que vem depois ("A quantidade de proposições verdadeiras é:") é do
- * enunciado do pai, e não do item.
+ * primeira linha em branco, ou na linha que abre uma frase de fechamento (`splitAtClosing`) — o que
+ * vem depois ("A quantidade de proposições verdadeiras é:") é do enunciado do pai, e não do item. É
+ * o **fechamento**: no livro vem depois da lista, e por isso o enunciado do pai o leva depois da
+ * marca de posição (`parentStatement`).
  *
  * Sem ele, a lista é de itens livres e o último item leva tudo o que vem depois, menos as figuras
  * soltas no fim, que vão aos itens ou ao pai (`assignFigures`).
@@ -233,14 +242,18 @@ type StatementOutcome =
 function statementOf(prepared: PreparedText, run: readonly Marker[], cutParagraph: boolean): StatementOutcome {
   const { intro, segments } = segmentsOf(prepared.text, run);
   const last = segments.length - 1;
-  const tail: string[] = [];
+  const closing: string[] = [];
+  const loose: string[] = [];
   let figures: readonly string[] = [];
 
   const items = segments.map((segment, index) => {
     if (index !== last) return { rank: segment.marker.rank, body: segment.raw.trim() };
     if (cutParagraph) {
-      const cut = splitAtParagraph(segment.raw);
-      if (nonEmpty(cut.orphans)) tail.push(cut.orphans);
+      const at = segment.marker.end;
+      const cut = splitAtClosing(segment.raw, prepared.mask.slice(at, at + segment.raw.length));
+      // Depois da lista só há figura: não é fechamento, e fica com o enunciado (`leftover`).
+      const onlyFigures = cut.orphans.replace(/\\begin\{figure\*?\}[\s\S]*?\\end\{figure\*?\}/g, "").trim() === "";
+      if (nonEmpty(cut.orphans)) (onlyFigures ? loose : closing).push(cut.orphans);
       return { rank: segment.marker.rank, body: cut.head };
     }
     const stripped = withoutTrailingFigures(segment.raw);
@@ -274,11 +287,18 @@ function statementOf(prepared: PreparedText, run: readonly Marker[], cutParagrap
     .map((segment) => ({ marker: segment.marker, body: assigned.bodies.get(segment.marker.rank) ?? "" }));
   return {
     ok: true,
-    statement: { intro: cleanIntro(intro), parts, tail: [...tail, ...assigned.leftover] },
+    statement: { intro: cleanIntro(intro), parts, closing, leftover: [...loose, ...assigned.leftover] },
   };
 }
 
-const parentStatement = (statement: Statement): string => join(statement.intro, ...statement.tail);
+/**
+ * O enunciado do pai: a abertura (com as figuras que sobraram) e, **depois da marca de posição**, o
+ * que o livro põe depois da lista (o fechamento). Sem fechamento não há marca, e a lista vem logo
+ * depois do enunciado, como sempre. A figura que sobrou fica na abertura de propósito: ela ilustra o
+ * enunciado ("Na figura ao lado…"), e o scan só a deixou no fim da página.
+ */
+const parentStatement = (statement: Statement): string =>
+  withSubquestionsClosing(join(statement.intro, ...statement.leftover), join(...statement.closing));
 
 /* ------------------------------------------------------------------------------------------------
  * A lista livre: as letras (e os numerais, quando a resposta os usa) de uma discursiva
@@ -510,7 +530,7 @@ function toMultipleChoice(
     const own = segments.segments.slice(0, afirmacoes.length);
     const lastOwn = own[own.length - 1];
     if (lastOwn === undefined) continue;
-    const cut = splitAtParagraph(lastOwn.raw);
+    const cut = splitAtClosing(lastOwn.raw, prepared.mask.slice(lastOwn.marker.end, lastOwn.marker.end + lastOwn.raw.length));
     parts = own.map((segment, index) => ({
       originalLabel: segment.marker.label,
       statementLatex: index === own.length - 1 ? cut.head : segment.raw.trim(),
@@ -522,9 +542,12 @@ function toMultipleChoice(
     break;
   }
 
+  // O fechamento da lista de afirmações ("Destas, é (são) falsa(s)") vem depois dela no livro: vai
+  // depois da marca de posição. O que vem depois das alternativas (parágrafo, figuras) fica com o
+  // enunciado, antes da lista, como sempre foi.
   return {
     kind: "toMultipleChoice",
-    statementLatex: join(cleanIntro(intro), ...afterList, ...trailing),
+    statementLatex: withSubquestionsClosing(join(cleanIntro(intro), ...trailing), join(...afterList)),
     options,
     parts,
     answerLatex: "",

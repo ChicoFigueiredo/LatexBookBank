@@ -76,6 +76,11 @@ export interface PreviewSubquestion {
 
 export interface PreviewModel {
   readonly statement: readonly PreviewBlock[];
+  /**
+   * O que o enunciado do pai diz **depois** da lista de subquestões (a marca `% [subquestoes]`).
+   * Ausente quando não há marca ou a questão não tem filhas: `statement` é então o enunciado todo.
+   */
+  readonly statementClosing?: readonly PreviewBlock[];
   readonly options: readonly PreviewOption[];
   readonly solution: readonly PreviewBlock[];
   readonly answer: readonly PreviewBlock[];

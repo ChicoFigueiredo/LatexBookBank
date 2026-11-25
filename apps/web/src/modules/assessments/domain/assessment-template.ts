@@ -1,5 +1,6 @@
 import { escapeLatexText } from "@modules/latex/domain/latex-escape";
 import { optionLabelAt } from "@modules/questions/domain/question-type";
+import { cutAtSubquestionsMark } from "@modules/questions/domain/subquestion-position";
 
 import type { SubquestionContent, SubquestionOrderEntry } from "./subquestion-plan";
 import type { Variant } from "./variant";
@@ -183,12 +184,17 @@ function questionsBody(
         ? ` \\hfill {\\small (${formatPoints(item.points)} pt)}`
         : "";
 
-    parts.push(`  \\item ${item.statementLatex}${points}`);
-
     const subquestions = subquestionTree(item, question.subquestions);
+    // A lista das subquestões entra no lugar da marca `% [subquestoes]` do enunciado, quando há: o
+    // que vem depois dela (o fechamento) sai depois da lista e antes das alternativas. Sem marca, ou
+    // sem subquestões na prova, o enunciado sai inteiro de uma vez, como sempre.
+    const cut = subquestions.length > 0 ? cutAtSubquestionsMark(item.statementLatex) : null;
+
+    parts.push(`  \\item ${cut ? cut.opening.trimEnd() : item.statementLatex}${points}`);
+
     if (subquestions.length > 0) {
-      // Logo depois do enunciado do pai e **antes** das alternativas, que na múltipla escolha
-      // continuam no pai e citam as presas pelo numeral (ADR 0012).
+      // Logo depois do enunciado do pai (ou da abertura) e **antes** das alternativas, que na
+      // múltipla escolha continuam no pai e citam as presas pelo numeral (ADR 0012).
       parts.push(
         ...subquestionList({
           nodes: subquestions,
@@ -198,6 +204,7 @@ function questionsBody(
           indent: "  ",
         }),
       );
+      if (cut !== null && cut.closing.trim() !== "") parts.push("", `  ${cut.closing.trim()}`);
     }
 
     if (question.optionIds.length > 0) {

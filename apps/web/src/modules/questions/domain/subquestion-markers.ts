@@ -362,6 +362,76 @@ export function splitAtParagraph(raw: string): { readonly head: string; readonly
   return { head: raw.slice(0, at).trim(), orphans: raw.slice(at).trim() };
 }
 
+/**
+ * A linha que abre uma frase de **fechamento**: a pergunta ou a instrução que o livro põe depois da
+ * lista de afirmações ("É (são) verdadeira(s):", "Destas, é (são) falsa(s)", "Assinale…"). Testada
+ * na linha com a matemática apagada, e sem o espaço da frente.
+ */
+const CLOSING_LINE = new RegExp(
+  "^\\s*(?:" +
+    [
+      "É\\s*\\(\\s*s[ãa]o\\s*\\)",
+      "São\\s+(?:verdadeir|corret|fals|incorret|errad)",
+      "Est[áa]\\s*\\(\\s*[ãa]o\\s*\\)",
+      "Est[ãa]o\\s+(?:corret|incorret|errad|fals|verdadeir)",
+      "Est[áa]\\s+(?:corret|incorret|errad|fals|verdadeir)",
+      "Destas?\\b",
+      "Dessas?\\b",
+      "Das\\s+(?:afirma|proposi|assertiv|senten[çc]|alternativ)",
+      "Dentre\\s+(?:as|essas|estas)\\b",
+      "Ent[ãa]o\\b",
+      "Pode-se\\s+afirmar",
+      "Podemos\\s+afirmar",
+      "Assinale\\b",
+      "Conclui-se",
+      "Com\\s+rela[çc][ãa]o",
+      "Logo\\b",
+      "Portanto\\b",
+      "Quais\\b",
+      "Qual\\b",
+    ].join("|") +
+    ")",
+  "u",
+);
+
+/** Uma linha de pergunta ou de instrução: termina em ":" (o texto fora da matemática). */
+const ENDS_WITH_COLON = /\S\s*:\s*$/;
+
+/**
+ * O fim do último item de uma lista de afirmações **presas**: o item acaba na primeira linha em
+ * branco (`splitAtParagraph`) **ou** na primeira linha que abre uma frase de fechamento — o livro
+ * nem sempre deixa a linha em branco entre a afirmação IV e o "É (são) verdadeira(s)…". A linha de
+ * fechamento é a que começa com uma das frases de `CLOSING_LINE`, ou a que termina em ":" (uma
+ * pergunta de enunciado). A primeira linha do item é a do marcador e nunca é fechamento.
+ *
+ * `mask` é o mesmo texto de `raw`, com a matemática e os ambientes apagados: é nele que se lê a
+ * linha, para que um `$…$` ou um `\begin{…}` no começo dela não passe por frase.
+ *
+ * Só para afirmações presas: o item da lista livre (discursiva) tem várias linhas com frequência, e
+ * cortar nelas partiria o item.
+ */
+export function splitAtClosing(
+  raw: string,
+  mask: string,
+): { readonly head: string; readonly orphans: string } {
+  const paragraph = raw.trimEnd().search(/\n[ \t]*\n/);
+  let at = paragraph < 0 ? raw.length : paragraph;
+
+  let lineStart = raw.indexOf("\n");
+  while (lineStart >= 0 && lineStart < at) {
+    const next = raw.indexOf("\n", lineStart + 1);
+    const line = mask.slice(lineStart + 1, next < 0 ? mask.length : next);
+    if (CLOSING_LINE.test(line) || ENDS_WITH_COLON.test(line)) {
+      at = lineStart;
+      break;
+    }
+    lineStart = next;
+  }
+
+  if (at >= raw.length) return { head: raw.trim(), orphans: "" };
+  return { head: raw.slice(0, at).trim(), orphans: raw.slice(at).trim() };
+}
+
 /** O texto sem marcação: matemática e ambientes apagados, espaços juntos. */
 export function plainOf(latex: string): string {
   return maskOf(latex)

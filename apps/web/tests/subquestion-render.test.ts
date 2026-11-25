@@ -286,3 +286,79 @@ describe("o preview rápido da questão-pai", () => {
     expect("subquestions" in buildPreviewModel({ ...comum, subquestions: [] })).toBe(false);
   });
 });
+
+describe("a marca de posição `% [subquestoes]` no enunciado do pai", () => {
+  const MARK = "% [subquestoes]";
+  const withMark = (extra: Partial<QuestionForRender> = {}) =>
+    question({
+      type: "MULTIPLE_CHOICE",
+      statementLatex: `Considere as afirmações:\n\n${MARK}\n\nDestas, é (são) falsa(s)`,
+      options: [
+        { id: "o1", statementLatex: "só I", isCorrect: true },
+        { id: "o2", statementLatex: "I e II", isCorrect: false },
+      ],
+      subquestions: [
+        question({ originalLabel: "I.", statementLatex: "afirmação um" }),
+        question({ originalLabel: "II.", statementLatex: "afirmação dois" }),
+      ],
+      ...extra,
+    });
+
+  it("a lista entra no lugar da marca: abertura, lista, fechamento, alternativas", () => {
+    const latex = body(withMark());
+
+    expect(latex).not.toContain("subquestoes");
+    const order = ["Considere as afirmações", "afirmação um", "afirmação dois", "Destas, é (são)", "\\item só I"].map((text) => latex.indexOf(text));
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  it("sem a marca, a lista vem logo depois do enunciado (como sempre)", () => {
+    const latex = body(withMark({ statementLatex: "Considere as afirmações:\n\nDestas, é (são) falsa(s)" }));
+    expect(latex.indexOf("afirmação dois")).toBeGreaterThan(latex.indexOf("Destas, é (são)"));
+  });
+
+  it("a questão sem filhas: a marca é só comentário e o corpo não muda um byte", () => {
+    const latex = body(withMark({ subquestions: [] }));
+    expect(latex).toContain(MARK);
+    expect(latex.startsWith("Considere as afirmações:")).toBe(true);
+  });
+
+  it("o mapa do corpo continua apontando para a linha certa do enunciado depois da lista", () => {
+    const input = {
+      jobId: "j",
+      question: question({
+        statementLatex: `abre 1\nabre 2\n${MARK}\nfecha 1\nfecha 2`,
+        subquestions: [question({ statementLatex: "filha" })],
+      }),
+      profile: QUESTION_PREVIEW_PROFILE,
+    };
+    const lines = buildRenderBundle(input).sourceLatex.split("\n");
+    const spans = buildSourceMap(input);
+
+    const closingAt = lines.indexOf("fecha 2") + 1;
+    expect(locateBodyLine(spans, lines.indexOf("abre 2") + 1)).toEqual({ origin: "statementLatex", line: 2 });
+    expect(locateBodyLine(spans, closingAt)).toEqual({ origin: "statementLatex", line: 5 });
+  });
+
+  it("o preview rápido separa a abertura do fechamento, e os `range` valem para o texto original", () => {
+    const statementLatex = `Abertura.\n\n${MARK}\n\nFechamento.`;
+    const model = buildPreviewModel({
+      statementLatex,
+      solutionLatex: "",
+      complementLatex: "",
+      options: [],
+      subquestions: [{ statementLatex: "um", solutionLatex: "", complementLatex: "", options: [] }],
+    });
+
+    expect(model.statement).toHaveLength(1);
+    expect(model.statementClosing).toHaveLength(1);
+    const range = model.statementClosing?.[0]?.range;
+    expect(statementLatex.slice(range?.from, range?.to)).toContain("Fechamento.");
+    expect(statementLatex.slice(model.statement[0]?.range?.from, model.statement[0]?.range?.to)).toContain("Abertura.");
+
+    // Sem filhas, ou sem marca, o enunciado fica inteiro em `statement`.
+    expect(buildPreviewModel({ statementLatex, solutionLatex: "", complementLatex: "", options: [] }).statementClosing).toBeUndefined();
+    expect(buildPreviewModel({ statementLatex: "Só.", solutionLatex: "", complementLatex: "", options: [], subquestions: [{ statementLatex: "um", solutionLatex: "", complementLatex: "", options: [] }] }).statementClosing).toBeUndefined();
+  });
+});
