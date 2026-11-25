@@ -84,6 +84,11 @@ export interface AgentRequest {
   readonly tools?: readonly AiToolDefinition[];
   readonly temperature?: number;
   readonly maxTokens?: number;
+  /**
+   * Pede a resposta já no formato de um JSON Schema (`response_format`). O Ollama e a OpenAI a
+   * respeitam; quem não suporta ignora, e quem lê a resposta valida de qualquer jeito.
+   */
+  readonly jsonSchema?: { readonly name: string; readonly schema: Record<string, unknown> };
   readonly signal?: AbortSignal;
 }
 

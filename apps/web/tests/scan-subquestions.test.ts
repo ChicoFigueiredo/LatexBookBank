@@ -162,7 +162,7 @@ describe("o plano da aprovação divide o exercício", () => {
     expect(steps.find((step) => step.type === "setAnswer")).toMatchObject({ correctLetter: "c", answerLatex: "" });
   });
 
-  it("a resposta que não se reparte entra como sempre, marcada 'Com problema'", () => {
+  it("a resposta que não se reparte fica inteira no pai, o enunciado se divide e a questão vai para 'Com problema'", () => {
     const exercicio = item({ id: "e1", key: "E1", kind: "EXERCISE", number: "1", text: "1. Quais são verdadeiras?\na) um é um\nb) um é dois\nc) dois é dois" });
     const itens = pares(["a", "um é um"], ["b", "um é dois"], ["c", "dois é dois"]).map(([letra, texto]) =>
       item({ id: `i${letra}`, key: `I:${letra}`, kind: "ITEM", parentKey: "E1", number: letra, text: `${letra}) ${texto}`, sortOrder: 1 }),
@@ -170,12 +170,15 @@ describe("o plano da aprovação divide o exercício", () => {
     const resposta = item({ id: "r1", key: "R1", kind: "ANSWER", number: "1", originalLabel: "1.", text: "1. a, c", metadata: { answersTo: "EXERCISE" }, sortOrder: 9 });
     const { steps, flagged } = plan([exercicio, ...itens, resposta]);
 
-    const nodes = creates(steps);
-    expect(nodes).toHaveLength(1);
-    expect(nodes[0]?.question?.flagged).toContain("cita as letras");
-    expect(nodes[0]?.question?.statementLatex).toContain("\\item[a)]");
+    const [pai, ...filhas] = creates(steps);
+    expect(filhas.map((filha) => filha.originalLabel)).toEqual(["a)", "b)", "c)"]);
+    expect(pai?.question?.flagged).toContain("cita as letras");
+    expect(pai?.question?.statementLatex).toBe("Quais são verdadeiras?");
+    // As duas marcas duráveis: reestruturada sozinha, e a revisar.
+    expect(pai?.question?.marks?.tags).toEqual(["subquestoes-auto", "subquestoes-revisar"]);
+    expect(pai?.question?.marks?.invalid).toBe(true);
     expect(flagged).toEqual([{ itemId: "e1", decision: "problem", reason: expect.stringContaining("cita as letras") }]);
-    // E a resposta vai inteira ao pai.
+    // E a resposta vai inteira ao pai, sem repartir.
     expect(steps.find((step) => step.type === "setAnswer")).toMatchObject({ answerLatex: "a, c", parts: [] });
   });
 
@@ -189,6 +192,7 @@ describe("o plano da aprovação divide o exercício", () => {
     expect(creates(steps)).toHaveLength(1);
     expect(flagged).toMatchObject([{ decision: "doubtful" }]);
     expect(creates(steps)[0]?.question?.flagged).toContain("dúvida");
+    expect(creates(steps)[0]?.question?.marks?.tags).toEqual(["subquestoes-revisar"]);
   });
 
   it("as afirmações I, II, III que as alternativas citam são subquestões presas", () => {
@@ -373,7 +377,7 @@ describe("a subquestão no acervo", () => {
     ]);
   });
 
-  it("a que o divisor não soube separar entra inteira e aparece em 'Com problema' (validação inválida)", async () => {
+  it("a que o divisor só separa pela metade divide o enunciado, guarda a resposta inteira no pai e deixa marcas duráveis", async () => {
     const { prisma, publication, summary, flagged } = await approveItems("subquestoes-problema", (proposed) => [
       proposed({ key: "E:1", kind: "EXERCISE", number: "1", originalLabel: "1.", text: "1. Quais são verdadeiras?\na) um é um\nb) um é dois\nc) dois é dois" }),
       ...pares(["a", "um é um"], ["b", "um é dois"], ["c", "dois é dois"]).map(([letra, texto]) =>
@@ -382,13 +386,44 @@ describe("a subquestão no acervo", () => {
       proposed({ key: "A:1", kind: "ANSWER", number: "1", originalLabel: "1.", text: "1. a, c", pageNumber: 2, metadata: { answersTo: "EXERCISE" } }),
     ]);
 
-    expect(summary).toMatchObject({ createdNodes: 1, subquestions: 0, flaggedQuestions: 1 });
+    expect(summary).toMatchObject({ createdNodes: 4, subquestions: 3, flaggedQuestions: 1 });
     expect(flagged).toMatchObject([{ decision: "problem" }]);
-    const questao = await prisma.question.findFirstOrThrow({ where: { node: { publicationId: publication.id } } });
+    const questao = await prisma.question.findFirstOrThrow({
+      where: { node: { publicationId: publication.id, originalLabel: "1", parentId: null } },
+      include: { tags: { select: { tag: { select: { name: true } } } } },
+    });
     // `hasProblem` da árvore: `validationStatus === "INVALID"`.
     expect(questao.validationStatus).toBe("INVALID");
-    expect(questao.statementLatex).toContain("\\item[a)]");
+    expect(questao.statementLatex).toBe("Quais são verdadeiras?");
     expect(questao.answerLatex).toBe("a, c");
+    expect(questao.tags.map((link) => link.tag.name).sort()).toEqual(["subquestoes-auto", "subquestoes-revisar"]);
+
+    // O motivo fica na história da questão, com origem de sistema.
+    const revisoes = await prisma.revision.findMany({ where: { entityType: "QUESTION", entityId: questao.id } });
+    expect(revisoes).toHaveLength(1);
+    expect(revisoes[0]).toMatchObject({ origin: "SYSTEM" });
+    expect(revisoes[0]?.summary).toContain("cita as letras");
+    expect(revisoes[0]?.summary).toContain("Aprovação do scan");
+
+    const filhas = await childrenOf(prisma, publication.id, "1");
+    expect(filhas.map((filha) => filha.originalLabel)).toEqual(["a)", "b)", "c)"]);
+  });
+
+  it("a questão-pai que começa direto na primeira letra não dá 'sem enunciado'", async () => {
+    const { prisma, publication } = await approveItems("subquestoes-pai-vazio", (proposed) => [
+      proposed({ key: "E:1", kind: "EXERCISE", number: "1", originalLabel: "1.", text: "1.\na) item a\nb) item b" }),
+      ...["a", "b"].map((letra) =>
+        proposed({ key: `I:${letra}`, kind: "ITEM", parentKey: "E:1", number: letra, originalLabel: `${letra})`, text: `${letra}) item ${letra}` }),
+      ),
+    ]);
+
+    const pai = await prisma.question.findFirstOrThrow({ where: { node: { publicationId: publication.id, originalLabel: "1", parentId: null } } });
+    expect(pai.statementLatex).toBe("");
+    const { questionForValidation } = await import("@modules/questions/infrastructure/prisma-validation-writer");
+    const { evaluateQuestion } = await import("@modules/questions/application/validate-question");
+    const forPlugin = await questionForValidation(pai.id);
+    expect(forPlugin?.hasSubquestions).toBe(true);
+    expect(evaluateQuestion(forPlugin!).issues.map((issue) => issue.code)).not.toContain("statement_empty");
   });
 
   it("as afirmações citadas pelas alternativas nascem presas, na ordem do livro", async () => {

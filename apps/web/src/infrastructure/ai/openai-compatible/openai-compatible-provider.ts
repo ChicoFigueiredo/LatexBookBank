@@ -158,6 +158,14 @@ export class OpenAiCompatibleProvider implements AiProvider {
       messages: request.messages.map(toWire),
       ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
       ...(request.maxTokens === undefined ? {} : { max_tokens: request.maxTokens }),
+      ...(request.jsonSchema === undefined
+        ? {}
+        : {
+            response_format: {
+              type: "json_schema",
+              json_schema: { name: request.jsonSchema.name, strict: true, schema: request.jsonSchema.schema },
+            },
+          }),
     };
 
     // Tools só vão para o endpoint quando o perfil declara suporte. Mandá-las para um endpoint

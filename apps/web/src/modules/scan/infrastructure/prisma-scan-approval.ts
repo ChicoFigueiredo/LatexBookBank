@@ -9,6 +9,8 @@ import { isNodeKind } from "@modules/document-tree/domain/node-kind";
 import { appendNodeRevision } from "@modules/document-tree/infrastructure/prisma-node-body";
 import { insertNode } from "@modules/document-tree/infrastructure/prisma-node-writer";
 import { planQuestion } from "@modules/questions/domain/question-blueprint";
+import type { SubquestionMarks } from "@modules/questions/domain/subquestion-marks";
+import { applySubquestionMarks } from "@modules/questions/infrastructure/prisma-subquestion-marks";
 import {
   ApprovalConflictError,
   type ApprovalContext,
@@ -83,6 +85,8 @@ export class PrismaScanApproval implements ScanApprovalWriter {
         const siblingKeys = new Map<string | null, string[]>();
         /** Pai e chave de cada nó criado aqui: o vizinho de um nó novo pode ser outro nó novo. */
         const createdAt = new Map<string, { parentId: string | null; sortKey: string }>();
+        /** As questões-pai que o divisor mexeu: tag e motivo entram no fim, com a resposta já gravada. */
+        const marked: { questionId: string; marks: SubquestionMarks }[] = [];
         const summary = {
           createdNodes: 0,
           createdQuestions: 0,
@@ -295,6 +299,7 @@ export class PrismaScanApproval implements ScanApprovalWriter {
               // A filha de uma questão criada nesta aprovação: a subquestão que o divisor separou.
               if (step.question && parentId !== null && questionNodeIds.has(parentId)) summary.subquestions++;
               if (node.questionId) questionNodeIds.add(node.nodeId);
+              if (node.questionId && step.question?.marks) marked.push({ questionId: node.questionId, marks: step.question.marks });
               planned.set(step.ref, node.nodeId);
               createdAt.set(node.nodeId, { parentId, sortKey: node.sortKey });
               summary.createdNodes++;
@@ -420,6 +425,16 @@ export class PrismaScanApproval implements ScanApprovalWriter {
               await mark(step.itemIds, targetId);
               break;
             }
+          }
+        }
+
+        if (marked.length > 0) {
+          const { workspaceId } = await tx.publication.findUniqueOrThrow({
+            where: { id: run.publicationId },
+            select: { workspaceId: true },
+          });
+          for (const { questionId, marks } of marked) {
+            await applySubquestionMarks(tx, { workspaceId, questionId, marks, source: "Aprovação do scan" });
           }
         }
 

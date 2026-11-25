@@ -1,6 +1,7 @@
 import "server-only";
 
 import { prisma } from "@infrastructure/database/sqlite/client";
+import type { Tx } from "@infrastructure/database/sqlite/transaction";
 import type { QuestionValidation } from "@modules/questions/application/validate-question";
 import type { QuestionForPlugin } from "@modules/questions/domain/question-type-plugin";
 import { isQuestionType, type ValidationStatus } from "@modules/questions/domain/question-type";
@@ -62,8 +63,11 @@ export class PrismaValidationWriter implements QuestionValidation {
 }
 
 /** O agregado como o plugin quer ver. `null` quando a questão sumiu ou tem tipo desconhecido. */
-export async function questionForValidation(questionId: string): Promise<QuestionForPlugin | null> {
-  const row = await prisma.question.findUnique({
+export async function questionForValidation(
+  questionId: string,
+  client: Tx = prisma,
+): Promise<QuestionForPlugin | null> {
+  const row = await client.question.findUnique({
     where: { id: questionId },
     select: {
       type: true,
@@ -75,6 +79,7 @@ export async function questionForValidation(questionId: string): Promise<Questio
         orderBy: { sortKey: "asc" },
         select: { id: true, statementLatex: true, isCorrect: true },
       },
+      node: { select: { id: true } },
     },
   });
 
@@ -83,6 +88,15 @@ export async function questionForValidation(questionId: string): Promise<Questio
   // o produto saber avaliá-la.
   if (row === null || !isQuestionType(row.type)) return null;
 
+  // Subquestão é nó QUESTION filho do nó da questão (ADR 0012): a questão-pai pode ter o enunciado
+  // vazio, e a validação precisa saber que o texto está nas filhas.
+  const children =
+    row.node === null
+      ? 0
+      : await client.documentNode.count({
+          where: { parentId: row.node.id, kind: "QUESTION", deletedAt: null },
+        });
+
   return {
     type: row.type,
     statementLatex: row.statementLatex,
@@ -90,5 +104,6 @@ export async function questionForValidation(questionId: string): Promise<Questio
     answerLatex: row.answerLatex,
     complementLatex: row.complementLatex,
     options: row.options,
+    ...(children > 0 ? { hasSubquestions: true } : {}),
   };
 }

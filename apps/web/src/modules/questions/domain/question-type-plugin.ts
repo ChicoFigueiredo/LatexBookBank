@@ -30,6 +30,12 @@ export interface QuestionForPlugin {
   readonly answerLatex: string;
   readonly complementLatex: string;
   readonly options: readonly QuestionOptionForPlugin[];
+  /**
+   * A questão tem subquestões (ADR 0012): quem a lê do banco conta os nós filhos. Ausente vale
+   * falso. É o que deixa a questão-pai começar direto em "a)" — o enunciado dela é vazio, e o texto
+   * está nas filhas.
+   */
+  readonly hasSubquestions?: boolean;
 }
 
 export interface QuestionOptionForPlugin {

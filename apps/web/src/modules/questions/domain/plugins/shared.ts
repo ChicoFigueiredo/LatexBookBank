@@ -42,7 +42,8 @@ export function answerBlock(question: QuestionForPlugin): QuestionLatexBlock | n
 export function validateCommon(question: QuestionForPlugin): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
 
-  if (question.statementLatex.trim() === "") {
+  // A questão-pai que começa direto na primeira letra tem o enunciado vazio, e o texto nas filhas.
+  if (question.statementLatex.trim() === "" && question.hasSubquestions !== true) {
     issues.push({
       severity: "error",
       code: "statement_empty",

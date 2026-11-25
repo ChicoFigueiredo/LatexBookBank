@@ -5,6 +5,7 @@ import type { NodeKind } from "@modules/document-tree/domain/node-kind";
 import "@modules/questions/domain/plugins";
 import { isQuestionType, type QuestionType } from "@modules/questions/domain/question-type";
 import { optionsOf, pluginFor } from "@modules/questions/domain/question-type-plugin";
+import { marksOfDecision, type SubquestionMarks } from "@modules/questions/domain/subquestion-marks";
 import { decideSubquestions, type SubquestionDecision } from "@modules/questions/domain/subquestion-split";
 
 import {
@@ -70,9 +71,15 @@ export interface PlannedQuestion {
   readonly boundToParent: boolean;
   /**
    * Por que a questão vai para "Com problema": o divisor achou que ela tem partes e não soube
-   * separá-las (resposta V/F sem letra, letra faltando…). Ela entra como sempre entrou, sem dividir.
+   * separá-las por inteiro (resposta V/F sem letra, letra faltando…). O que se reparte, reparte: o
+   * enunciado se divide e a resposta que não casa com as letras fica inteira no pai.
    */
   readonly flagged: string | null;
+  /**
+   * As tags e o motivo na história de revisões (`subquestoes-auto`, `subquestoes-revisar`): a marca
+   * que dura depois de uma revalidação apagar o "Com problema". Só da questão-pai.
+   */
+  readonly marks: SubquestionMarks | null;
 }
 
 export type ApprovalStep =
@@ -505,17 +512,30 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
 
     /** O texto sem as figuras: cada uma entra depois, pelo passo dela, e não duas vezes. */
     const bare = (text: string): string => figures.reduce((rest, figure) => without(rest, figure.latex), text);
-    const base: PlannedQuestion = { type, ...latex, boundToParent: false, flagged: null };
+    const base: PlannedQuestion = { type, ...latex, boundToParent: false, flagged: null, marks: null };
 
     const figureHome = new Map<string, number | null>();
     const subquestions: PlannedSubquestion[] = [];
+    const marks = marksOfDecision(decision);
     let question: PlannedQuestion = base;
     let correctLetter: string | null = null;
 
-    if (decision.kind === "problem" || decision.kind === "doubtful") {
-      question = { ...base, flagged: decision.kind === "problem" ? decision.reason : `dúvida: ${decision.reason}` };
-    } else if (decision.kind === "split" || decision.kind === "toMultipleChoice") {
-      const parts = decision.parts;
+    // O que se divide: o `split`, a lista que virou múltipla escolha e — a regra do dono — o
+    // `problem` que tem o que fazer com segurança: o enunciado se divide, e a resposta que não se
+    // reparte fica inteira no pai.
+    const division =
+      decision.kind === "split" || decision.kind === "toMultipleChoice"
+        ? decision
+        : decision.kind === "problem" && decision.fallback !== null
+          ? ({ kind: "split", ...decision.fallback } as const)
+          : null;
+
+    if (division === null) {
+      if (decision.kind === "problem" || decision.kind === "doubtful") {
+        question = { ...base, flagged: decision.kind === "problem" ? decision.reason : `dúvida: ${decision.reason}`, marks };
+      }
+    } else {
+      const parts = division.parts;
       parts.forEach((part, index) => {
         const letter = letterOfLabel(part.originalLabel);
         const matched = letter === null ? null : (children.find((child) => child.kind === "ITEM" && child.reviewState !== "REJECTED" && letterOfItem(child) === letter) ?? null);
@@ -530,22 +550,26 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
             options: [],
             boundToParent: part.bound,
             flagged: null,
+            marks: null,
           },
         });
         for (const figure of figures) if (part.statementLatex.includes(figure.latex)) figureHome.set(figure.key, index);
       });
       for (const figure of figures) if (!figureHome.has(figure.key)) figureHome.set(figure.key, null);
 
-      if (decision.kind === "split") {
-        question = { ...base, statementLatex: bare(decision.statementLatex), solutionLatex: decision.solutionLatex };
+      const flagged = decision.kind === "problem" ? decision.reason : null;
+      if (division.kind === "split") {
+        question = { ...base, statementLatex: bare(division.statementLatex), solutionLatex: division.solutionLatex, flagged, marks };
       } else {
-        correctLetter = String.fromCharCode(97 + decision.options.findIndex((option) => option.isCorrect));
+        correctLetter = String.fromCharCode(97 + division.options.findIndex((option) => option.isCorrect));
         question = {
           ...base,
           type: "MULTIPLE_CHOICE",
-          statementLatex: bare(decision.statementLatex),
-          solutionLatex: decision.solutionLatex,
-          options: decision.options.map((option) => bare(option.statementLatex)),
+          statementLatex: bare(division.statementLatex),
+          solutionLatex: division.solutionLatex,
+          options: division.options.map((option) => bare(option.statementLatex)),
+          flagged,
+          marks,
         };
       }
     }

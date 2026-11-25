@@ -620,3 +620,76 @@ export function decideSubquestions(input: SplitInput): SubquestionDecision {
     ? decideMultipleChoice(input, prepared, markers)
     : decideDiscursive(input, prepared, markers);
 }
+
+/* ------------------------------------------------------------------------------------------------
+ * O veredito de quem olhou o PDF
+ * ---------------------------------------------------------------------------------------------- */
+
+/** O que quem olhou a página disse da lista de letras: o texto não bastava para saber. */
+export type StructureVerdict =
+  | { readonly nature: "subquestions"; readonly labels: readonly string[] }
+  | { readonly nature: "alternatives"; readonly labels: readonly string[] };
+
+/** "a", "b", "c"… em sequência, a partir do `a`, com ao menos dois. */
+function contiguousLetters(labels: readonly string[]): boolean {
+  return labels.length >= 2 && labels.every((label, index) => label === String.fromCharCode(97 + index));
+}
+
+/**
+ * Os marcadores de letra do texto que **são** os rótulos do veredito: um por rótulo, todos eles e
+ * nenhum a mais. A letra repetida no texto se resolve pelo começo de linha ("a)" no meio da frase
+ * não é item); se ainda sobrar mais de um, ou faltar um, o texto e o veredito não concordam e a
+ * decisão não é nossa.
+ */
+function runFor(markers: readonly Marker[], labels: readonly string[]): readonly Marker[] | null {
+  const letters = markers.filter((marker) => marker.kind === "letter");
+  const pick = (candidates: readonly Marker[]): readonly Marker[] | null => {
+    const run: Marker[] = [];
+    for (const [index, label] of labels.entries()) {
+      const found = candidates.filter((marker) => letterOf(marker) === label);
+      if (found.length !== 1 || found[0] === undefined) return null;
+      run[index] = found[0];
+    }
+    const extra = candidates.filter((marker) => marker.rank <= labels.length && !run.includes(marker));
+    return extra.length === 0 ? run : null;
+  };
+  return pick(letters) ?? pick(letters.filter((marker) => marker.lineStart));
+}
+
+/**
+ * A decisão de uma lista que o texto não decidiu (`doubtful`), dado o que quem olhou a página disse.
+ *
+ * Só **escolhe a leitura**: quem divide e quem monta as alternativas são os mesmos passos de
+ * `decideSubquestions` — a IA nunca escreve texto da questão. O que não casar (rótulos que o texto
+ * não tem, resposta que não é uma letra, nenhuma alternativa certa conhecida) volta como `doubtful`
+ * de novo, e `correctUnknown` diz que a alternativa certa não se sabe.
+ */
+export function decideWithVerdict(
+  input: SplitInput,
+  verdict: StructureVerdict,
+): { readonly decision: SubquestionDecision; readonly correctUnknown: boolean } {
+  const refused = (reason: string) => ({ decision: { kind: "doubtful", reason } as const, correctUnknown: false });
+  const reading = isQuestionType(input.type) ? subquestionReadingOf(input.type) : undefined;
+  if (reading !== "free" || !nonEmpty(input.statementLatex)) return refused("só a discursiva se lê com o veredito");
+  if (!contiguousLetters(verdict.labels)) return refused(`os rótulos que a IA viu (${verdict.labels.join(", ")}) não são uma sequência a, b, c…`);
+
+  const prepared = prepare(input.statementLatex);
+  const markers = findMarkers(prepared);
+  const run = runFor(markers, verdict.labels);
+  if (run === null) return refused(`os rótulos que a IA viu (${verdict.labels.join(", ")}) não casam com os marcadores do texto`);
+
+  if (verdict.nature === "subquestions") {
+    return { decision: freeSplit(prepared, run, "letter", input), correctUnknown: false };
+  }
+
+  // Alternativas: a resposta é uma letra dentro da lista, ou não há resposta.
+  const rank = singleLetter(input.answerLatex);
+  if (rank === null && nonEmpty(input.answerLatex)) {
+    return refused("a IA viu alternativas, mas a resposta não é uma letra");
+  }
+  if (rank !== null && rank > run.length) {
+    return refused(`a resposta é a letra ${String.fromCharCode(96 + rank)}, fora da lista de ${run.length} alternativas`);
+  }
+  if (run.length < MIN_ALTERNATIVES) return refused(`a IA viu alternativas, mas a lista tem só ${run.length} itens`);
+  return { decision: toMultipleChoice(prepared, markers, run, rank ?? 0, input), correctUnknown: rank === null };
+}

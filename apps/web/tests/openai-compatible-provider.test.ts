@@ -442,3 +442,18 @@ describe("turno com ferramenta, contra a regra da OpenAI", () => {
     expect(body.messages[0]).toEqual({ role: "assistant", content: "Olá." });
   });
 });
+
+describe("resposta em JSON Schema (o árbitro de estrutura)", () => {
+  it("manda o `response_format` quando o pedido traz o schema, e só então", async () => {
+    const calls = stubFetch(TEXT_COMPLETION);
+    const provider = new OpenAiCompatibleProvider(OLLAMA);
+    const schema = { type: "object", properties: { natureza: { type: "string" } }, required: ["natureza"] };
+
+    await provider.run({ model: "gemma3:12b", messages: [{ role: "user", content: "oi" }], jsonSchema: { name: "estrutura", schema } });
+    await provider.run({ model: "gemma3:12b", messages: [{ role: "user", content: "oi" }] });
+
+    const bodies = calls.map((call) => JSON.parse(String(call.init.body)) as Record<string, unknown>);
+    expect(bodies[0]?.["response_format"]).toEqual({ type: "json_schema", json_schema: { name: "estrutura", strict: true, schema } });
+    expect(bodies[1]).not.toHaveProperty("response_format");
+  });
+});

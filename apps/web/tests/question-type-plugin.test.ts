@@ -192,6 +192,19 @@ describe("validações comuns", () => {
     expect(issues.find((i) => i.code === "solution_empty")?.severity).toBe("warning");
   });
 
+  it("a questão-pai com subquestões pode ter o enunciado vazio; sem elas, continua erro", () => {
+    // ADR 0012: a questão que começa direto em "a)" guarda o texto nas filhas.
+    const pai = plugin.validate(
+      question({ type: "DISCURSIVE", statementLatex: "", options: [], hasSubquestions: true }),
+    );
+    expect(codes(pai)).not.toContain("statement_empty");
+
+    const sozinha = plugin.validate(
+      question({ type: "DISCURSIVE", statementLatex: "", options: [], hasSubquestions: false }),
+    );
+    expect(codes(sozinha)).toContain("statement_empty");
+  });
+
   it("pega `$` sem par — o erro mais caro do acervo", () => {
     // O modo matemático vaza para o resto do documento e o PDF sai com metade da questão em
     // itálico.
