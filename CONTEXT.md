@@ -104,6 +104,14 @@ O texto que explica como chegar à resposta. Diferente do gabarito, que só diz 
 da aba no editor e da seção no preview rápido.
 _Avoid_: solução, resposta
 
+**Livro de resoluções**:
+O livro que traz a resolução dos exercícios de outro livro — no Fundamentos, o "Complemento para
+o Professor" de cada volume. Ele **resolve** um livro, e essa ligação é explícita. É fonte, não
+árvore: a resolução de cada exercício entra na Resolução da questão do livro resolvido (e na de
+cada subquestão, pela letra), com uma âncora para a página de onde veio. Pode cobrir só parte dos
+exercícios. Onde a questão já tinha resolução, a do livro se junta a ela. A Resposta não vem dele.
+_Avoid_: manual, complemento (quando se fala do papel do livro), gabarito, solucionário
+
 **Resposta** (`answerLatex`):
 O resultado final de uma questão, sem o caminho — "{9, 6, 3, 0}", "círculo de centro 0 e raio
 2r", "F, V, V, V e F". É o que o livro imprime nas páginas de respostas, e o que o gabarito de uma
