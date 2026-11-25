@@ -54,6 +54,7 @@ function acervo(
       saved.push(variant.label);
       return { id: `v-${variant.label}` };
     },
+    saveItemSettings: async () => true,
   };
 
   return { store, appended, saved, deleted };

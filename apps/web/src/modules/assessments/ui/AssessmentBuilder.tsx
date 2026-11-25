@@ -2,8 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-import { Badge, Banner, Button, Field, Input, injectCss } from "@/design-system";
+import { Badge, Banner, Button, Checkbox, Field, Input, injectCss } from "@/design-system";
+import type { ItemDescription } from "@modules/assessments/application/describe-assessment";
 import type { TemplateAudience } from "@modules/assessments/domain/assessment-template";
+
+import { SubquestionPanel, type SubquestionExceptionInput } from "./SubquestionPanel";
 
 /**
  * Montar a prova: escolher questões, sortear a variante, ver as três versões.
@@ -36,7 +39,7 @@ const AUDIENCE_LABELS: Readonly<Record<TemplateAudience, string>> = {
   ANSWER_KEY: "Gabarito",
 };
 
-interface ItemRow {
+interface ItemRow extends ItemDescription {
   readonly questionId: string;
   readonly excerpt: string;
   readonly optionCount: number;
@@ -73,6 +76,8 @@ export function AssessmentBuilder({ assessmentId, candidates = [] }: AssessmentB
 
   const [label, setLabel] = useState("A");
   const [seed, setSeed] = useState("2026");
+  // Ao contrário das outras duas ordens, o padrão é não: a letra do livro é a ordem do livro.
+  const [shuffleSubquestions, setShuffleSubquestions] = useState(false);
   const [composed, setComposed] = useState<Composed | null>(null);
   const [audience, setAudience] = useState<TemplateAudience>("STUDENT");
 
@@ -120,7 +125,7 @@ export function AssessmentBuilder({ assessmentId, candidates = [] }: AssessmentB
       const response = await fetch(`/api/assessments/${assessmentId}/variants`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ label, seed: Number(seed) }),
+        body: JSON.stringify({ label, seed: Number(seed), shuffleSubquestions }),
       });
       const payload = (await response.json()) as Composed & { message?: string };
 
@@ -141,6 +146,14 @@ export function AssessmentBuilder({ assessmentId, candidates = [] }: AssessmentB
   const inProva = new Set(detail?.items.map((item) => item.questionId) ?? []);
   const missingAnswer = (detail?.items ?? []).filter((item) => item.missingCorrect);
   const inTrash = (detail?.items ?? []).filter((item) => item.inTrash);
+  const shuffleable = (detail?.items ?? []).filter((item) => item.shuffleSubquestions).length;
+
+  const patchItem = (questionId: string, body: Record<string, unknown>) =>
+    void mutate(`/api/assessments/${assessmentId}/questions`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ questionId, ...body }),
+    });
 
   return (
     <div className="lbb-asm">
@@ -171,24 +184,37 @@ export function AssessmentBuilder({ assessmentId, candidates = [] }: AssessmentB
         <h3>Questões da prova ({detail?.items.length ?? 0})</h3>
         <div className="lbb-asm-list">
           {(detail?.items ?? []).map((item, index) => (
-            <div key={item.questionId} className="lbb-asm-item">
-              <Badge tone="neutral">{index + 1}</Badge>
-              <span className="lbb-asm-ex">{item.excerpt || "(sem enunciado)"}</span>
-              {item.inTrash && <Badge tone="danger">na lixeira</Badge>}
-              <span className="lbb-asm-ex">{item.optionCount} alt.</span>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={busy}
-                onClick={() =>
-                  void mutate(
-                    `/api/assessments/${assessmentId}/questions?questionId=${item.questionId}`,
-                    { method: "DELETE" },
-                  )
+            <div key={item.questionId}>
+              <div className="lbb-asm-item">
+                <Badge tone="neutral">{index + 1}</Badge>
+                <span className="lbb-asm-ex">{item.excerpt || "(sem enunciado)"}</span>
+                {item.inTrash && <Badge tone="danger">na lixeira</Badge>}
+                {item.subquestions.length > 0 && (
+                  <Badge tone="info">{item.subquestions.length} subq.</Badge>
+                )}
+                <span className="lbb-asm-ex">{item.optionCount} alt.</span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() =>
+                    void mutate(
+                      `/api/assessments/${assessmentId}/questions?questionId=${item.questionId}`,
+                      { method: "DELETE" },
+                    )
+                  }
+                >
+                  Tirar
+                </Button>
+              </div>
+              <SubquestionPanel
+                item={item}
+                busy={busy}
+                onChange={(subquestions: readonly SubquestionExceptionInput[]) =>
+                  patchItem(item.questionId, { subquestions })
                 }
-              >
-                Tirar
-              </Button>
+                onItemPoints={(points) => patchItem(item.questionId, { points })}
+              />
             </div>
           ))}
         </div>
@@ -232,6 +258,20 @@ export function AssessmentBuilder({ assessmentId, candidates = [] }: AssessmentB
             value={seed}
             inputMode="numeric"
             onChange={(event) => setSeed(event.target.value.replace(/\D/g, ""))}
+          />
+        </Field>
+        <Field
+          label="Subquestões"
+          hint={
+            shuffleable === 0
+              ? "Nenhuma questão da prova deixa as subquestões trocarem de ordem."
+              : `Só as livres de ${shuffleable} questão(ões) trocam de ordem; as presas ficam onde o livro as pôs.`
+          }
+        >
+          <Checkbox
+            label="Embaralhar subquestões"
+            checked={shuffleSubquestions}
+            onChange={(event) => setShuffleSubquestions(event.target.checked)}
           />
         </Field>
         <Button

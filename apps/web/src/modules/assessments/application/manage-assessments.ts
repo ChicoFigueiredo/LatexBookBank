@@ -4,6 +4,12 @@ import {
   type AdmissionRefusal,
   type QuestionStanding,
 } from "../domain/admission";
+import {
+  assertValidExceptions,
+  InvalidSubquestionPointsError,
+  onlyExceptions,
+  type SubquestionException,
+} from "../domain/subquestion-plan";
 import type { Variant } from "../domain/variant";
 import {
   composeVariant,
@@ -44,8 +50,25 @@ export interface AssessmentStore {
   saveVariant(
     assessmentId: string,
     variant: Variant,
-    spec: { readonly shuffleQuestions: boolean; readonly shuffleOptions: boolean },
+    spec: {
+      readonly shuffleQuestions: boolean;
+      readonly shuffleOptions: boolean;
+      readonly shuffleSubquestions?: boolean;
+    },
   ): Promise<{ readonly id: string }>;
+  /**
+   * Grava o que o item diz de si: os pontos e, por exceção, as subquestões. `subquestions`
+   * ausente deixa as exceções como estão; presente, **substitui** todas. `false` quando a questão
+   * não está na prova.
+   */
+  saveItemSettings(
+    assessmentId: string,
+    questionId: string,
+    settings: {
+      readonly points?: number | null;
+      readonly subquestions?: readonly SubquestionException[];
+    },
+  ): Promise<boolean>;
 }
 
 export interface NewAssessment {
@@ -79,6 +102,14 @@ export class VariantsWouldBeLostError extends Error {
         "reconstrói a prova se as alternativas mudarem.",
     );
     this.name = "VariantsWouldBeLostError";
+  }
+}
+
+/** A questão não está nesta prova. */
+export class ItemNotFoundError extends Error {
+  constructor(readonly questionId: string) {
+    super("Esta questão não está na avaliação.");
+    this.name = "ItemNotFoundError";
   }
 }
 
@@ -138,6 +169,57 @@ export async function deleteAssessment(
   return { deleted: true, variantLabels };
 }
 
+export interface ItemSettings {
+  /** Os pontos do item; `null` tira. Ausente, não mexe. */
+  readonly points?: number | null;
+  /**
+   * O que o item diz das subquestões — a lista **inteira**, não um acréscimo. Só a exceção é
+   * guardada: a livre que sai e a que tem pontos próprios.
+   */
+  readonly subquestions?: readonly SubquestionException[];
+}
+
+/**
+ * O que o item diz de si: os pontos e as subquestões (ADR 0012).
+ *
+ * As recusas são daqui, e não do banco: a presa nunca sai (as alternativas do pai a citam), a
+ * subquestão tem de ser **desta** questão, e pontos são número de zero para cima. Um script que
+ * grave direto na tabela passaria por fora; quem passa pelo caso de uso, não.
+ */
+export async function updateAssessmentItem(
+  store: AssessmentStore,
+  assessmentId: string,
+  questionId: string,
+  settings: ItemSettings,
+): Promise<void> {
+  const assessment = await store.find(assessmentId);
+  if (assessment === null) throw new AssessmentNotFoundError(assessmentId);
+  if (!assessment.items.some((item) => item.questionId === questionId)) {
+    throw new ItemNotFoundError(questionId);
+  }
+
+  const { points } = settings;
+  if (points !== undefined && points !== null && (!Number.isFinite(points) || points < 0)) {
+    throw new InvalidSubquestionPointsError();
+  }
+
+  let subquestions: readonly SubquestionException[] | undefined;
+  if (settings.subquestions !== undefined) {
+    const content = (await store.contentFor([questionId]))[questionId];
+    // A última palavra vence: o mesmo id duas vezes não pode chegar à restrição de unicidade.
+    const unique = [
+      ...new Map(settings.subquestions.map((entry) => [entry.subquestionId, entry])).values(),
+    ];
+    assertValidExceptions({ subquestions: content?.subquestions ?? [] }, unique);
+    subquestions = onlyExceptions(unique);
+  }
+
+  await store.saveItemSettings(assessmentId, questionId, {
+    ...(points === undefined ? {} : { points }),
+    ...(subquestions === undefined ? {} : { subquestions }),
+  });
+}
+
 /**
  * Sorteia uma variante e guarda **o mapa de letras**.
  *
@@ -157,6 +239,10 @@ export async function drawVariant(
   const variant = composeVariant(assessment, spec, content);
   const versions = composeVersions(assessment, variant, content);
 
-  await store.saveVariant(assessmentId, variant, spec);
+  await store.saveVariant(assessmentId, variant, {
+    shuffleQuestions: spec.shuffleQuestions,
+    shuffleOptions: spec.shuffleOptions,
+    shuffleSubquestions: spec.shuffleSubquestions === true,
+  });
   return { variant, versions };
 }

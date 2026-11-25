@@ -6,6 +6,11 @@ import {
   type TemplateAudience,
   type TemplateOptions,
 } from "../domain/assessment-template";
+import {
+  allocatePoints,
+  indexExceptions,
+  type SubquestionException,
+} from "../domain/subquestion-plan";
 import { answerKey, buildVariant, type Variant } from "../domain/variant";
 
 /**
@@ -26,17 +31,12 @@ export interface AssessmentItemRecord {
   /**
    * O que o item diz das subquestões da questão (ADR 0012), só por exceção: a livre que fica de
    * fora, ou a que tem pontos próprios. Sem linha, a subquestão entra e divide os pontos do item
-   * por igual. A montagem da prova que lê isto é de outra fase; aqui o dado só chega.
+   * por igual.
    */
   readonly subquestions?: readonly ItemSubquestionRecord[];
 }
 
-export interface ItemSubquestionRecord {
-  /** O id da `Question` da subquestão. */
-  readonly subquestionId: string;
-  readonly included: boolean;
-  readonly points: number | null;
-}
+export type ItemSubquestionRecord = SubquestionException;
 
 export interface AssessmentRecord {
   readonly id: string;
@@ -51,6 +51,8 @@ export interface VariantSpec {
   readonly seed: number;
   readonly shuffleQuestions: boolean;
   readonly shuffleOptions: boolean;
+  /** Embaralha as subquestões livres dos pais embaralháveis. Padrão: não. */
+  readonly shuffleSubquestions?: boolean;
 }
 
 export class EmptyAssessmentError extends Error {
@@ -128,6 +130,7 @@ export function composeVariant(
     label: spec.label,
     seed: spec.seed,
     shuffleQuestions: spec.shuffleQuestions,
+    shuffleSubquestions: spec.shuffleSubquestions === true,
     questions: assessment.items.map((item) => {
       const question = content[item.questionId];
       if (question === undefined) throw new MissingQuestionError(item.questionId);
@@ -137,6 +140,18 @@ export function composeVariant(
         optionIds: Object.keys(question.options),
         pinnedLastOptionIds: item.pinnedLastOptionIds,
         shuffleOptions: spec.shuffleOptions,
+        ...(question.subquestions !== undefined && question.subquestions.length > 0
+          ? {
+              subquestions: {
+                parent: {
+                  id: item.questionId,
+                  shuffleSubquestions: question.shuffleSubquestions === true,
+                  subquestions: question.subquestions,
+                },
+                exceptions: item.subquestions ?? [],
+              },
+            }
+          : {}),
       };
     }),
   });
@@ -147,6 +162,38 @@ export interface ComposedVersions {
   /** `questionId` → letras das corretas, **como foram impressas**. */
   readonly answers: Readonly<Record<string, readonly string[]>>;
   readonly latexByAudience: Readonly<Record<TemplateAudience, string>>;
+}
+
+/**
+ * O conteúdo com os pontos da prova: o do item (que a questão não guarda) e o de cada subquestão
+ * que entra. A subquestão com pontos próprios que não cabem no item faz o item valer a soma.
+ */
+export function withAssessmentPoints(
+  assessment: AssessmentRecord,
+  content: Readonly<Record<string, AssessmentQuestionContent>>,
+): Record<string, AssessmentQuestionContent> {
+  const result: Record<string, AssessmentQuestionContent> = { ...content };
+
+  for (const item of assessment.items) {
+    const question = content[item.questionId];
+    if (question === undefined) continue;
+
+    if (question.subquestions !== undefined && question.subquestions.length > 0) {
+      const allocation = allocatePoints(
+        { subquestions: question.subquestions },
+        item.points,
+        indexExceptions(item.subquestions),
+      );
+      result[item.questionId] = {
+        ...question,
+        points: allocation.total ?? question.points,
+        subquestionPoints: allocation.byId,
+      };
+    } else if (item.points !== null) {
+      result[item.questionId] = { ...question, points: item.points };
+    }
+  }
+  return result;
 }
 
 /**
@@ -161,6 +208,7 @@ export function composeVersions(
   content: Readonly<Record<string, AssessmentQuestionContent>>,
   options?: TemplateOptions,
 ): ComposedVersions {
+  const withPoints = withAssessmentPoints(assessment, content);
   const header: AssessmentHeader = {
     title: assessment.title,
     subtitle: assessment.subtitle,
@@ -181,7 +229,7 @@ export function composeVersions(
         audience,
         header,
         variant,
-        content,
+        content: withPoints,
         ...(options === undefined ? {} : { options }),
       }),
     ]),

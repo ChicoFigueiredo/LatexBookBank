@@ -17,11 +17,19 @@
 
 /** O que o acervo sabe da questão, visto de uma prova. */
 export type QuestionStanding =
-  { readonly kind: "foreign" } | { readonly kind: "own"; readonly inTrash: boolean };
+  | { readonly kind: "foreign" }
+  | {
+      readonly kind: "own";
+      readonly inTrash: boolean;
+      /** O nó é filho de outra questão: é subquestão (ADR 0012), e a prova leva o pai. */
+      readonly isSubquestion?: boolean;
+    };
 
-export type AdmissionRefusal = "foreign" | "in_trash";
+export type AdmissionRefusal = "foreign" | "in_trash" | "subquestion";
 
 export function admissionRefusal(standing: QuestionStanding): AdmissionRefusal | null {
   if (standing.kind === "foreign") return "foreign";
-  return standing.inTrash ? "in_trash" : null;
+  if (standing.inTrash) return "in_trash";
+  // A subquestão avulsa não entra: escolhe-se a questão-pai, que leva as filhas (ADR 0012).
+  return standing.isSubquestion === true ? "subquestion" : null;
 }

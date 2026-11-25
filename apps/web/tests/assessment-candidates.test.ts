@@ -36,11 +36,18 @@ describe("a condição de candidata", () => {
     });
   });
 
-  it("as três condições convivem — nenhuma substitui a outra", () => {
+  it("**não oferece subquestão avulsa** — só a raiz ou o filho de quem não é questão (ADR 0012)", () => {
+    // `OR` explícito: um `NOT` sobre a relação tiraria, em SQL, o nó sem pai.
+    expect(where["node"]).toMatchObject({
+      OR: [{ parentId: null }, { parent: { kind: { not: "QUESTION" } } }],
+    });
+  });
+
+  it("as condições convivem — nenhuma substitui a outra", () => {
     // O risco real é uma refatoração manter só a do workspace, que é a que "parece" a principal.
     const node = where["node"] as Record<string, unknown>;
 
-    expect(Object.keys(node).sort()).toEqual(["deletedAt", "publication"]);
+    expect(Object.keys(node).sort()).toEqual(["OR", "deletedAt", "publication"]);
     expect(Object.keys(where).sort()).toEqual(["NOT", "node"]);
   });
 });

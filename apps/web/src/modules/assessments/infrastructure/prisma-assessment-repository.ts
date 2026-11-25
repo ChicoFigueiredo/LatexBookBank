@@ -10,6 +10,10 @@ import type { Variant } from "@modules/assessments/domain/variant";
 import type { AssessmentRecord } from "@modules/assessments/application/compose-assessment";
 import type { AssessmentStore } from "@modules/assessments/application/manage-assessments";
 import type { QuestionStanding } from "@modules/assessments/domain/admission";
+import type {
+  SubquestionContent,
+  SubquestionException,
+} from "@modules/assessments/domain/subquestion-plan";
 
 /**
  * Persistência de avaliações.
@@ -147,7 +151,14 @@ export async function standingOf(
             take: 1,
             // O nó vem junto para a conferência da lixeira: é da biblioteca, mas pode estar
             // excluído (#263).
-            select: { id: true, nodes: { where: { questionId }, select: { deletedAt: true } } },
+            select: {
+              id: true,
+              // O pai do nó diz se é subquestão: a prova leva a questão-pai, não a filha avulsa.
+              nodes: {
+                where: { questionId },
+                select: { deletedAt: true, parent: { select: { kind: true } } },
+              },
+            },
           },
         },
       },
@@ -157,7 +168,11 @@ export async function standingOf(
   if (escopo === null) return null;
   const [publication] = escopo.workspace.publications;
   if (publication === undefined) return { kind: "foreign" };
-  return { kind: "own", inTrash: publication.nodes.some((node) => node.deletedAt !== null) };
+  return {
+    kind: "own",
+    inTrash: publication.nodes.some((node) => node.deletedAt !== null),
+    isSubquestion: publication.nodes.some((node) => node.parent?.kind === "QUESTION"),
+  };
 }
 
 /** Põe a questão no fim da primeira seção. */
@@ -238,19 +253,8 @@ export async function saveVariant(
   spec: {
     shuffleQuestions: boolean;
     shuffleOptions: boolean;
-    /** Padrão: não. Quem sorteia as subquestões é a montagem da prova (outra fase). */
+    /** Padrão: não. */
     shuffleSubquestions?: boolean;
-    /**
-     * A ordem impressa das subquestões, por pai — o análogo do mapa de alternativas. Guardada
-     * porque a seed só a reproduz enquanto a questão tiver as mesmas subquestões.
-     */
-    subquestionOrders?: readonly {
-      readonly questionId: string;
-      readonly parentQuestionId: string;
-      readonly subquestionId: string;
-      readonly displayedLabel: string;
-      readonly position: number;
-    }[];
   },
 ): Promise<{ id: string }> {
   return prisma.$transaction(async (tx) => {
@@ -283,23 +287,62 @@ export async function saveVariant(
         })),
       });
 
-      const orders = (spec.subquestionOrders ?? []).filter(
-        (order) => order.questionId === question.questionId,
-      );
-      if (orders.length > 0) {
+      // A ordem impressa das subquestões, com o rótulo que saiu: como o mapa de alternativas, é
+      // o gabarito de uma prova que pode já ter ido para a sala — a seed só a reproduz enquanto
+      // a questão tiver as mesmas subquestões.
+      if (question.subquestions.length > 0) {
         await tx.assessmentVariantSubquestionMap.createMany({
-          data: orders.map((order) => ({
+          data: question.subquestions.map((entry) => ({
             variantQuestionId: variantQuestion.id,
-            parentQuestionId: order.parentQuestionId,
-            subquestionId: order.subquestionId,
-            displayedLabel: order.displayedLabel,
-            position: order.position,
+            parentQuestionId: entry.parentQuestionId,
+            subquestionId: entry.subquestionId,
+            displayedLabel: entry.displayedLabel,
+            position: entry.position,
           })),
         });
       }
     }
 
     return created;
+  });
+}
+
+/**
+ * Grava o que o item diz de si: os pontos e as exceções das subquestões.
+ *
+ * As exceções são **substituídas** (apaga e regrava) numa transação: o conjunto que a tela mostra é
+ * o conjunto que fica. Só a exceção tem linha — a regra de quem não pode sair é do caso de uso.
+ */
+export async function saveItemSettings(
+  assessmentId: string,
+  questionId: string,
+  settings: { points?: number | null; subquestions?: readonly SubquestionException[] },
+): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    const item = await tx.assessmentItem.findFirst({
+      where: { questionId, section: { assessmentId } },
+      select: { id: true },
+    });
+    if (item === null) return false;
+
+    if (settings.points !== undefined) {
+      await tx.assessmentItem.update({ where: { id: item.id }, data: { points: settings.points } });
+    }
+
+    if (settings.subquestions !== undefined) {
+      await tx.assessmentItemSubquestion.deleteMany({ where: { itemId: item.id } });
+      if (settings.subquestions.length > 0) {
+        await tx.assessmentItemSubquestion.createMany({
+          data: settings.subquestions.map((entry) => ({
+            itemId: item.id,
+            subquestionId: entry.subquestionId,
+            included: entry.included,
+            points: entry.points,
+          })),
+        });
+      }
+    }
+    return true;
   });
 }
 
@@ -315,22 +358,108 @@ export async function contentFor(
       statementLatex: true,
       solutionLatex: true,
       answerLatex: true,
+      instructionsLatex: true,
+      shuffleSubquestions: true,
       options: {
         orderBy: { sortKey: "asc" },
         select: { id: true, statementLatex: true, isCorrect: true },
       },
-      node: { select: { deletedAt: true } },
+      node: { select: { id: true, deletedAt: true } },
     },
   });
+
+  const subquestions = await loadSubquestions(
+    rows.flatMap((row) => (row.node === null ? [] : [row.node.id])),
+  );
 
   return Object.fromEntries(
     rows.map((row) => [
       row.id,
       // O tipo decide o que se imprime, e quem responde é o plugin dele (#262).
       // Excluir um capítulo marca a subárvore inteira, então o nó da própria questão basta (#263).
-      assessmentContentOf(row, { inTrash: row.node?.deletedAt != null }),
+      assessmentContentOf(row, {
+        inTrash: row.node?.deletedAt != null,
+        subquestions: row.node === null ? [] : (subquestions.get(row.node.id) ?? []),
+      }),
     ]),
   );
+}
+
+/**
+ * As subquestões vivas de cada nó, em ordem de nó e em qualquer profundidade (ADR 0012).
+ *
+ * Uma consulta por nível, para todos os pais de uma vez: a profundidade de uma questão é a de um
+ * livro de exercícios (pai, filha, às vezes neta), e a prova pode ter dezenas de itens. O nó
+ * excluído leva a subárvore junto — fica de fora, como na compilação. `seen` impede o laço se um
+ * ciclo chegar gravado.
+ */
+async function loadSubquestions(
+  rootNodeIds: readonly string[],
+): Promise<Map<string, readonly SubquestionContent[]>> {
+  const seen = new Set<string>(rootNodeIds);
+  const childrenByNode = new Map<string, SubquestionContent[]>();
+  const contentByNode = new Map<
+    string,
+    SubquestionContent & { subquestions: SubquestionContent[] }
+  >();
+
+  let level = [...rootNodeIds];
+  while (level.length > 0) {
+    const rows = await prisma.documentNode.findMany({
+      where: {
+        parentId: { in: level },
+        kind: "QUESTION",
+        deletedAt: null,
+        questionId: { not: null },
+      },
+      orderBy: [{ sortKey: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        parentId: true,
+        originalLabel: true,
+        question: {
+          select: {
+            id: true,
+            statementLatex: true,
+            solutionLatex: true,
+            answerLatex: true,
+            instructionsLatex: true,
+            shuffleSubquestions: true,
+            boundToParent: true,
+          },
+        },
+      },
+    });
+
+    level = [];
+    for (const row of rows) {
+      if (row.question === null || row.parentId === null || seen.has(row.id)) continue;
+      seen.add(row.id);
+
+      const content = {
+        id: row.question.id,
+        originalLabel: row.originalLabel,
+        boundToParent: row.question.boundToParent,
+        shuffleSubquestions: row.question.shuffleSubquestions,
+        instructionsLatex: row.question.instructionsLatex ?? "",
+        statementLatex: row.question.statementLatex,
+        solutionLatex: row.question.solutionLatex,
+        answerLatex: row.question.answerLatex,
+        subquestions: [] as SubquestionContent[],
+      };
+      contentByNode.set(row.id, content);
+
+      // Os filhos entram no pai pela referência: o pai (nó) já foi lido num nível anterior, ou é
+      // a raiz, e a lista dele é a mesma que se devolve.
+      const parentContent = contentByNode.get(row.parentId);
+      const siblings = parentContent?.subquestions ?? childrenByNode.get(row.parentId) ?? [];
+      siblings.push(content);
+      if (parentContent === undefined) childrenByNode.set(row.parentId, siblings);
+      level.push(row.id);
+    }
+  }
+
+  return childrenByNode;
 }
 
 /**
@@ -374,4 +503,5 @@ export class PrismaAssessmentStore implements AssessmentStore {
   delete = deleteAssessmentRow;
   contentFor = contentFor;
   saveVariant = saveVariant;
+  saveItemSettings = saveItemSettings;
 }

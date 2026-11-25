@@ -54,6 +54,9 @@ export async function POST(
       seed,
       shuffleQuestions: body["shuffleQuestions"] !== false,
       shuffleOptions: body["shuffleOptions"] !== false,
+      // Ao contrário das outras duas, o padrão é **não**: a ordem das letras é a do livro, e só
+      // embaralha quem pede (ADR 0012).
+      shuffleSubquestions: body["shuffleSubquestions"] === true,
     };
 
     const { variant, versions } = await drawVariant(

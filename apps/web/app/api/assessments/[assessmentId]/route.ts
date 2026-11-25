@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { describeItem } from "@modules/assessments/application/describe-assessment";
 import { deleteAssessment } from "@modules/assessments/application/manage-assessments";
 import {
   contentFor,
@@ -58,6 +59,9 @@ export async function GET(
             question !== undefined && question.hasOptions && question.correctOptionIds.length === 0,
           // Na lixeira, a variante não sai: a tela precisa dizer qual é antes de alguém tentar.
           inTrash: question?.inTrash === true,
+          // As subquestões com a caixa de inclusão e os pontos, e o que o item vale de fato
+          // (ADR 0012). A conta é a da impressão: a tela não recalcula.
+          ...describeItem(item, question),
         };
       }),
     });

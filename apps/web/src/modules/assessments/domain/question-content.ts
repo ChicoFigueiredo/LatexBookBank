@@ -5,6 +5,7 @@ import { isQuestionType } from "@modules/questions/domain/question-type";
 import { pluginFor, visibleOptions } from "@modules/questions/domain/question-type-plugin";
 
 import type { AssessmentQuestionContent } from "./assessment-template";
+import type { SubquestionContent } from "./subquestion-plan";
 
 /**
  * A questão guardada, do jeito que a avaliação a lê.
@@ -22,6 +23,9 @@ export interface StoredQuestion {
     readonly statementLatex: string;
     readonly isCorrect: boolean;
   }[];
+  /** Só da questão-pai (ADR 0012). */
+  readonly instructionsLatex?: string | null;
+  readonly shuffleSubquestions?: boolean;
 }
 
 /**
@@ -38,7 +42,11 @@ export interface StoredQuestion {
  */
 export function assessmentContentOf(
   question: StoredQuestion,
-  flags: { readonly inTrash: boolean },
+  flags: {
+    readonly inTrash: boolean;
+    /** As subquestões vivas da questão, em ordem de nó, em qualquer profundidade. */
+    readonly subquestions?: readonly SubquestionContent[];
+  },
 ): AssessmentQuestionContent {
   const type = isQuestionType(question.type) ? question.type : null;
   const plugin = type === null ? null : pluginFor(type);
@@ -55,5 +63,13 @@ export function assessmentContentOf(
     correctOptionIds: options.filter((option) => option.isCorrect).map((option) => option.id),
     points: null,
     inTrash: flags.inTrash,
+    // Só quando há: a questão sem filhas segue com a forma de sempre.
+    ...(flags.subquestions !== undefined && flags.subquestions.length > 0
+      ? {
+          subquestions: flags.subquestions,
+          shuffleSubquestions: question.shuffleSubquestions === true,
+          instructionsLatex: question.instructionsLatex ?? "",
+        }
+      : {}),
   };
 }

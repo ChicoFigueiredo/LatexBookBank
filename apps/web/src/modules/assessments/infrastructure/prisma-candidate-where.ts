@@ -27,6 +27,15 @@ export function candidatesWhere(
        * (#181), onde o beco sem saída ao menos não virava papel.
        */
       deletedAt: null,
+      /**
+       * **Nada de subquestão avulsa** (ADR 0012).
+       *
+       * Escolhe-se a questão-pai, que entra inteira com as filhas. Oferecer "a)" sozinha montaria
+       * uma prova com uma parte de enunciado que não diz de que se trata. Raiz (`parentId` nulo)
+       * ou filha de outra coisa que não questão; o `OR` explícito porque `NOT` sobre a relação
+       * descarta, em SQL, justamente o nó sem pai.
+       */
+      OR: [{ parentId: null }, { parent: { kind: { not: "QUESTION" } } }],
     },
     /**
      * E nada que **já está** nesta prova.

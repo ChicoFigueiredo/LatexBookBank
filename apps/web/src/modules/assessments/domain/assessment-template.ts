@@ -1,6 +1,7 @@
 import { escapeLatexText } from "@modules/latex/domain/latex-escape";
 import { optionLabelAt } from "@modules/questions/domain/question-type";
 
+import type { SubquestionContent, SubquestionOrderEntry } from "./subquestion-plan";
 import type { Variant } from "./variant";
 
 /**
@@ -50,6 +51,20 @@ export interface AssessmentQuestionContent {
    * achava excluída.
    */
   readonly inTrash: boolean;
+  /**
+   * As subquestões da questão (ADR 0012), na ordem do livro e em qualquer profundidade. Ausente
+   * ou vazio: a questão não tem. O que entra e em que ordem sai da variante, não daqui.
+   */
+  readonly subquestions?: readonly SubquestionContent[];
+  /** O pai deixa as filhas livres trocarem de ordem numa variante que pedir. */
+  readonly shuffleSubquestions?: boolean;
+  /** Para quem monta a prova. **Não vai para o PDF**: aparece na tela de montagem. */
+  readonly instructionsLatex?: string;
+  /**
+   * Pontos de cada subquestão que entra, por id (`allocatePoints`). Ausente: a prova não mostra
+   * pontos por subquestão.
+   */
+  readonly subquestionPoints?: Readonly<Record<string, number | null>>;
 }
 
 export interface AssessmentHeader {
@@ -170,6 +185,21 @@ function questionsBody(
 
     parts.push(`  \\item ${item.statementLatex}${points}`);
 
+    const subquestions = subquestionTree(item, question.subquestions);
+    if (subquestions.length > 0) {
+      // Logo depois do enunciado do pai e **antes** das alternativas, que na múltipla escolha
+      // continuam no pai e citam as presas pelo numeral (ADR 0012).
+      parts.push(
+        ...subquestionList({
+          nodes: subquestions,
+          audience,
+          item,
+          options,
+          indent: "  ",
+        }),
+      );
+    }
+
     if (question.optionIds.length > 0) {
       parts.push("  \\begin{enumerate}[label=\\alph*), itemsep=2pt, topsep=4pt]");
 
@@ -186,7 +216,11 @@ function questionsBody(
       }
 
       parts.push("  \\end{enumerate}");
-    } else if (audience === "STUDENT" && (options.answerSpaceCm ?? 0) > 0) {
+    } else if (
+      subquestions.length === 0 &&
+      audience === "STUDENT" &&
+      (options.answerSpaceCm ?? 0) > 0
+    ) {
       // Espaço para responder, só na prova do aluno: na do professor ele empurraria a resolução
       // para longe do enunciado.
       parts.push(`  \\vspace{${(options.answerSpaceCm ?? 0).toFixed(1)}cm}`);
@@ -195,6 +229,8 @@ function questionsBody(
     if (audience === "TEACHER" && item.solutionLatex.trim() !== "") {
       parts.push("", `  \\textbf{Resolução.} ${item.solutionLatex}`, "");
     }
+
+    if (audience === "TEACHER") parts.push(...subquestionSolutions(subquestions, []));
   }
 
   parts.push("\\end{enumerate}");
@@ -233,7 +269,17 @@ function answerKeyBody(
     if (answer !== "") anyAnswer = true;
 
     const cell = answer !== "" ? answer : letters.length === 0 ? "---" : letters.join(", ");
-    rows.push(`${index + 1} & ${cell} \\\\`);
+    const children = subquestionTree(item, question.subquestions);
+    // O pai discursivo que só tem as filhas a responder não ganha uma linha de traço sozinha.
+    if (children.length === 0 || cell !== "---") rows.push(`${index + 1} & ${cell} \\\\`);
+
+    for (const row of subquestionAnswerRows(children, [], item.hasOptions)) {
+      if (row.answer !== "") anyAnswer = true;
+      // O rótulo exibido na prova, e não o do livro: é o que a pessoa vê ao corrigir.
+      rows.push(
+        `${index + 1}~${row.path.join(" ")} & ${row.answer === "" ? "---" : row.answer} \\\\`,
+      );
+    }
   }
 
   return [
@@ -259,6 +305,123 @@ const positionIn = (optionIds: readonly string[], optionId: string): number => {
 
 const formatPoints = (points: number): string =>
   Number.isInteger(points) ? String(points) : points.toFixed(1).replace(".", ",");
+
+// ---------------------------------------------------------------------------------------------
+// Subquestões (ADR 0012)
+// ---------------------------------------------------------------------------------------------
+
+/** A subquestão como saiu impressa: o conteúdo, o rótulo exibido e as filhas, na ordem da prova. */
+interface PrintedSubquestion {
+  readonly content: SubquestionContent;
+  readonly label: string;
+  readonly children: readonly PrintedSubquestion[];
+}
+
+/**
+ * A árvore impressa de um item, montada **da variante** (a ordem e o rótulo) e do conteúdo (o
+ * texto). O que não está na variante não sai: a subquestão que ficou de fora da prova não tem
+ * entrada no mapa.
+ */
+function subquestionTree(
+  item: AssessmentQuestionContent,
+  entries: readonly SubquestionOrderEntry[],
+): readonly PrintedSubquestion[] {
+  if (entries.length === 0) return [];
+
+  const contentById = new Map<string, SubquestionContent>();
+  const collect = (nodes: readonly SubquestionContent[]): void => {
+    for (const node of nodes) {
+      contentById.set(node.id, node);
+      collect(node.subquestions);
+    }
+  };
+  collect(item.subquestions ?? []);
+
+  const childrenOf = (parentId: string): readonly PrintedSubquestion[] =>
+    entries
+      .filter((entry) => entry.parentQuestionId === parentId)
+      .sort((a, b) => a.position - b.position)
+      .map((entry) => {
+        const content = contentById.get(entry.subquestionId);
+        // Dado incoerente, como a questão sem conteúdo: pular daria uma prova diferente do mapa.
+        if (content === undefined) {
+          throw new Error(`Sem conteúdo para a subquestão \`${entry.subquestionId}\`.`);
+        }
+        return { content, label: entry.displayedLabel, children: childrenOf(entry.subquestionId) };
+      });
+
+  return childrenOf(item.questionId);
+}
+
+/** Pontos de subquestão: até duas casas, sem zeros à direita (`3,33`, `2,5`, `1`). */
+const formatSubquestionPoints = (points: number): string =>
+  String(Math.round(points * 100) / 100).replace(".", ",");
+
+/** A lista das filhas: `\item[{a)}]` com o rótulo exibido, e a lista delas dentro do `\item`. */
+function subquestionList(input: {
+  readonly nodes: readonly PrintedSubquestion[];
+  readonly audience: TemplateAudience;
+  readonly item: AssessmentQuestionContent;
+  readonly options: TemplateOptions;
+  readonly indent: string;
+}): string[] {
+  const { nodes, audience, item, options, indent } = input;
+  const lines: string[] = [`${indent}\\begin{enumerate}[itemsep=2pt, topsep=4pt]`];
+
+  for (const node of nodes) {
+    const points = item.subquestionPoints?.[node.content.id];
+    const shown =
+      options.showPoints === true && points !== undefined && points !== null
+        ? ` \\hfill {\\small (${formatSubquestionPoints(points)} pt)}`
+        : "";
+
+    // O rótulo entre chaves: `\item[a)]` fecha no primeiro `]`, e o estilo do livro pode ter um (`[a]`).
+    lines.push(`${indent}  \\item[{${node.label}}] ${node.content.statementLatex}${shown}`);
+
+    if (node.children.length > 0) {
+      lines.push(...subquestionList({ ...input, nodes: node.children, indent: `${indent}    ` }));
+    } else if (audience === "STUDENT" && (options.answerSpaceCm ?? 0) > 0) {
+      lines.push(`${indent}    \\vspace{${(options.answerSpaceCm ?? 0).toFixed(1)}cm}`);
+    }
+  }
+
+  lines.push(`${indent}\\end{enumerate}`);
+  return lines;
+}
+
+/** A resolução de cada subquestão, sob o rótulo dela; o caminho (`II. a)`) junta os níveis. */
+function subquestionSolutions(
+  nodes: readonly PrintedSubquestion[],
+  path: readonly string[],
+): string[] {
+  return nodes.flatMap((node) => {
+    const here = [...path, node.label];
+    const own =
+      node.content.solutionLatex.trim() === ""
+        ? []
+        : ["", `  \\textbf{Resolução ${here.join(" ")}} ${node.content.solutionLatex}`, ""];
+    return [...own, ...subquestionSolutions(node.children, here)];
+  });
+}
+
+/**
+ * As linhas do gabarito das subquestões, em ordem impressa. Questão de alternativas só mostra as
+ * que têm resposta: as afirmações presas ("I.", "II.") não têm, e uma coluna de traços seria ruído.
+ */
+function subquestionAnswerRows(
+  nodes: readonly PrintedSubquestion[],
+  path: readonly string[],
+  parentHasOptions: boolean,
+): { readonly path: readonly string[]; readonly answer: string }[] {
+  return nodes.flatMap((node) => {
+    const here = [...path, node.label];
+    const answer = node.content.answerLatex.trim();
+    const nested = subquestionAnswerRows(node.children, here, parentHasOptions);
+    const own =
+      answer === "" && (parentHasOptions || nested.length > 0) ? [] : [{ path: here, answer }];
+    return [...own, ...nested];
+  });
+}
 
 /** A letra que uma posição recebe. Reexportado para a tela não recalcular por conta própria. */
 export { optionLabelAt };

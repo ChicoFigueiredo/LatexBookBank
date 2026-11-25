@@ -1,6 +1,13 @@
 import { optionLabelAt } from "@modules/questions/domain/question-type";
 
 import { createPrng, shuffle, type Prng } from "./prng";
+import {
+  indexExceptions,
+  planSubquestionOrder,
+  type SubquestionException,
+  type SubquestionOrderEntry,
+  type SubquestionParent,
+} from "./subquestion-plan";
 
 /**
  * Uma variante de prova: as questões numa ordem, as alternativas noutra, e **o mapa de letras**.
@@ -23,6 +30,14 @@ export interface VariantQuestionInput {
   /** Alternativas que não se movem — "nenhuma das anteriores" no fim, por exemplo. */
   readonly pinnedLastOptionIds?: readonly string[];
   readonly shuffleOptions?: boolean;
+  /**
+   * A questão-pai e as subquestões dela (ADR 0012), com o que o item diz delas. Ausente, a
+   * questão não tem subquestões na prova.
+   */
+  readonly subquestions?: {
+    readonly parent: SubquestionParent;
+    readonly exceptions?: readonly SubquestionException[];
+  };
 }
 
 export interface VariantQuestion {
@@ -31,6 +46,11 @@ export interface VariantQuestion {
   readonly optionIds: readonly string[];
   /** `optionId` → letra exibida. É o que permite corrigir a prova depois. */
   readonly labelByOptionId: Readonly<Record<string, string>>;
+  /**
+   * A ordem impressa das subquestões, de todos os níveis, com o rótulo exibido. Vazio quando a
+   * questão não tem subquestões na prova.
+   */
+  readonly subquestions: readonly SubquestionOrderEntry[];
 }
 
 export interface Variant {
@@ -44,6 +64,8 @@ export interface BuildVariantInput {
   readonly seed: number;
   readonly questions: readonly VariantQuestionInput[];
   readonly shuffleQuestions?: boolean;
+  /** Embaralha as subquestões **livres** dos pais embaralháveis. Padrão: não. */
+  readonly shuffleSubquestions?: boolean;
 }
 
 /**
@@ -59,11 +81,27 @@ export function buildVariant(input: BuildVariantInput): Variant {
   const questions =
     input.shuffleQuestions === true ? shuffle(input.questions, prng) : [...input.questions];
 
-  return {
-    label: input.label,
-    seed: input.seed,
-    questions: questions.map((question) => buildQuestion(question, prng)),
-  };
+  const built = questions.map((question) => buildQuestion(question, prng));
+
+  // As subquestões saem **depois** de todas as questões e alternativas, e não no meio delas: a
+  // ordem das questões e das alternativas de uma seed não depende de a chave estar ligada, e uma
+  // variante sorteada antes da subquestão existir continua a mesma.
+  const withSubquestions = built.map((question, index) => {
+    const plan = (questions[index] as VariantQuestionInput).subquestions;
+    if (plan === undefined) return question;
+
+    return {
+      ...question,
+      subquestions: planSubquestionOrder(
+        plan.parent,
+        indexExceptions(plan.exceptions),
+        input.shuffleSubquestions === true,
+        prng,
+      ),
+    };
+  });
+
+  return { label: input.label, seed: input.seed, questions: withSubquestions };
 }
 
 function buildQuestion(question: VariantQuestionInput, prng: Prng): VariantQuestion {
@@ -85,7 +123,7 @@ function buildQuestion(question: VariantQuestionInput, prng: Prng): VariantQuest
     labelByOptionId[id] = optionLabelAt(index);
   }
 
-  return { questionId: question.questionId, optionIds: ordered, labelByOptionId };
+  return { questionId: question.questionId, optionIds: ordered, labelByOptionId, subquestions: [] };
 }
 
 /**
@@ -141,6 +179,14 @@ export function fingerprint(variant: Variant): string {
       labels: Object.keys(question.labelByOptionId)
         .sort()
         .map((id) => `${id}=${question.labelByOptionId[id]}`),
+      // Só quando há: a variante sem subquestões tem a impressão digital de sempre.
+      ...(question.subquestions.length > 0
+        ? {
+            subquestions: question.subquestions.map(
+              (entry) => `${entry.parentQuestionId}/${entry.subquestionId}=${entry.displayedLabel}`,
+            ),
+          }
+        : {}),
     })),
   });
 }

@@ -9,8 +9,14 @@ import { NothingApprovedError } from "@modules/agents/domain/apply-patch";
 import { PatchRejectedError } from "@modules/agents/domain/question-patch";
 import {
   AssessmentNotFoundError,
+  ItemNotFoundError,
   VariantsWouldBeLostError,
 } from "@modules/assessments/application/manage-assessments";
+import {
+  BoundSubquestionError,
+  InvalidSubquestionPointsError,
+  UnknownSubquestionError,
+} from "@modules/assessments/domain/subquestion-plan";
 import {
   EmptyAssessmentError,
   MissingQuestionError,
@@ -302,7 +308,12 @@ const rules = (): readonly ErrorRule[] =>
     on(RenderArtifactNotFoundError, 404, "not_found"),
 
     // Avaliações.
-    on(AssessmentNotFoundError, 404, "not_found"),
+    on([AssessmentNotFoundError, ItemNotFoundError], 404, "not_found"),
+    // A presa nunca sai (ADR 0012): o pedido é válido, é a regra do domínio que o recusa.
+    on(BoundSubquestionError, 409, "subquestion_bound", (error) => ({
+      subquestionIds: error.subquestionIds,
+    })),
+    on([UnknownSubquestionError, InvalidSubquestionPointsError], 400, "bad_request"),
     // O mapa de letras de uma variante é o gabarito de uma prova que pode já ter ido para a sala:
     // 409 com as letras, para a tela dizer o que se perde antes de alguém confirmar.
     on(VariantsWouldBeLostError, 409, "variants_would_be_lost", (error) => ({
