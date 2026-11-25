@@ -107,9 +107,9 @@ _Avoid_: solução, resposta
 **PDF pesquisável**:
 A versão de um livro digitalizado que tem, por baixo da imagem de cada página, o texto
 reconhecido por OCR: igual na tela, com texto selecionável, e com a camada de texto que a captura
-lê. Quando o app gera essa versão, ela passa a ser o PDF do livro, e o arquivo digitalizado fica
-guardado como **PDF original**.
-_Avoid_: PDF OCR, PDF convertido
+lê. Quando o app gera essa versão, ela passa a ser o PDF fonte do livro, e o arquivo de antes
+fica guardado como **PDF digitalizado**, para onde dá para voltar.
+_Avoid_: PDF OCR, PDF convertido, PDF original
 
 **Livro de resoluções**:
 O livro que traz a resolução dos exercícios de outro livro — no Fundamentos, o "Complemento para

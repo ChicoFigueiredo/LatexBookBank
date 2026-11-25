@@ -53,6 +53,13 @@ import {
   CatalogEntryNotFoundError,
   DuplicatePublicationError,
 } from "@modules/publications/application/import-from-catalog";
+import {
+  InvalidOcrLanguageError,
+  OcrNoSourceError,
+  OcrRestoreError,
+  OcrSourceChangedError,
+  OcrUnavailableError,
+} from "@modules/ocr/application/recognize-publication";
 import { PublicationNotFoundError } from "@modules/publications/application/manage-publications";
 import { ResolutionBookNotFoundError } from "@modules/publications/application/manage-resolution";
 import { ResolutionLinkError } from "@modules/publications/domain/resolution-link";
@@ -337,6 +344,13 @@ const rules = (): readonly ErrorRule[] =>
     on(NoSourcePdfError, 409, "no_source_pdf"),
     on([ScanRunStateError, ApprovalConflictError], 409, "conflict"),
     on(InvalidReviewError, 409, "invalid_review"),
+
+    // Reconhecer texto (OCR). Sem o programa instalado é 503, como o render sem worker: se
+    // resolve instalando ou editando `.env.local`. O resto depende do estado do livro: 409.
+    on(InvalidOcrLanguageError, 400, "bad_request"),
+    on(OcrUnavailableError, 503, "ocr_unavailable"),
+    on(OcrNoSourceError, 409, "no_source_pdf"),
+    on([OcrSourceChangedError, OcrRestoreError], 409, "conflict"),
 
     // Acervo: bibliotecas e livros. Cada erro carrega o campo a marcar, quando há um.
     on(InvalidLibraryNameError, 400, "invalid_library_name", () => ({ field: "name" })),

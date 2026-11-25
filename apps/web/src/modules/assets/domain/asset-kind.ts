@@ -13,6 +13,12 @@
 /** Patrimônio: preservado permanentemente, tratado como imutável. */
 export const SOURCE_ASSET_KINDS = [
   "SOURCE_PDF",
+  /**
+   * O PDF de antes do "Reconhecer texto (OCR)": o arquivo que o livro tinha quando a versão
+   * pesquisável tomou o lugar de PDF fonte. Fica guardado e recuperável — as âncoras e os recortes
+   * feitos nele continuam apontando para ele.
+   */
+  "SOURCE_PDF_ORIGINAL",
   "SOURCE_IMAGE",
   "QUESTION_IMAGE",
   "CROP",

@@ -1,5 +1,8 @@
 import { notFound } from "next/navigation";
 
+import { ocrStatusDto } from "@modules/ocr/application/ocr-dto";
+import { getOcrStatus } from "@modules/ocr/application/recognize-publication";
+import { ocrDeps } from "@modules/ocr/infrastructure/ocr-deps";
 import { readResolution } from "@modules/publications/application/manage-resolution";
 import { looksLikeResolutionTitle } from "@modules/publications/domain/resolution-link";
 import { PrismaResolutionBooks } from "@modules/publications/infrastructure/prisma-resolution-books";
@@ -44,5 +47,8 @@ export default async function PublicationOverviewPage({
         }
       : null;
 
-  return <BookOverviewScreen book={book} resolution={resolution} />;
+  // O "Reconhecer texto (OCR)" só existe com PDF fonte para reconhecer.
+  const ocr = book.source ? ocrStatusDto(await getOcrStatus(ocrDeps(), id)) : null;
+
+  return <BookOverviewScreen book={book} resolution={resolution} ocr={ocr} />;
 }

@@ -56,6 +56,16 @@ export interface AppEnv {
    */
   readonly calibreLibraryRoot: string | null;
   /**
+   * A pasta com os `*.traineddata` do tesseract, para o "Reconhecer texto (OCR)".
+   *
+   * Vira `TESSDATA_PREFIX` do processo filho. Vazio, o tesseract usa a pasta do sistema, que no
+   * Ubuntu traz o inglês e pouco mais: o espanhol da melhor qualidade (`tessdata_best`) mora numa
+   * pasta do usuário, e é endereço de máquina — por isso aqui e não no código.
+   */
+  readonly ocrTessdataDir: string | null;
+  /** Quantas páginas o ocrmypdf reconhece ao mesmo tempo. `null`: o adaptador escolhe pelas CPUs. */
+  readonly ocrJobs: number | null;
+  /**
    * Qual instância é esta: `local` no uso de todo dia, `e2e` no servidor que o Playwright sobe.
    *
    * Existe para o E2E conferir, antes do primeiro teste, que está falando com o servidor dele —
@@ -150,6 +160,9 @@ export function loadEnv(source: EnvSource = process.env): AppEnv {
     aiToolCalling: get("AI_TOOL_CALLING") === "true",
     aiVisionModel: get("AI_VISION_MODEL"),
     calibreLibraryRoot: get("CALIBRE_LIBRARY_ROOT"),
+    ocrTessdataDir: get("OCR_TESSDATA_DIR"),
+    // Valor que não é inteiro positivo volta ao automático: é só quanto do computador usar.
+    ocrJobs: positiveInteger(get("OCR_JOBS")),
     instance: instance as AppInstance,
     backupDestination: get("BACKUP_DESTINATION"),
     // Valor inválido volta ao padrão, como sempre voltou: o intervalo só pinta o indicador.
@@ -157,6 +170,11 @@ export function loadEnv(source: EnvSource = process.env): AppEnv {
     appVersion: get("npm_package_version") ?? "0.0.0",
   };
 }
+
+const positiveInteger = (value: string | null): number | null => {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+};
 
 const isHttpUrl = (value: string): boolean => {
   try {
@@ -171,6 +189,13 @@ let cached: AppEnv | null = null;
 
 /** Ambiente validado, resolvido uma vez por processo. */
 export const env = (): AppEnv => (cached ??= loadEnv());
+
+/**
+ * O ambiente do processo, inteiro, para quem lança um processo filho (o `ocrmypdf`): ele precisa do
+ * `PATH` e do resto, e quem o monta é este arquivo — o único que lê `process.env` (ver
+ * `tests/composition-root.test.ts`).
+ */
+export const inheritedEnv = (): NodeJS.ProcessEnv => ({ ...process.env });
 
 /** Só para testes: descarta o cache entre casos. */
 export const resetEnvCache = (): void => {

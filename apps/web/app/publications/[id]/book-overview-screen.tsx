@@ -8,7 +8,9 @@ import { Banner, Button, Icon, type IconName } from "@/design-system";
 
 import { useAcervoStyles } from "../../acervo-styles";
 import { AppShell } from "../../app-shell";
+import { OcrBlock } from "./ocr-block";
 import { ResolutionBlock, type ResolutionBlockData } from "./resolution-block";
+import type { OcrStatusView } from "@modules/ocr/ui/ocr-client";
 
 /**
  * O overview de um livro — a parada entre escolher e editar (protótipo, 492–599).
@@ -51,6 +53,8 @@ export interface ScreenIssue {
 export interface BookOverviewScreenProps {
   /** O livro de resoluções (ADR 0013); `null` quando não há o que mostrar. */
   readonly resolution?: ResolutionBlockData | null;
+  /** O estado do "Reconhecer texto (OCR)"; `null` quando o livro não tem PDF fonte. */
+  readonly ocr?: OcrStatusView | null;
   readonly book: {
     readonly id: string;
     readonly title: string;
@@ -89,7 +93,7 @@ export interface BookOverviewScreenProps {
   };
 }
 
-export function BookOverviewScreen({ book, resolution = null }: BookOverviewScreenProps) {
+export function BookOverviewScreen({ book, resolution = null, ocr = null }: BookOverviewScreenProps) {
   useAcervoStyles();
   const router = useRouter();
 
@@ -316,6 +320,7 @@ export function BookOverviewScreen({ book, resolution = null }: BookOverviewScre
                 ? "a captura por recorte já tem de onde partir — a fonte está anexada"
                 : "sem fonte anexada ainda: dá para montar a estrutura à mão e anexar depois"}
             </span>
+            {ocr && <OcrBlock bookId={book.id} initial={ocr} />}
           </div>
         ) : (
         <div className="lbb-book-split">
@@ -443,6 +448,9 @@ export function BookOverviewScreen({ book, resolution = null }: BookOverviewScre
                 </span>
               )}
             </div>
+
+            {/* O PDF digitalizado vira pesquisável; o de antes fica guardado como "PDF digitalizado". */}
+            {ocr && <OcrBlock bookId={book.id} initial={ocr} />}
 
             {/* Trocar não apaga: as fontes anteriores continuam listadas (D44.5). */}
             {book.previousSources.length > 0 && (
