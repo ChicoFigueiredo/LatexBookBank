@@ -31,12 +31,12 @@ import {
 export interface LocalFileStorageOptions {
   /** Raiz sob a qual tudo é gravado. Nada escapa daqui. */
   readonly rootDir: string;
-  /** Limite por arquivo. O acervo real tem 109 MB no total, então 64 MB é folgado. */
+  /** Limite por arquivo: o mesmo da ingestão (512 MB), para caber o PDF de um livro digitalizado. */
   readonly maxBytes?: number;
   readonly allowedMimeTypes?: readonly string[];
 }
 
-const DEFAULT_MAX_BYTES = 64 * 1024 * 1024;
+const DEFAULT_MAX_BYTES = 512 * 1024 * 1024;
 
 /** Extensão preservada só para inspeção humana do diretório; a identidade é o hash. */
 const EXTENSION_BY_MIME: Readonly<Record<string, string>> = {

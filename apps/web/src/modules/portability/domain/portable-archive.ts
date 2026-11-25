@@ -155,7 +155,7 @@ export interface ArchiveLimits {
 
 export const DEFAULT_ARCHIVE_LIMITS: ArchiveLimits = {
   maxEntries: 100_000,
-  maxAssetBytes: 64 * 1024 * 1024,
+  maxAssetBytes: 512 * 1024 * 1024,
   maxDataBytes: 256 * 1024 * 1024,
   maxTotalBytes: MAX_ARCHIVE_BYTES,
 };

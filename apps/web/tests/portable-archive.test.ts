@@ -415,7 +415,7 @@ describe("o que entra no zip tem teto e lista fechada (#270)", () => {
   });
 
   it("os tetos padrão são os de um acervo real, com folga", () => {
-    expect(DEFAULT_ARCHIVE_LIMITS.maxAssetBytes).toBe(64 * 1024 * 1024);
+    expect(DEFAULT_ARCHIVE_LIMITS.maxAssetBytes).toBe(512 * 1024 * 1024);
     // O mesmo teto do corpo da rota de import (SEC-03): um número só, nos dois lados.
     expect(DEFAULT_ARCHIVE_LIMITS.maxTotalBytes).toBe(MAX_ARCHIVE_BYTES);
     expect(MAX_ARCHIVE_BYTES).toBe(1024 * 1024 * 1024);

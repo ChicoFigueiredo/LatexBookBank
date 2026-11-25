@@ -41,8 +41,12 @@ export const ACCEPTED: Readonly<Record<string, readonly string[]>> = {
   "text/plain": [".txt", ".tex", ".gnuplot", ".pgf", ".asy", ".table", ".knd"],
 };
 
-/** 64 MB por arquivo. O acervo inteiro tem 109 MB, então isto é folga, não limite apertado. */
-export const MAX_UPLOAD_BYTES = 64 * 1024 * 1024;
+/**
+ * 512 MB por arquivo. Era 64 MB quando o acervo inteiro tinha 109 MB; um livro digitalizado passa
+ * fácil de 100 MB (a Aritmética de Baldor tem 148 MB), e o PDF do livro é o arquivo que mais importa
+ * aceitar. O mesmo teto vale para o storage local e para cada arquivo do `.lbb`.
+ */
+export const MAX_UPLOAD_BYTES = 512 * 1024 * 1024;
 
 export function assertAcceptable(candidate: UploadCandidate): void {
   if (candidate.sizeBytes <= 0) {
