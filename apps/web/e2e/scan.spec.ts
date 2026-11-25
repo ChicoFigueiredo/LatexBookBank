@@ -78,10 +78,15 @@ test("escanear, revisar e aprovar um livro", async ({ page }) => {
   await expect(page.getByText("Aprovado", { exact: true })).toBeVisible();
 
   const arvore = await page.request.get(`/api/publications/${publication.id}/tree`);
-  const { nodes } = (await arvore.json()) as { nodes: { kind: string; title: string | null; originalLabel: string | null }[] };
+  const { nodes } = (await arvore.json()) as { nodes: { kind: string; title: string | null; originalLabel: string | null; subquestionLabel: string | null }[] };
   expect(nodes.map((n) => n.kind)).toEqual(expect.arrayContaining(["CHAPTER", "SECTION", "QUESTION_GROUP", "QUESTION"]));
   // O rejeitado não entrou: sobram o 2 e o 3.
-  expect(nodes.filter((n) => n.kind === "QUESTION").map((n) => n.originalLabel)).toEqual(["2", "3"]);
+  // As partes `a)`–`f)` do 2 viram subquestões (ADR 0012): nós `QUESTION` filhos do 2, fora desta conta.
+  const questoes = nodes.filter((n) => n.kind === "QUESTION");
+  expect(questoes.filter((n) => n.subquestionLabel === null).map((n) => n.originalLabel)).toEqual(["2", "3"]);
+  expect(questoes.filter((n) => n.subquestionLabel !== null).map((n) => n.subquestionLabel)).toEqual(
+    ["a)", "b)", "c)", "d)", "e)", "f)"],
+  );
 
   // Recarregar não muda nada: a proposta e a marca "no acervo" são do servidor.
   await page.reload();
