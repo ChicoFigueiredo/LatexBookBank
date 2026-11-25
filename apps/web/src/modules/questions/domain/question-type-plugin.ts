@@ -92,6 +92,18 @@ export interface QuestionTypePlugin {
    */
   readonly options: OptionsCapability | null;
 
+  /**
+   * Como o divisor de subquestões lê este tipo (ADR 0012), ou `undefined` quando não o lê.
+   *
+   * - `free`: o enunciado traz partes a), b)… que se respondem sozinhas — a discursiva;
+   * - `choice`: as alternativas são o que se responde, e só as afirmações que elas citam
+   *   (I, II, III) são subquestões — a escolha simples.
+   *
+   * Declarado aqui, e não numa comparação com o nome do tipo em quem divide: um tipo novo diz isto
+   * uma vez, no arquivo dele.
+   */
+  readonly subquestions?: "free" | "choice";
+
   validate(question: QuestionForPlugin): readonly ValidationIssue[];
 
   /**
@@ -154,6 +166,10 @@ export const registeredPlugins = (): readonly QuestionTypePlugin[] => [...regist
  */
 export const optionsOf = (type: QuestionType): OptionsCapability | null =>
   pluginFor(type)?.options ?? null;
+
+/** Como o divisor lê o tipo, ou `undefined` — tipo sem plugin, ou que o divisor não conhece. */
+export const subquestionReadingOf = (type: QuestionType): "free" | "choice" | undefined =>
+  pluginFor(type)?.subquestions;
 
 /**
  * As alternativas que o tipo mostra: todas, ou nenhuma.

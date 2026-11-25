@@ -16,6 +16,8 @@ export const LABEL_KINDS = [
   "LOWER_ROMAN",
   "UPPER_ROMAN",
   "NUMBER",
+  /** A proposição do somatório do vestibular: `(01)`, `(02)`, `(04)`, `(08)`… — potência de dois. */
+  "POWER_OF_TWO",
 ] as const;
 export type LabelKind = (typeof LABEL_KINDS)[number];
 
@@ -97,6 +99,11 @@ export function projectLabel(
     case "NUMBER":
       symbol = String(index + 1);
       break;
+    case "POWER_OF_TWO":
+      // 01, 02, 04, 08, 16, 32, 64: o peso de cada proposição na soma. Passa de 2^30 só em dado
+      // corrompido; aí o número deixa de ser exato e o rótulo cai na posição.
+      symbol = String(index < 30 ? 2 ** index : index + 1).padStart(2, "0");
+      break;
   }
   return `${style.prefix}${symbol}${style.suffix}`;
 }
@@ -144,6 +151,12 @@ export function inferLabelStyle(
 
   const { prefix, suffix } = first;
   const cores = parsed.map((entry) => entry.core);
+
+  // `(01) (02) (04) (08)`: o somatório do vestibular (UFBA). Só a série inteira de potências de dois,
+  // com o zero à esquerda — "(01) (02)" soltos são uma numeração comum com zero à esquerda.
+  if (cores.length >= 3 && cores.every((core, index) => core === String(2 ** index).padStart(2, "0"))) {
+    return { kind: "POWER_OF_TWO", prefix, suffix };
+  }
 
   if (cores.every((core) => /^\d+$/.test(core))) return { kind: "NUMBER", prefix, suffix };
 

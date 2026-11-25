@@ -595,7 +595,15 @@ describe("aprovação contra o banco", () => {
 
     expect(skipped).toEqual([]);
     // 13 e não 11: os dois exemplos passaram a ser nós, em vez de negrito no corpo da seção (D56).
-    expect(summary).toMatchObject({ createdNodes: 13, createdQuestions: 5, reusedNodes: 0, alreadyInCollection: 0 });
+    // 15 e não 13: os dois itens do exercício (a, b) são subquestões, nós filhos dele (ADR 0012).
+    expect(summary).toMatchObject({
+      createdNodes: 15,
+      createdQuestions: 7,
+      subquestions: 2,
+      flaggedQuestions: 0,
+      reusedNodes: 0,
+      alreadyInCollection: 0,
+    });
 
     const nodes = await prisma.documentNode.findMany({
       where: { publicationId: publication.id },
@@ -625,9 +633,18 @@ describe("aprovação contra o banco", () => {
       where: { node: { publicationId: publication.id } },
       select: { status: true, type: true, statementLatex: true, originalLatex: true, sourceAnchorId: true },
     });
-    expect(questions).toHaveLength(5);
+    expect(questions).toHaveLength(7);
     expect(questions.every((q) => q.status === "DRAFT" && q.type === "DISCURSIVE" && q.sourceAnchorId !== null)).toBe(true);
-    expect(questions.some((q) => q.statementLatex.includes("\\item[a)]"))).toBe(true);
+    // Os itens saíram do enunciado e viraram filhas, na ordem da letra, com o rótulo do livro.
+    expect(questions.some((q) => q.statementLatex.includes("\\item[a)]"))).toBe(false);
+    const parent = nodes.find((n) => n.kind === "QUESTION" && nodes.some((child) => child.parentId === n.id && child.kind === "QUESTION"));
+    const subquestions = await prisma.documentNode.findMany({
+      where: { parentId: parent!.id, kind: "QUESTION" },
+      orderBy: { sortKey: "asc" },
+      select: { originalLabel: true, question: { select: { boundToParent: true, statementLatex: true, validationStatus: true } } },
+    });
+    expect(subquestions.map((child) => child.originalLabel)).toEqual(["a)", "b)"]);
+    expect(subquestions.every((child) => !child.question?.boundToParent && child.question?.statementLatex !== "")).toBe(true);
 
     const anchors = await prisma.sourceAnchor.findMany({ where: { publicationId: publication.id } });
     expect(anchors.every((a) => a.extractionMethod === "scan:book-v1@1")).toBe(true);
@@ -669,15 +686,16 @@ describe("aprovação contra o banco", () => {
 
     const node = await prisma.documentNode.findFirstOrThrow({
       where: { publicationId: publication.id, kind: "QUESTION", originalLabel: "2" },
-      select: { questionId: true },
+      select: { id: true, questionId: true },
     });
     const anchors = await new PrismaNodeAnchors().listForQuestion(node.questionId!);
     expect(anchors.map((a) => [a.pageNumber, a.role])).toEqual([
       [2, "PRIMARY"],
       [3, "CONTINUATION"],
     ]);
-    // Os seis itens foram dobrados no enunciado, não viraram nós.
-    expect(await prisma.documentNode.count({ where: { publicationId: publication.id, kind: "QUESTION" } })).toBe(3);
+    // Os seis itens são subquestões do exercício 2: nós filhos dele, na ordem da letra (ADR 0012).
+    expect(await prisma.documentNode.count({ where: { publicationId: publication.id, kind: "QUESTION" } })).toBe(9);
+    expect(await prisma.documentNode.count({ where: { parentId: node.id, kind: "QUESTION" } })).toBe(6);
   });
 
   it("duas aprovações ao mesmo tempo não duplicam o livro (#247, CAP-11)", async () => {
@@ -690,9 +708,9 @@ describe("aprovação contra o banco", () => {
     const request = { runId, destinationId: null, includeSuggested: true };
     await Promise.allSettled([approveScan({ store, writer }, request), approveScan({ store, writer }, request)]);
 
-    // Os mesmos 13 nós de uma aprovação só, e nenhuma questão em dobro.
-    expect(await prisma.documentNode.count({ where: { publicationId: publication.id } })).toBe(13);
-    expect(await prisma.question.count({ where: { node: { publicationId: publication.id } } })).toBe(5);
+    // Os mesmos 15 nós de uma aprovação só (13 e as duas subquestões), e nenhuma questão em dobro.
+    expect(await prisma.documentNode.count({ where: { publicationId: publication.id } })).toBe(15);
+    expect(await prisma.question.count({ where: { node: { publicationId: publication.id } } })).toBe(7);
   });
 
   it("aprovar sob um destino: a proposta entra dentro dele, e reaprovar não cria de novo (TST-06)", async () => {
@@ -758,7 +776,9 @@ describe("aprovação contra o banco", () => {
     await approveScan({ store, writer }, { runId, destinationId: null, includeSuggested: false });
     await reviewScan({ store, newId }, runId, { type: "accept", itemIds: items.map((i) => i.id) });
     const second = await approveScan({ store, writer }, { runId, destinationId: null, includeSuggested: false });
-    expect(second.summary.createdQuestions).toBe(1);
+    // O exercício e as suas duas subquestões.
+    expect(second.summary.createdQuestions).toBe(3);
+    expect(second.summary.subquestions).toBe(2);
     expect(second.summary.bodyAppends).toBe(1);
 
     // A ordem da árvore é a do sortKey entre irmãos; a do livro, a do sortOrder dos itens.

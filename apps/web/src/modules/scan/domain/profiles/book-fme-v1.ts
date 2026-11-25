@@ -520,7 +520,11 @@ export const bookFmeV1: CaptureProfile = {
   id: "book-fme-v1",
   // 2: os vols. 2 a 11 — o número de resposta colado no texto, a página de abertura da zona, e
   // a lista de siglas sem "e olimpíadas".
-  version: 3,
+  // 4: a subquestão é nó (ADR 0012). A aprovação passa a dividir o exercício em filhas (a, b, c…),
+  // repartindo a resposta pela letra, e a lista a)–e) com resposta de uma letra vira múltipla
+  // escolha. O que o divisor não resolve entra marcado "Com problema". `extractionMethod` das âncoras
+  // (`scan:book-fme-v1@4`) é o que separa o livro capturado assim do capturado antes.
+  version: 4,
   label: "Fundamentos de Matemática Elementar",
   documentKind: "BOOK",
   description:

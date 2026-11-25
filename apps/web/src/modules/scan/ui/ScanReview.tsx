@@ -437,7 +437,9 @@ export function ScanReview({
             </Button>
           }
         >
-          {approval.summary.createdNodes} nós criados ({approval.summary.createdQuestions} questões a revisar),{" "}
+          {approval.summary.createdNodes} nós criados ({approval.summary.createdQuestions} questões a revisar
+          {approval.summary.subquestions > 0 && `, ${approval.summary.subquestions} delas subquestões`}
+          {approval.summary.flaggedQuestions > 0 && `, ${approval.summary.flaggedQuestions} em "Com problema"`}),{" "}
           {approval.summary.reusedNodes} reaproveitados, {approval.summary.bodyAppends} trechos de teoria,{" "}
           {approval.summary.statementAppends} figuras nos enunciados, {approval.summary.answers} respostas nas questões,{" "}
           {approval.summary.alreadyInCollection} já estavam no acervo, {approval.summary.anchors} âncoras.

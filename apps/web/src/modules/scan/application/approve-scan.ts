@@ -34,6 +34,10 @@ export interface ApprovalSummary {
   readonly statementAppends: number;
   /** Respostas do livro que entraram nas questões (D77): a alternativa marcada, ou a Resposta. */
   readonly answers: number;
+  /** As subquestões que o divisor separou das questões (ADR 0012); já contadas em `createdQuestions`. */
+  readonly subquestions: number;
+  /** As questões que entraram em "Com problema" porque o divisor não soube separá-las. */
+  readonly flaggedQuestions: number;
   readonly anchors: number;
   readonly alreadyInCollection: number;
   readonly materializedItems: number;
@@ -75,7 +79,11 @@ export class ApprovalConflictError extends Error {
 export async function approveScan(
   deps: { readonly store: ScanStore; readonly writer: ScanApprovalWriter; readonly now?: () => Date },
   command: { readonly runId: string; readonly destinationId: string | null; readonly includeSuggested: boolean },
-): Promise<{ readonly summary: ApprovalSummary; readonly skipped: ApprovalPlan["skipped"] }> {
+): Promise<{
+  readonly summary: ApprovalSummary;
+  readonly skipped: ApprovalPlan["skipped"];
+  readonly flagged: ApprovalPlan["flagged"];
+}> {
   const run = await deps.store.findRun(command.runId);
   if (!run) throw new ScanRunNotFoundError(command.runId);
   if (run.state !== "READY_FOR_REVIEW" && run.state !== "APPROVED") {
@@ -121,8 +129,8 @@ export async function approveScan(
 
   const summary =
     plan.steps.length === 0
-      ? { createdNodes: 0, createdQuestions: 0, reusedNodes: 0, bodyAppends: 0, statementAppends: 0, answers: 0, anchors: 0, alreadyInCollection: 0, materializedItems: 0 }
+      ? { createdNodes: 0, createdQuestions: 0, reusedNodes: 0, bodyAppends: 0, statementAppends: 0, answers: 0, subquestions: 0, flaggedQuestions: 0, anchors: 0, alreadyInCollection: 0, materializedItems: 0 }
       : await deps.writer.execute({ run, profile, plan, items, now: deps.now?.() ?? new Date() });
 
-  return { summary, skipped: plan.skipped };
+  return { summary, skipped: plan.skipped, flagged: plan.flagged };
 }

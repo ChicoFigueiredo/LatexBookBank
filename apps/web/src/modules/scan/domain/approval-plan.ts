@@ -5,6 +5,7 @@ import type { NodeKind } from "@modules/document-tree/domain/node-kind";
 import "@modules/questions/domain/plugins";
 import { isQuestionType, type QuestionType } from "@modules/questions/domain/question-type";
 import { optionsOf, pluginFor } from "@modules/questions/domain/question-type-plugin";
+import { decideSubquestions, type SubquestionDecision } from "@modules/questions/domain/subquestion-split";
 
 import {
   answerLatex,
@@ -15,6 +16,7 @@ import {
   exampleTitle,
   headingTitle,
   questionLatex,
+  type QuestionLatex,
 } from "./approval-latex";
 import { boxRect } from "@/shared/geometry/normalized-box";
 import { intersectionOverUnion } from "./geometry";
@@ -64,6 +66,13 @@ export interface PlannedQuestion {
   readonly solutionLatex: string;
   readonly originalLatex: string;
   readonly options: readonly string[];
+  /** Só da subquestão (ADR 0012): as alternativas do pai a citam, e ela entra sempre. */
+  readonly boundToParent: boolean;
+  /**
+   * Por que a questão vai para "Com problema": o divisor achou que ela tem partes e não soube
+   * separá-las (resposta V/F sem letra, letra faltando…). Ela entra como sempre entrou, sem dividir.
+   */
+  readonly flagged: string | null;
 }
 
 export type ApprovalStep =
@@ -121,6 +130,12 @@ export type ApprovalStep =
       readonly cropAssetId: string | null;
       /** Como no `appendBody`: o que já está no enunciado e vem depois deste trecho no livro. */
       readonly followedBy: readonly string[];
+      /**
+       * A questão de quem é o arquivo do recorte, quando não é a do `target`: a figura de uma
+       * subquestão é carregada pela compilação do **pai**, que compõe as filhas no próprio
+       * enunciado. Sem isto o `\includegraphics` da filha não achava o arquivo.
+       */
+      readonly assetsTo: NodeRef | null;
     }
   | { readonly type: "alreadyInCollection"; readonly itemIds: readonly string[]; readonly nodeId: string }
   | {
@@ -134,6 +149,13 @@ export type ApprovalStep =
       readonly target: NodeRef;
       readonly answerLatex: string;
       readonly correctLetter: string | null;
+      /**
+       * A questão dividida em subquestões: a resposta de cada filha, pelo rótulo do livro, e o que
+       * sobra no pai. Sem filha com o rótulo (a questão entrou numa versão anterior do perfil), a
+       * resposta inteira vai ao pai, como sempre foi.
+       */
+      readonly parts: readonly { readonly label: string; readonly answerLatex: string }[];
+      readonly parentAnswerLatex: string;
       readonly anchors: readonly ProposedRegion[];
       readonly sourceText: string;
       /** Os recortes das figuras da resposta, que passam a ser da questão. */
@@ -143,6 +165,12 @@ export type ApprovalStep =
 export interface ApprovalPlan {
   readonly steps: readonly ApprovalStep[];
   readonly skipped: readonly { readonly itemId: string; readonly reason: string }[];
+  /** As questões que entram em "Com problema", e por quê (`problem` ou `doubtful` do divisor). */
+  readonly flagged: readonly {
+    readonly itemId: string;
+    readonly decision: "problem" | "doubtful";
+    readonly reason: string;
+  }[];
 }
 
 /**
@@ -202,12 +230,51 @@ const coincides = (item: ScanItem, anchor: ExistingAnchor): boolean =>
 const sameText = (a: string | null, b: string | null) =>
   a !== null && b !== null && foldText(a) === foldText(b);
 
+const hasText = (text: string): boolean => text.trim() !== "";
+
+/** O texto sem a primeira ocorrência de `piece`, com as linhas em branco que sobraram juntas. */
+const without = (text: string, piece: string): string =>
+  text.replace(piece, "").replace(/\n{3,}/g, "\n\n").trim();
+
+/** A letra de um rótulo `a)`/`(a)` do livro, ou `null` para numeral e outras formas. */
+const letterOfLabel = (label: string): string | null => /^\(?([a-z])\)$/.exec(label.trim())?.[1] ?? null;
+
+/** A letra de um ITEM do scan: o `a)` que o perfil achou. */
+const letterOfItem = (item: ScanItem): string | null =>
+  /^\(?([a-z])\)?$/i.exec((item.number ?? item.originalLabel ?? "").trim())?.[1]?.toLowerCase() ?? null;
+
+/** Uma subquestão a criar: o rótulo do livro, o que ela guarda e o ITEM do scan de onde veio, se veio. */
+interface PlannedSubquestion {
+  readonly label: string;
+  readonly question: PlannedQuestion;
+  readonly item: ScanItem | null;
+}
+
+/**
+ * O que o divisor decidiu para uma questão, já em forma de plano (ADR 0012).
+ *
+ * Calculado **uma vez por questão** e lido por três passos — o que cria a questão, o que grava a
+ * resposta e o que acrescenta a figura —, que podem cair em rodadas diferentes da aprovação. A
+ * decisão só depende do que a varredura guardou, e por isso é a mesma em todas.
+ */
+interface QuestionPlan {
+  readonly question: PlannedQuestion;
+  readonly children: readonly ScanItem[];
+  readonly decision: SubquestionDecision;
+  readonly subquestions: readonly PlannedSubquestion[];
+  /** A figura do exercício vai à filha de índice `n` ou, com `null`, fica no pai. */
+  readonly figureHome: ReadonlyMap<string, number | null>;
+  /** A letra da alternativa correta, quando a lista a)–e) virou múltipla escolha. */
+  readonly correctLetter: string | null;
+}
+
 export function planApproval(input: ApprovalInput): ApprovalPlan {
   const { items, profile } = input;
   const byKey = new Map(items.map((item) => [item.key, item]));
   const resolved = new Map<string, NodeRef>();
   const steps: ApprovalStep[] = [];
   const skipped: { itemId: string; reason: string }[] = [];
+  const flagged: { itemId: string; decision: "problem" | "doubtful"; reason: string }[] = [];
   const destination: NodeRef = input.destinationId
     ? { type: "existing", id: input.destinationId }
     : { type: "root" };
@@ -352,6 +419,168 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
     return lead ? contentLatex(lead) : null;
   };
   /*
+    A questão e a decisão do divisor sobre ela (ADR 0012).
+
+    O tipo vem do item quando a zona o carimbou (ADR 0009). Um perfil tem um tipo padrão, e isso
+    basta enquanto o livro inteiro faz o mesmo tipo de pergunta. O *Fundamentos* não faz: 568
+    exercícios discursivos no corpo e ~351 questões de vestibular com alternativas, no mesmo volume.
+    O padrão do perfil vira o que sempre deveria ter sido — o que vale quando ninguém disse nada.
+
+    O carimbo só vale para tipo com plugin: sem plugin a questão nasceria sem validação, sem corpo e
+    sem gabarito, e a criação a recusa. O padrão do perfil fica no lugar — é o que vale quando
+    ninguém disse nada que o produto saiba tratar. E ter alternativas é o plugin quem diz: a lista
+    própria daqui discordava da criação (TRUE_FALSE nascia com zero aqui e duas lá).
+
+    Múltipla escolha tem quatro ou cinco alternativas — e o que tem menos é outra coisa.
+
+    A zona diz o tipo do **trecho**, não de cada questão, e a seção de vestibulares mistura
+    feitios. Medido no Fundamentos, contando as alternativas que a aprovação achava:
+
+      2 ou 3  →  todas eram discursivas com subitens: "a) Esboce o gráfico… b) Determine…"
+      4 ou 5  →  todas eram múltipla escolha: "50 | 51 | 60 | 61", "13,83 °C | 13,86 °C…"
+      0 ou 1  →  de soma, com "(16)", "(32)", "(64)"; ou aberta, "Justifique sua escolha"
+
+    Na página, subitem e alternativa são a mesma coisa: letra e parêntese. Quem as separa é a
+    quantidade, que é a regra do próprio vestibular brasileiro. E o rebaixamento refaz o LaTeX sem
+    alternativas: senão os subitens, já consumidos como opções, sumiriam do enunciado de uma questão
+    que não tem onde guardá-las.
+
+    **Só o tipo que veio da zona é rebaixado.** A zona é palpite sobre um trecho; o padrão do perfil
+    é afirmação sobre o documento inteiro. O caderno do ENEM é todo de múltipla escolha, e a questão
+    dele com as alternativas em imagem não tem texto para contar — rebaixá-la apagaria o que o perfil
+    sabe com certeza.
+
+    Depois disso o divisor olha o texto, a resposta que o livro imprime para ela e a resolução: as
+    partes a), b)… viram subquestões, a lista a)–e) com resposta de uma letra vira múltipla escolha,
+    e o que o divisor não soube resolver entra como sempre entrou, marcado "Com problema". A figura
+    do exercício entra na conta, porque "determine x nos casos: a) b)" só tem texto nas figuras.
+  */
+  const questionPlans = new Map<string, QuestionPlan>();
+  const questionPlan = (item: ScanItem): QuestionPlan => {
+    const known = questionPlans.get(item.key);
+    if (known) return known;
+
+    const children = descendants(item).filter((child) => FOLDED_KINDS.has(child.kind));
+    const stamped = item.metadata["questionType"];
+    const fromZone = typeof stamped === "string" && isQuestionType(stamped) && pluginFor(stamped) !== null;
+    const wanted = fromZone ? stamped : profile.defaultQuestionType;
+    const withOptions = optionsOf(wanted) !== null;
+    const tentativa = questionLatex(item, children, withOptions);
+    const rebaixa = fromZone && withOptions && tentativa.options.length < MIN_ALTERNATIVES;
+    const type: QuestionType = rebaixa ? "DISCURSIVE" : wanted;
+    const latex: QuestionLatex = rebaixa ? questionLatex(item, children, false) : tentativa;
+
+    const answerItems = items.filter(
+      (candidate) =>
+        ANSWER_KINDS.has(candidate.kind) &&
+        candidate.metadata["answersTo"] === item.kind &&
+        item.number !== null &&
+        candidate.number === item.number &&
+        candidate.reviewState !== "REJECTED",
+    );
+    const answerItem = answerItems.length === 1 ? answerItems[0]! : null;
+    const answerText = answerItem
+      ? answerLatex(
+          answerItem,
+          items.filter(
+            (figure) => figure.parentKey === answerItem.key && figure.kind === "FIGURE" && figure.reviewState !== "REJECTED",
+          ),
+        )
+      : "";
+
+    const figures = items
+      .filter((figure) => figure.kind === "FIGURE" && figure.reviewState !== "REJECTED" && effectiveParent(figure)?.key === item.key)
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((figure) => ({ key: figure.key, latex: bodyPieceLatex(figure).trim() }))
+      .filter((figure) => figure.latex.startsWith("\\begin{figure"));
+
+    const decision = decideSubquestions({
+      type,
+      statementLatex: [latex.statementLatex, ...figures.map((figure) => figure.latex)].filter(hasText).join("\n\n"),
+      // A resposta de uma questão de alternativas é a letra, e quem a marca é o passo da resposta.
+      answerLatex: optionsOf(type) === null ? answerText : "",
+      solutionLatex: latex.solutionLatex,
+      options: latex.options.map((statementLatex) => ({ statementLatex, isCorrect: false })),
+    });
+
+    /** O texto sem as figuras: cada uma entra depois, pelo passo dela, e não duas vezes. */
+    const bare = (text: string): string => figures.reduce((rest, figure) => without(rest, figure.latex), text);
+    const base: PlannedQuestion = { type, ...latex, boundToParent: false, flagged: null };
+
+    const figureHome = new Map<string, number | null>();
+    const subquestions: PlannedSubquestion[] = [];
+    let question: PlannedQuestion = base;
+    let correctLetter: string | null = null;
+
+    if (decision.kind === "problem" || decision.kind === "doubtful") {
+      question = { ...base, flagged: decision.kind === "problem" ? decision.reason : `dúvida: ${decision.reason}` };
+    } else if (decision.kind === "split" || decision.kind === "toMultipleChoice") {
+      const parts = decision.parts;
+      parts.forEach((part, index) => {
+        const letter = letterOfLabel(part.originalLabel);
+        const matched = letter === null ? null : (children.find((child) => child.kind === "ITEM" && child.reviewState !== "REJECTED" && letterOfItem(child) === letter) ?? null);
+        subquestions.push({
+          label: part.originalLabel,
+          item: matched,
+          question: {
+            type: "DISCURSIVE",
+            statementLatex: bare(part.statementLatex),
+            solutionLatex: part.solutionLatex ?? "",
+            originalLatex: part.statementLatex,
+            options: [],
+            boundToParent: part.bound,
+            flagged: null,
+          },
+        });
+        for (const figure of figures) if (part.statementLatex.includes(figure.latex)) figureHome.set(figure.key, index);
+      });
+      for (const figure of figures) if (!figureHome.has(figure.key)) figureHome.set(figure.key, null);
+
+      if (decision.kind === "split") {
+        question = { ...base, statementLatex: bare(decision.statementLatex), solutionLatex: decision.solutionLatex };
+      } else {
+        correctLetter = String.fromCharCode(97 + decision.options.findIndex((option) => option.isCorrect));
+        question = {
+          ...base,
+          type: "MULTIPLE_CHOICE",
+          statementLatex: bare(decision.statementLatex),
+          solutionLatex: decision.solutionLatex,
+          options: decision.options.map((option) => bare(option.statementLatex)),
+        };
+      }
+    }
+
+    const built: QuestionPlan = {
+      question,
+      children,
+      decision,
+      subquestions,
+      figureHome,
+      correctLetter,
+    };
+    questionPlans.set(item.key, built);
+    return built;
+  };
+  const subquestionRef = (parentRef: string, index: number): string => `${parentRef}#${index}`;
+  /**
+   * A figura do exercício que o divisor deu a uma subquestão: o nó dela, criado agora ou numa
+   * rodada anterior. `null` quando ela fica no pai — o caso de sempre.
+   */
+  const figureHome = (figure: ScanItem, container: NodeRef): NodeRef | null => {
+    const owner = effectiveParent(figure);
+    if (figure.kind !== "FIGURE" || !owner || !QUESTION_KINDS.has(owner.kind) || foreign.has(owner.key)) return null;
+    const plan = questionPlan(owner);
+    const index = plan.figureHome.get(figure.key);
+    const sub = index === undefined || index === null ? undefined : plan.subquestions[index];
+    if (index === undefined || index === null || !sub) return null;
+    if (container.type === "planned") return { type: "planned", ref: subquestionRef(container.ref, index) };
+    if (container.type !== "existing") return null;
+    const child = input.existingNodes.find(
+      (node) => node.parentId === container.id && node.kind === "QUESTION" && node.originalLabel === sub.label,
+    );
+    return child ? { type: "existing", id: child.id } : null;
+  };
+  /*
     A resposta vai à questão do mesmo número, entre os itens do tipo que a zona diz (D77).
 
     Só a questão desta execução, e que já tem nó — aprovada agora ou numa rodada anterior. A que
@@ -373,13 +602,22 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
     if (!target || target.type === "root") return { reason: `o ${what} ${item.number} ainda não foi aprovado` };
     if (foreign.has(targets[0]!.key)) return { reason: `o ${what} ${item.number} é de outra importação` };
 
-    const correctLetter = kind === "QUESTION" ? answerLetter(item) : null;
+    // A lista a)–e) cuja resposta é uma letra virou múltipla escolha: a letra marca a alternativa,
+    // mesmo quando o livro a trazia como exercício discursivo.
+    const targetPlan = QUESTION_KINDS.has(targets[0]!.kind) ? questionPlan(targets[0]!) : null;
+    const correctLetter = targetPlan?.correctLetter ?? (kind === "QUESTION" ? answerLetter(item) : null);
+    const split = targetPlan?.decision.kind === "split" ? targetPlan.decision : null;
+    const parts = (split?.parts ?? []).flatMap((part) =>
+      hasText(part.answerLatex ?? "") ? [{ label: part.originalLabel, answerLatex: part.answerLatex ?? "" }] : [],
+    );
     return {
       type: "setAnswer",
       itemIds: [item.id, ...figures.map((figure) => figure.id)],
       target,
       answerLatex: correctLetter === null ? answerLatex(item, figures) : "",
       correctLetter,
+      parts,
+      parentAnswerLatex: parts.length > 0 ? (split?.answerLatex ?? "") : "",
       anchors: item.regions.map((region) => ({ ...region, role: "ANSWER" as AnchorRole })),
       sourceText: item.text,
       cropAssetIds: figures.flatMap((figure) =>
@@ -498,51 +736,11 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
     }
 
     if (QUESTION_KINDS.has(item.kind)) {
-      const children = descendants(item).filter((child) => FOLDED_KINDS.has(child.kind));
-      /*
-        O tipo vem do item quando a zona o carimbou (ADR 0009).
-
-        Um perfil tem um tipo padrão, e isso basta enquanto o livro inteiro faz o mesmo tipo de
-        pergunta. O *Fundamentos* não faz: 568 exercícios discursivos no corpo e ~351 questões de
-        vestibular com alternativas, no mesmo volume. O padrão do perfil vira o que sempre deveria
-        ter sido — o que vale quando ninguém disse nada.
-      */
-      /*
-        O carimbo só vale para tipo com plugin: sem plugin a questão nasceria sem validação, sem
-        corpo e sem gabarito, e a criação a recusa. O padrão do perfil fica no lugar — é o que vale
-        quando ninguém disse nada que o produto saiba tratar. E ter alternativas é o plugin quem
-        diz: a lista própria daqui discordava da criação (TRUE_FALSE nascia com zero aqui e duas lá).
-      */
-      const stamped = item.metadata["questionType"];
-      const fromZone =
-        typeof stamped === "string" && isQuestionType(stamped) && pluginFor(stamped) !== null;
-      const wanted = fromZone ? stamped : profile.defaultQuestionType;
-      const withOptions = optionsOf(wanted) !== null;
-      /*
-        Múltipla escolha tem quatro ou cinco alternativas — e o que tem menos é outra coisa.
-
-        A zona diz o tipo do **trecho**, não de cada questão, e a seção de vestibulares mistura
-        feitios. Medido no Fundamentos, contando as alternativas que a aprovação achava:
-
-          2 ou 3  →  todas eram discursivas com subitens: "a) Esboce o gráfico… b) Determine…"
-          4 ou 5  →  todas eram múltipla escolha: "50 | 51 | 60 | 61", "13,83 °C | 13,86 °C…"
-          0 ou 1  →  de soma, com "(16)", "(32)", "(64)"; ou aberta, "Justifique sua escolha"
-
-        Na página, subitem e alternativa são a mesma coisa: letra e parêntese. Quem as separa é a
-        quantidade, que é a regra do próprio vestibular brasileiro.
-
-        E o rebaixamento refaz o LaTeX sem alternativas: senão os subitens, já consumidos como
-        opções, sumiriam do enunciado de uma questão que não tem onde guardá-las.
-
-        **Só o tipo que veio da zona é rebaixado.** A zona é palpite sobre um trecho; o padrão do
-        perfil é afirmação sobre o documento inteiro. O caderno do ENEM é todo de múltipla escolha,
-        e a questão dele com as alternativas em imagem não tem texto para contar — rebaixá-la
-        apagaria o que o perfil sabe com certeza.
-      */
-      const tentativa = questionLatex(item, children, withOptions);
-      const rebaixa = fromZone && withOptions && tentativa.options.length < MIN_ALTERNATIVES;
-      const type: QuestionType = rebaixa ? "DISCURSIVE" : wanted;
-      const latex = rebaixa ? questionLatex(item, children, false) : tentativa;
+      const plan = questionPlan(item);
+      const { children, question } = plan;
+      if (plan.decision.kind === "problem" || plan.decision.kind === "doubtful") {
+        flagged.push({ itemId: item.id, decision: plan.decision.kind, reason: plan.decision.reason });
+      }
       steps.push({
         type: "createNode",
         ref: item.id,
@@ -553,13 +751,35 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
         originalLabel: item.number ?? item.originalLabel,
         anchors: item.regions,
         sourceText: item.text,
-        question: { type, ...latex },
+        question,
         body: null,
         ...neighbors(container, item.sortOrder),
       });
       resolved.set(item.key, { type: "planned", ref: item.id });
       placeNode(container, item.sortOrder, { type: "planned", ref: item.id });
       plannedQuestions.add(item.id);
+
+      // As subquestões, filhas do nó que acaba de nascer, na ordem da letra. A âncora é a do ITEM da
+      // letra quando o scan achou um; senão a filha herda a visão do pai.
+      plan.subquestions.forEach((sub, index) => {
+        const ref = subquestionRef(item.id, index);
+        steps.push({
+          type: "createNode",
+          ref,
+          itemIds: [],
+          parent: { type: "planned", ref: item.id },
+          kind: "QUESTION",
+          title: null,
+          originalLabel: sub.label,
+          anchors: sub.item?.regions ?? item.regions,
+          sourceText: sub.item?.text ?? item.text,
+          question: sub.question,
+          body: null,
+          placeAfter: null,
+          placeBefore: null,
+        });
+        plannedQuestions.add(ref);
+      });
       continue;
     }
 
@@ -569,20 +789,31 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
         continue;
       }
       const latex = bodyPieceLatex(item);
-      steps.push({
-        // Dentro de uma questão, o texto vai ao enunciado dela; nos outros nós, ao corpo (#246).
-        type: isQuestionNode(container) ? "appendStatement" : "appendBody",
+      const common = {
         itemIds: [item.id],
-        target: container,
         latex,
-        followedBy: following(container, item.sortOrder),
         cropAssetId: item.kind === "FIGURE" ? (typeof item.metadata["figureAsset"] === "string" ? item.metadata["figureAsset"] : null) : null,
         anchors: item.regions.map((region) => ({
           ...region,
           role: (item.kind === "FIGURE" ? "ILLUSTRATION" : "CONTINUATION") as AnchorRole,
         })),
         sourceText: item.text,
-      });
+      };
+      if (isQuestionNode(container)) {
+        // Dentro de uma questão, o texto vai ao enunciado dela (#246) — ou ao da filha da letra,
+        // quando o divisor repartiu as figuras entre as subquestões.
+        const home = figureHome(item, container);
+        steps.push({
+          type: "appendStatement",
+          ...common,
+          target: home ?? container,
+          followedBy: home ? [] : following(container, item.sortOrder),
+          assetsTo: home ? container : null,
+        });
+      } else {
+        // Nos outros nós, ao corpo.
+        steps.push({ type: "appendBody", ...common, target: container, followedBy: following(container, item.sortOrder) });
+      }
       resolved.set(item.key, container);
       placePiece(container, item.sortOrder, latex);
       continue;
@@ -591,6 +822,6 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
     skipped.push({ itemId: item.id, reason: `o tipo ${item.kind} não tem lugar no acervo` });
   }
 
-  return { steps, skipped };
+  return { steps, skipped, flagged };
 }
 

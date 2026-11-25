@@ -79,6 +79,7 @@ describe("exportar e importar um livro escaneado", () => {
     const exercise = await prisma.documentNode.findFirstOrThrow({
       where: { publicationId: imported.id, kind: "QUESTION", originalLabel: "2" },
       select: {
+        id: true,
         sourceAnchorId: true,
         question: { select: { sourceAnchorId: true, statementLatex: true } },
         anchors: { orderBy: { sortOrder: "asc" }, select: { role: true, sourceAnchor: { select: { pageNumber: true, sourceAssetId: true, extractionMethod: true } } } },
@@ -92,6 +93,13 @@ describe("exportar e importar um livro escaneado", () => {
     expect(exercise.anchors[0]?.sourceAnchor.extractionMethod).toBe("scan:book-v1@1");
     expect(exercise.sourceAnchorId).not.toBeNull();
     expect(exercise.question?.sourceAnchorId).toBe(exercise.sourceAnchorId);
-    expect(exercise.question?.statementLatex).toContain("\\item[a)]");
+    // Os itens a), b)… são nós filhos (ADR 0012): o enunciado do pai já não os leva.
+    expect(exercise.question?.statementLatex).not.toContain("\\item[a)]");
+    const items = await prisma.documentNode.findMany({
+      where: { publicationId: imported.id, parentId: exercise.id, kind: "QUESTION" },
+      orderBy: { sortKey: "asc" },
+      select: { originalLabel: true },
+    });
+    expect(items.map((child) => child.originalLabel)).toEqual(["a)", "b)", "c)", "d)", "e)", "f)"]);
   });
 });

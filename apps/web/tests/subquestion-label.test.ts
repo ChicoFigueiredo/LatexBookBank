@@ -43,6 +43,18 @@ describe("projectLabel", () => {
     expect(projectLabel(2, { kind: "LOWER_LETTER", prefix: "(", suffix: ")" })).toBe("(c)");
   });
 
+  it("o somatório do vestibular projeta as potências de dois: (01), (02), (04), (08)…", () => {
+    expect(projectLabels(7, { kind: "POWER_OF_TWO", prefix: "(", suffix: ")" })).toEqual([
+      "(01)",
+      "(02)",
+      "(04)",
+      "(08)",
+      "(16)",
+      "(32)",
+      "(64)",
+    ]);
+  });
+
   it("os numerais romanos seguem a regra subtrativa até onde importa", () => {
     const romans = projectLabels(20, { kind: "UPPER_ROMAN", prefix: "", suffix: "" });
     expect(romans[3]).toBe("IV");
@@ -72,6 +84,10 @@ describe("inferLabelStyle", () => {
     [["1.", "2.", "3."], { kind: "NUMBER", prefix: "", suffix: "." }],
     [["(a)", "(b)"], { kind: "LOWER_LETTER", prefix: "(", suffix: ")" }],
     [["1)", "2)"], { kind: "NUMBER", prefix: "", suffix: ")" }],
+    [["(01)", "(02)", "(04)"], { kind: "POWER_OF_TWO", prefix: "(", suffix: ")" }],
+    // Dois zeros à esquerda não bastam: "(01) (02)" é uma numeração.
+    [["(01)", "(02)"], { kind: "NUMBER", prefix: "(", suffix: ")" }],
+    [["(01)", "(02)", "(03)"], { kind: "NUMBER", prefix: "(", suffix: ")" }],
   ])("%j → %j", (labels, expected) => {
     expect(inferLabelStyle(labels)).toEqual(expected);
   });

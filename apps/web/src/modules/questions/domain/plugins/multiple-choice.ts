@@ -22,6 +22,7 @@ export const multipleChoicePlugin: QuestionTypePlugin = {
   label: "Escolha simples",
   hint: "uma correta",
   options: { initial: DEFAULT_OPTION_COUNT, exclusiveCorrect: true },
+  subquestions: "choice",
 
   validate(question) {
     const issues = [...validateCommon(question)];

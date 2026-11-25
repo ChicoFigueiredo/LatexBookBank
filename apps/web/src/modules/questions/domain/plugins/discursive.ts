@@ -15,6 +15,7 @@ export const discursivePlugin: QuestionTypePlugin = {
   label: "Discursiva",
   hint: "sem alternativas",
   options: null,
+  subquestions: "free",
 
   validate(question) {
     const issues = [...validateCommon(question)];

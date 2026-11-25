@@ -348,18 +348,25 @@ describe("subitem não é alternativa", () => {
       existingNodes: [],
       existingAnchors: [],
     });
-    const step = plan.steps.find((candidate) => candidate.type === "createNode");
-    return step && step.type === "createNode" ? step.question : null;
+    const [step] = plan.steps.filter((candidate) => candidate.type === "createNode");
+    const filhas = plan.steps.flatMap((candidate) =>
+      candidate.type === "createNode" && candidate.parent.type === "planned" ? [candidate] : [],
+    );
+    return step && step.type === "createNode" ? { ...step.question!, filhas } : null;
   };
 
-  it("\"a) Esboce… b) Calcule…\" é discursiva, e os subitens ficam no enunciado", () => {
+  it("\"a) Esboce… b) Calcule…\" é discursiva, e os subitens viram subquestões", () => {
     const q = questao(["a) Faça o esboço do gráfico.", "b) Calcule o quociente."]);
 
     expect(q?.type).toBe("DISCURSIVE");
     expect(q?.options).toEqual([]);
-    // O rebaixamento refaz o LaTeX: sem isso os subitens, já tomados como opções, sumiam.
-    expect(q?.statementLatex).toContain("Faça o esboço");
-    expect(q?.statementLatex).toContain("Calcule o quociente");
+    // O rebaixamento refaz o LaTeX: sem isso os subitens, já tomados como opções, sumiam. E o
+    // divisor os leva ao lugar deles (ADR 0012): o enunciado fica com o que é comum.
+    expect(q?.statementLatex).toBe("(Unifesp) Considere as funções.");
+    expect(q?.filhas.map((filha) => [filha.originalLabel, filha.question?.statementLatex, filha.question?.boundToParent])).toEqual([
+      ["a)", "Faça o esboço do gráfico.", false],
+      ["b)", "Calcule o quociente.", false],
+    ]);
   });
 
   it("sem zona, o tipo do perfil não é rebaixado — o ENEM é todo de múltipla escolha", () => {

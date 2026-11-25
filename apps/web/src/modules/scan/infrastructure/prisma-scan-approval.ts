@@ -77,6 +77,8 @@ export class PrismaScanApproval implements ScanApprovalWriter {
     return prisma.$transaction(
       async (tx) => {
         const planned = new Map<string, string>();
+        /** Os nós de questão criados aqui: o filho de um deles é subquestão. */
+        const questionNodeIds = new Set<string>();
         /** As chaves dos irmãos de cada pai, em ordem — as do banco e as que esta aprovação criou. */
         const siblingKeys = new Map<string | null, string[]>();
         /** Pai e chave de cada nó criado aqui: o vizinho de um nó novo pode ser outro nó novo. */
@@ -88,6 +90,8 @@ export class PrismaScanApproval implements ScanApprovalWriter {
           bodyAppends: 0,
           statementAppends: 0,
           answers: 0,
+          subquestions: 0,
+          flaggedQuestions: 0,
           anchors: 0,
           alreadyInCollection: 0,
           materializedItems: 0,
@@ -271,6 +275,11 @@ export class PrismaScanApproval implements ScanApprovalWriter {
                           originalLatex: step.question.originalLatex,
                           // `DRAFT` com âncora de LaTeX não conferido: é o *a revisar* da D40.
                           status: "DRAFT",
+                          // A subquestão que as alternativas do pai citam (ADR 0012).
+                          boundToParent: step.question.boundToParent,
+                          // "Com problema" é a validação inválida: o filtro da árvore lê esta coluna
+                          // (`hasProblem`). O divisor achou partes e não soube separá-las.
+                          ...(step.question.flagged === null ? {} : { validationStatus: "INVALID" }),
                         },
                         options: blueprint.optionSortKeys.map((optionKey, index) => ({
                           sortKey: optionKey,
@@ -282,6 +291,10 @@ export class PrismaScanApproval implements ScanApprovalWriter {
                 anchors: links,
               });
               if (node.questionId) summary.createdQuestions++;
+              if (step.question?.flagged) summary.flaggedQuestions++;
+              // A filha de uma questão criada nesta aprovação: a subquestão que o divisor separou.
+              if (step.question && parentId !== null && questionNodeIds.has(parentId)) summary.subquestions++;
+              if (node.questionId) questionNodeIds.add(node.nodeId);
               planned.set(step.ref, node.nodeId);
               createdAt.set(node.nodeId, { parentId, sortKey: node.sortKey });
               summary.createdNodes++;
@@ -331,10 +344,16 @@ export class PrismaScanApproval implements ScanApprovalWriter {
                 data: { statementLatex: insertIntoBody(node.question.statementLatex, step.latex, step.followedBy) },
               });
               if (step.cropAssetId) {
+                // A figura da subquestão é do pai, que compõe as filhas ao compilar; a âncora que
+                // `appendAnchors` grava abaixo leva o arquivo também à compilação da filha.
+                const ownerId = step.assetsTo ? resolve(step.assetsTo) : null;
+                const owner = ownerId
+                  ? await tx.documentNode.findUnique({ where: { id: ownerId }, select: { questionId: true } })
+                  : null;
                 // Só o recorte ainda sem dono: uma linha que já é de outra questão continua dela.
                 await tx.asset.updateMany({
                   where: { id: step.cropAssetId, questionId: null },
-                  data: { questionId: node.question.id },
+                  data: { questionId: owner?.questionId ?? node.question.id },
                 });
               }
               await appendAnchors(targetId, step);
@@ -360,10 +379,29 @@ export class PrismaScanApproval implements ScanApprovalWriter {
 
               const option =
                 step.correctLetter === null ? undefined : node.question.options[step.correctLetter.charCodeAt(0) - 97];
+              // A questão dividida: a resposta de cada filha vai à filha do mesmo rótulo. Faltando
+              // alguma (a questão entrou antes do divisor), a resposta inteira fica no pai.
+              const children =
+                step.parts.length === 0
+                  ? []
+                  : await tx.documentNode.findMany({
+                      where: { parentId: targetId, kind: "QUESTION", deletedAt: null, questionId: { not: null } },
+                      select: { originalLabel: true, questionId: true },
+                    });
+              const childOf = new Map(children.map((child) => [child.originalLabel, child.questionId]));
+              const distributed = step.parts.length > 0 && step.parts.every((part) => childOf.get(part.label));
               if (option) {
                 // Uma correta só: a resposta do livro é o gabarito inteiro da questão.
                 await tx.questionOption.updateMany({ where: { questionId }, data: { isCorrect: false } });
                 await tx.questionOption.update({ where: { id: option.id }, data: { isCorrect: true } });
+              } else if (distributed) {
+                for (const part of step.parts) {
+                  await tx.question.update({
+                    where: { id: childOf.get(part.label) ?? "" },
+                    data: { answerLatex: part.answerLatex },
+                  });
+                }
+                await tx.question.update({ where: { id: questionId }, data: { answerLatex: step.parentAnswerLatex } });
               } else {
                 // Sem a alternativa da letra — a questão rebaixada a discursiva —, a letra é a resposta.
                 await tx.question.update({

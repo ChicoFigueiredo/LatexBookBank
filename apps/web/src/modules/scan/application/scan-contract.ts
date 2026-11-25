@@ -18,11 +18,19 @@ export interface ScanApprovalResponse {
     readonly bodyAppends: number;
     readonly statementAppends: number;
     readonly answers: number;
+    readonly subquestions: number;
+    readonly flaggedQuestions: number;
     readonly anchors: number;
     readonly alreadyInCollection: number;
     readonly materializedItems: number;
   };
   readonly skipped: readonly { readonly itemId: string; readonly reason: string }[];
+  /** As questões que entraram em "Com problema" por causa das subquestões, e por quê. */
+  readonly flagged: readonly {
+    readonly itemId: string;
+    readonly decision: "problem" | "doubtful";
+    readonly reason: string;
+  }[];
 }
 
 /**
