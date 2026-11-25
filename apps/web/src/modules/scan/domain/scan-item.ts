@@ -22,6 +22,12 @@ export interface MathResult {
   readonly model: string;
   readonly durationMs: number;
   readonly recognizedAt: string;
+  /**
+   * O livro de resoluções lê **por faixa** (`metadata.visionBoxes`): uma entrada por faixa, na
+   * ordem. `latex` é a resolução inteira com cada uma no lugar dela. Ausente no reconhecimento do
+   * item inteiro, que é o de sempre.
+   */
+  readonly segments?: readonly string[];
 }
 
 export interface AiDecision {

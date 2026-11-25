@@ -54,6 +54,11 @@ export interface RawPage {
   readonly height: number;
   readonly spans: readonly RawSpan[];
   readonly graphics: readonly Graphic[];
+  /**
+   * Os desenhos pequenos como foram traçados, **sem a fusão** dos `graphics`: a barra, o teto da
+   * raiz, a chave e o círculo de uma equação. Ausente nas páginas lidas antes de existir.
+   */
+  readonly pieces?: readonly Graphic[];
 }
 
 export interface TextSpan extends Rect {
@@ -92,6 +97,8 @@ export interface PageModel {
   readonly height: number;
   readonly lines: readonly TextLine[];
   readonly graphics: readonly Graphic[];
+  /** Os desenhos pequenos sem fusão (`RawPage.pieces`); ausente quando a página não os tem. */
+  readonly pieces?: readonly Graphic[];
   /** Página sem camada de texto — digitalizada, e candidata a OCR. */
   readonly scanned: boolean;
 }
@@ -257,6 +264,7 @@ function buildPageModel(page: RawPage, decode?: SpanTextDecoder): PageModel {
     height: page.height,
     lines: merged,
     graphics: page.graphics,
+    pieces: page.pieces ?? [],
     scanned: lines.length === 0 && page.graphics.some((g) => g.kind === "image"),
   };
 }

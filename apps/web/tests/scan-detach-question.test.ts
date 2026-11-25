@@ -157,4 +157,34 @@ describe("o enunciado que a importação acrescentou sai com ela", () => {
 
     expect(revalidated).toEqual(["q1"]);
   });
+
+  it("removeImport revalida sempre: sem `validation` na chamada, vale o do armazém da importação", async () => {
+    const { removeImport } = await import("@modules/scan/application/remove-import");
+    const revalidated: string[] = [];
+    const validation: QuestionValidation = {
+      questionForValidation: async (id) => {
+        revalidated.push(id);
+        return null;
+      },
+      setValidationStatus: async () => undefined,
+    };
+    const imports: ScanImportStore = {
+      listCreatedNodes: async () => [],
+      sendToTrash: async () => undefined,
+      listAppendedPieces: async () => [{ nodeId: "n1", itemKeys: [], anchorIds: [] }],
+      detachPieces: async () => ["q1", "q2"],
+      revertResolutions: async () => ["q3"],
+      validation,
+    };
+    const store = {
+      findRun: async () => ({ id: "run", state: "APPROVED" }) as unknown as ScanRun,
+      listItems: async () => [],
+      deleteRun: async () => undefined,
+    } as unknown as ScanStore;
+
+    // A chamada não passa `validation`: é o caso da rota que esquecesse, e de qualquer outro quem chame.
+    await removeImport({ store, imports }, { runId: "run", scope: "import" });
+
+    expect(revalidated).toEqual(["q1", "q2", "q3"]);
+  });
 });

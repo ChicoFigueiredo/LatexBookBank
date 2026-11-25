@@ -154,6 +154,8 @@ export const UNICODE_MATH: Readonly<Record<string, string>> = {
   ℓ: "\\ell",
   "△": "\\triangle",
   "∄": "\\nexists",
+  // O P cursivo das partes de um conjunto, "𝒫(A)".
+  "℘": "\\wp",
   "∴": "\\therefore",
   "∫": "\\int",
   "↑": "\\uparrow",

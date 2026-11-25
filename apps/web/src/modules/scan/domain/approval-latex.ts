@@ -1010,7 +1010,7 @@ function outsideMath(latex: string): string {
  * Dentro da matemática, o comando; fora dela, o comando entre `$`. O espaço depois do comando só
  * entra quando a letra seguinte colaria nele — "$a≤b$" vira "$a\\leq b$", e não "$a\\leqb$".
  */
-function withLatexSymbols(latex: string): string {
+export function withLatexSymbols(latex: string): string {
   const masked = outsideMath(latex);
   return latex.replace(UNICODE_MATH_CHARS, (char, index: number) => {
     const command = UNICODE_MATH[char] ?? char;

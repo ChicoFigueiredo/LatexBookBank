@@ -58,6 +58,12 @@ export interface ScanImportStore {
   listResolutionWrites?(runId: string): Promise<readonly WrittenResolution[]>;
   /** Tira o trecho, as âncoras `SOLUTION` e as tags das questões liberadas; devolve as mudadas. */
   revertResolutions?(runId: string, reverts: ResolutionRevertPlan["revert"]): Promise<readonly string[]>;
+  /**
+   * Quem revalida as questões que a remoção mudou (D65). É o **padrão** do caso de uso: o
+   * `validation` que a rota passava era a única forma de a revalidação acontecer, e quem chamava
+   * sem ele deixava o selo da árvore dizendo o que o texto de antes dizia.
+   */
+  readonly validation?: QuestionValidation;
 }
 
 export interface RemoveImportDeps {
@@ -211,9 +217,11 @@ export async function removeImport(
   const revertedQuestions = (await deps.imports.revertResolutions?.(input.runId, resolutionPlan.revert)) ?? [];
   const changedQuestions = [...detachedQuestions, ...revertedQuestions];
   await deps.store.deleteRun(input.runId);
-  // O enunciado que perdeu o trecho é outro texto: o selo da árvore tem de ser o dele (D65).
-  if (validation) {
-    for (const questionId of changedQuestions) await afterQuestionChanged(validation, questionId);
+  // O enunciado que perdeu o trecho é outro texto: o selo da árvore tem de ser o dele (D65). Sempre:
+  // o que a rota passa vale, e sem ele vale o do armazém da importação.
+  const revalidate = validation ?? deps.imports.validation;
+  if (revalidate) {
+    for (const questionId of changedQuestions) await afterQuestionChanged(revalidate, questionId);
   }
 
   return {

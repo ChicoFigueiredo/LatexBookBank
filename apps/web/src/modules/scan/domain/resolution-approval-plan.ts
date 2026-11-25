@@ -3,6 +3,7 @@ import { repartitionByLetters } from "@modules/questions/domain/subquestion-spli
 
 import { answerLatex } from "./approval-latex";
 import type { ProposedRegion } from "./proposal";
+import { guardedLatex, lettersOfDecoded, resolutionBody } from "./resolution-latex";
 import { hasResolutionMark, joinResolution } from "./resolution-write";
 import type { ScanItem } from "./scan-item";
 import { foldText } from "./text";
@@ -247,7 +248,9 @@ export function planResolutionApproval(input: ResolutionApprovalInput): Resoluti
 
     const kids = descendants(item).filter((child) => child.reviewState !== "REJECTED");
     const figures = kids.filter((child) => child.kind === "FIGURE").sort((a, b) => a.sortOrder - b.sortOrder);
-    const text = (group !== null ? twoLevelLatex(item, figures) : answerLatex(item, figures)).trim();
+    // O texto passa pelas travas (`latex-guard.ts`): o que a visão devolveu e não compila não entra.
+    const body = group !== null ? guardedLatex(twoLevelLatex(item, figures).trim(), item, figures) : resolutionBody(item, figures);
+    const text = body.latex.trim();
     if (!hasText(text)) {
       skipped.push({ itemId: item.id, reason: `a resolução ${shown} não tem texto` });
       continue;
@@ -280,6 +283,15 @@ export function planResolutionApproval(input: ResolutionApprovalInput): Resoluti
         }
       }
     }
+
+    // A letra que o texto decodificado mostra e que a resolução repartida não tem: a visão a perdeu.
+    const lost: string[] = [];
+    if (flaggedReason === null && question.children.length > 0) {
+      const seen = new Set([...lettersOfDecoded(item), ...kids.flatMap((child) => (child.kind === "ITEM" && /^[a-z]$/i.test(child.number ?? "") ? [(child.number ?? "").toLowerCase()] : []))]);
+      for (const { letter } of letterChildren) if (seen.has(letter) && !forChildren.has(letter)) lost.push(`letra ${letter} sem resolução`);
+    }
+    const reasons = [flaggedReason, ...body.problems, ...lost].filter((reason): reason is string => reason !== null);
+    flaggedReason = reasons.length > 0 ? reasons.join("; ") : null;
 
     const anchorsOf = (regions: readonly ProposedRegion[]): ProposedRegion[] =>
       regions.map((region) => ({ ...region, role: "SOLUTION" as AnchorRole }));

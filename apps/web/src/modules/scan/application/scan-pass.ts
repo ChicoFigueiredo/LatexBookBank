@@ -34,6 +34,8 @@ export interface ScanPassContext {
   readonly save: (changes: ScanItemChanges) => Promise<void>;
   readonly cancelled: () => Promise<boolean>;
   readonly progress: StepProgress;
+  /** Grava os contadores da execução já, e não só no fim: uma varredura cancelada os guarda. */
+  readonly tally?: (counters: Partial<PassCounters>) => Promise<void>;
 }
 
 export interface ScanPassOutcome {
@@ -79,9 +81,20 @@ export const mathRecognitionPass = (
 ): ScanPass => ({
   state: "RECOGNIZING_MATH",
   provenance: { mathProviderId: pass.providerId, mathModel: pass.model },
-  async run({ run, items, pdf, save, cancelled, progress }) {
-    const result = await pass.run({ run, items, pdf, policy, save, cancelled, progress });
-    return { warnings: result.warnings, counters: { mathCalls: result.calls } };
+  async run({ run, items, pdf, save, cancelled, progress, tally }) {
+    // Retomada no meio: as chamadas que já estavam contadas continuam contadas.
+    const base = run.mathCalls;
+    const result = await pass.run({
+      run,
+      items,
+      pdf,
+      policy,
+      save,
+      cancelled,
+      progress,
+      ...(tally ? { tally: (calls: number) => tally({ mathCalls: base + calls }) } : {}),
+    });
+    return { warnings: result.warnings, counters: { mathCalls: base + result.calls } };
   },
 });
 

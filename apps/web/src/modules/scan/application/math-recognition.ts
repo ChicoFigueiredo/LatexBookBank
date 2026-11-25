@@ -14,6 +14,7 @@ import {
   recognitionDrift,
   withoutInventedTail,
 } from "@modules/scan/domain/recognition-drift";
+import { fillTemplate } from "@modules/scan/domain/resolution-latex";
 import type { MathResult, ScanItem } from "@modules/scan/domain/scan-item";
 
 import type { NormalizedBox } from "@/shared/geometry/normalized-box";
@@ -50,6 +51,32 @@ async function linesOf(pdf: OpenedPdf, pageNumber: number): Promise<ChunkLine[]>
   }));
 }
 
+/** As linhas de uma página, pedidas pelo número. */
+export type LinesOf = (pageNumber: number) => Promise<ChunkLine[]>;
+
+/** Quantas páginas o cache de linhas guarda: a atual e a anterior (o exercício que vira a página). */
+const LINES_CACHE_PAGES = 2;
+
+/**
+ * As linhas por página, lidas **uma vez** durante a passada.
+ *
+ * Ler a página (operadores, texto e desenhos) para cada item repetia o mesmo trabalho dezenas de
+ * vezes por página; os itens chegam em ordem de página, então guardar as últimas duas basta e a
+ * memória não cresce com o livro.
+ */
+export function cachedLinesOf(pdf: OpenedPdf): LinesOf {
+  const cache = new Map<number, Promise<ChunkLine[]>>();
+  return (pageNumber) => {
+    const known = cache.get(pageNumber);
+    if (known) return known;
+    const lines = linesOf(pdf, pageNumber);
+    // Falha não fica guardada: o próximo item tenta de novo.
+    lines.catch(() => cache.delete(pageNumber));
+    cache.set(pageNumber, lines);
+    while (cache.size > LINES_CACHE_PAGES) cache.delete(cache.keys().next().value!);
+    return lines;
+  };
+}
 
 /** Espaço de sobra: metade da altura típica de uma linha — mais que a entrelinha de um parágrafo. */
 function minGapOf(lines: readonly ChunkLine[]): number {
@@ -129,13 +156,14 @@ export async function recognizeItem(
   item: Pick<ScanItem, "regions">,
   now: () => Date = () => new Date(),
   figures: readonly Pick<ScanItem, "regions">[] = [],
+  linesFor: LinesOf = (pageNumber) => linesOf(pdf, pageNumber),
 ): Promise<MathResult> {
   const parts: MathResult[] = [];
   const pageLines = new Map<number, ChunkLine[]>();
 
   for (const region of item.regions) {
     // Em pedaços de poucas linhas: o modelo perde o detalhe num recorte grande (D78).
-    if (!pageLines.has(region.pageNumber)) pageLines.set(region.pageNumber, await linesOf(pdf, region.pageNumber));
+    if (!pageLines.has(region.pageNumber)) pageLines.set(region.pageNumber, await linesFor(region.pageNumber));
     const lines = pageLines.get(region.pageNumber)!;
     const masks = carve(
       figures.flatMap((figure) =>
@@ -201,11 +229,83 @@ export async function recognizeItem(
   };
 }
 
+/** O recorte de cada faixa que o perfil entregou à visão (`metadata.visionBoxes`: "página|x|y|largura|altura"). */
+export function visionSegments(item: Pick<ScanItem, "metadata">): readonly { readonly pageNumber: number; readonly box: NormalizedBox }[] {
+  const boxes = item.metadata["visionBoxes"];
+  if (!Array.isArray(boxes)) return [];
+  return boxes.flatMap((entry) => {
+    const [page, x, y, width, height] = String(entry).split("|").map(Number);
+    if ([page, x, y, width, height].some((value) => value === undefined || !Number.isFinite(value))) return [];
+    return [{ pageNumber: page!, box: { x: x!, y: y!, width: width!, height: height! } }];
+  });
+}
+
+/**
+ * O reconhecimento **só das faixas** que a geometria não explicou (livro de resoluções).
+ *
+ * A página decodificada é a base do texto: o que o perfil montou já é LaTeX, e o recorte da visão é
+ * o da faixa — uma linha, ou a conta com a fração —, e não o da resolução inteira, em que o modelo
+ * trocava uma letra, perdia uma barra e inventava passos. Cada faixa é lida pelo mesmo caminho do
+ * item inteiro (`recognizeItem`: pedaços, conferência com a camada, metades) e entra no lugar do
+ * marcador dela; a que falha fica vazia, e quem usa o resultado põe o texto decodificado.
+ * `latex` é a resolução inteira, com cada faixa no lugar; `segments`, uma entrada por faixa.
+ */
+export async function recognizeSegments(
+  recognizer: MathRecognitionProvider,
+  pdf: OpenedPdf,
+  item: Pick<ScanItem, "metadata">,
+  now: () => Date = () => new Date(),
+  figures: readonly Pick<ScanItem, "regions">[] = [],
+  linesFor: LinesOf = (pageNumber) => linesOf(pdf, pageNumber),
+): Promise<MathResult> {
+  const template = typeof item.metadata["latexTemplate"] === "string" ? item.metadata["latexTemplate"] : "";
+  const fallbacks = Array.isArray(item.metadata["visionFallbacks"]) ? item.metadata["visionFallbacks"].map(String) : [];
+  const parts: MathResult[] = [];
+  const segments: string[] = [];
+  let failure: unknown = null;
+  for (const segment of visionSegments(item)) {
+    try {
+      const part = await recognizeItem(
+        recognizer,
+        pdf,
+        { regions: [{ pageNumber: segment.pageNumber, box: segment.box, role: "PRIMARY" }] },
+        now,
+        figures,
+        linesFor,
+      );
+      parts.push(part);
+      segments.push(part.latex.trim());
+    } catch (error) {
+      if (!(error instanceof MathRecognitionError || error instanceof BlankRegionError)) throw error;
+      failure ??= error;
+      segments.push("");
+    }
+  }
+  // Nenhuma faixa lida: o erro é do item, como no reconhecimento de sempre.
+  if (parts.length === 0 && failure !== null) throw failure;
+  const confidences = parts.map((part) => part.confidence).filter((c): c is number => c !== null);
+  const first = parts[0];
+  return {
+    latex: fillTemplate(
+      template,
+      segments.map((segment, index) => (segment !== "" ? segment : (fallbacks[index] ?? ""))),
+    ),
+    confidence: confidences.length > 0 ? Math.min(...confidences) : null,
+    alternatives: [],
+    providerId: first?.providerId ?? recognizer.id,
+    model: first?.model ?? "",
+    durationMs: parts.reduce((sum, part) => sum + part.durationMs, 0),
+    recognizedAt: now().toISOString(),
+    segments,
+  };
+}
+
 export function createMathPass(recognizer: MathRecognitionProvider, model: string): MathPass {
   return {
     providerId: recognizer.id,
     model,
-    async run({ items, figures, pdf, policy, save, cancelled, progress }) {
+    async run({ items, figures, pdf, policy, save, cancelled, progress, tally }) {
+      const linesFor = cachedLinesOf(pdf);
       const known = figures ?? items;
       const targets = items.filter(
         (item) =>
@@ -227,8 +327,13 @@ export function createMathPass(recognizer: MathRecognitionProvider, model: strin
         if (await cancelled()) break;
         if (index > 0) await progress?.(index, targets.length);
         try {
-          const mathResult = await recognizeItem(recognizer, pdf, item, undefined, figuresAround(item, known));
-          calls += item.regions.length;
+          // O livro de resoluções entrega à visão só as faixas que a geometria não explicou.
+          const segments = visionSegments(item);
+          const mathResult =
+            segments.length > 0
+              ? await recognizeSegments(recognizer, pdf, item, undefined, figuresAround(item, known), linesFor)
+              : await recognizeItem(recognizer, pdf, item, undefined, figuresAround(item, known), linesFor);
+          calls += segments.length > 0 ? segments.length : item.regions.length;
           // A saída do modelo é candidata, não conteúdo (CONTEXT.md, *Reconhecimento*): o item
           // sugerido volta a pedir revisão, a mesma regra do reprocessar à mão (#250, SPG-07).
           // Sem isto, "Aprovar com sugeridos" levava ao acervo LaTeX que ninguém abriu.
@@ -241,6 +346,8 @@ export function createMathPass(recognizer: MathRecognitionProvider, model: strin
           // Um item que o modelo não leu não para o lote: fica sem LaTeX, com o motivo no relatório.
           warnings.push(`${item.originalLabel ?? item.kind} (p. ${item.pageNumber}): ${error.message}`);
         }
+        // O contador vai ao banco a cada item: parar no meio da passada não pode zerá-lo.
+        await tally?.(calls);
       }
 
       await progress?.(targets.length, targets.length);

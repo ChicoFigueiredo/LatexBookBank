@@ -131,6 +131,12 @@ function applyToBox(m: Matrix, x0: number, y0: number, x1: number, y1: number) {
 
 /** Desenho maior que isto é moldura ou fundo de página, não conteúdo (TRI: 60%). */
 const MAX_DRAWING_AREA = 0.6;
+/** O traço que ainda é parte de uma equação (barra, raiz, chave, círculo), e não de uma figura. */
+const MAX_PIECE_WIDTH = 140;
+const MAX_PIECE_HEIGHT = 90;
+const MAX_PIECES = 1500;
+/** A página renderizada que vale guardar: 40 megapixels (160 MB de RGBA); acima disso o recorte é direto. */
+const MAX_CACHED_PAGE_PIXELS = 40_000_000;
 /** Distância, em pontos, para juntar traços vizinhos num desenho só. */
 const DRAWING_MERGE_GAP = 2;
 
@@ -220,10 +226,67 @@ export class PdfjsDocumentReader implements PdfDocumentOpener {
         });
       }
 
-      const graphics = collectGraphics(pdfjs, ops, base, viewport.width, viewport.height);
+      const { graphics, pieces } = collectGraphics(pdfjs, ops, base, viewport.width, viewport.height);
       page.cleanup();
 
-      return { pageNumber, width: viewport.width, height: viewport.height, spans, graphics };
+      return { pageNumber, width: viewport.width, height: viewport.height, spans, graphics, pieces };
+    };
+
+    /*
+      O cache da página renderizada (desempenho da varredura de um livro digitalizado).
+
+      A página digitalizada é uma imagem de ~15 megapixels: o pdf.js a decodifica e a redesenha a
+      cada `render`, e um recorte de uma linha custava o mesmo que a página inteira (~0,6 s, contra
+      ~0,1 s da fatia de PNG). Um livro de 600 páginas com dezenas de itens por página repetia isso
+      mil vezes. Agora, na página digitalizada, quando o **mesmo** `página@dpi` é pedido duas vezes seguidas, a página
+      inteira é renderizada uma vez e os pedidos seguintes só recortam dela. Uma página só fica
+      guardada: trocar de página solta a anterior. O primeiro pedido continua sendo direto, para a
+      página que só tem um recorte não pagar pela página inteira.
+    */
+    type PageSurface = { key: string; canvas: NapiCanvas.Canvas; width: number; height: number };
+    let surface: PageSurface | null = null;
+    let lastKey: string | null = null;
+    /** A página que não vale guardar (vetorial ou enorme): não se pergunta de novo a cada recorte. */
+    let declined: string | null = null;
+
+    const dropSurface = () => {
+      if (surface) surface.canvas.width = surface.canvas.height = 0;
+      surface = null;
+    };
+
+    const isScannedPage = async (page: Awaited<ReturnType<typeof doc.getPage>>): Promise<boolean> => {
+      const ops = await page.getOperatorList();
+      const pageArea = page.view[2]! * page.view[3]!;
+      return ops.fnArray.some((fn, i) => {
+        if (fn !== pdfjs.OPS.paintImageXObject) return false;
+        const [, iw, ih] = ops.argsArray[i] as [string, number, number];
+        return iw * ih >= pageArea * 0.5;
+      });
+    };
+
+    const renderWholePage = async (pageNumber: number, dpi: number, key: string): Promise<PageSurface | null> => {
+      const page = await doc.getPage(pageNumber);
+      const viewport = page.getViewport({ scale: dpi / 72 });
+      const width = Math.max(1, Math.ceil(viewport.width));
+      const height = Math.max(1, Math.ceil(viewport.height));
+      // Página enorme (cartaz, mapa): o recorte direto é mais barato que guardá-la.
+      if (width * height > MAX_CACHED_PAGE_PIXELS) return null;
+      // Só a página digitalizada. A vetorial rasteriza o trecho sozinho, e o recorte da página inteira
+      // difere em alguns pixels de borda (antisserrilhado): o que o Fundamentos lê não muda.
+      if (!(await isScannedPage(page))) return null;
+
+      const { createCanvas } = await import("@napi-rs/canvas");
+      const canvas = createCanvas(width, height);
+      const context = canvas.getContext("2d");
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, width, height);
+      await page.render({
+        canvas: canvas as unknown as HTMLCanvasElement,
+        canvasContext: context as unknown as CanvasRenderingContext2D,
+        viewport,
+      }).promise;
+      page.cleanup();
+      return { key, canvas, width, height };
     };
 
     const renderRegion = async (
@@ -232,6 +295,7 @@ export class PdfjsDocumentReader implements PdfDocumentOpener {
       dpi: number,
       masks: readonly NormalizedBox[] = [],
     ): Promise<Uint8Array> => {
+      const key = `${pageNumber}@${dpi}`;
       const page = await doc.getPage(pageNumber);
       const scale = dpi / 72;
       const full = page.getViewport({ scale });
@@ -239,8 +303,15 @@ export class PdfjsDocumentReader implements PdfDocumentOpener {
       const y = Math.floor(box.y * full.height);
       const w = Math.max(1, Math.ceil(box.width * full.width));
       const h = Math.max(1, Math.ceil(box.height * full.height));
-      // O deslocamento põe o canto do trecho na origem do canvas: só o trecho é desenhado.
-      const viewport = page.getViewport({ scale, offsetX: -x, offsetY: -y });
+
+      if (surface?.key !== key) {
+        dropSurface();
+        if (lastKey === key && declined !== key) {
+          surface = await renderWholePage(pageNumber, dpi, key);
+          if (!surface) declined = key;
+        }
+      }
+      lastKey = key;
 
       const { createCanvas } = await import("@napi-rs/canvas");
       const canvas = createCanvas(w, h);
@@ -248,12 +319,19 @@ export class PdfjsDocumentReader implements PdfDocumentOpener {
       context.fillStyle = "#ffffff";
       context.fillRect(0, 0, w, h);
 
-      await page.render({
-        canvas: canvas as unknown as HTMLCanvasElement,
-        canvasContext: context as unknown as CanvasRenderingContext2D,
-        viewport,
-      }).promise;
-      page.cleanup();
+      if (surface) {
+        // O recorte sai da página já renderizada: só copia a janela do trecho.
+        context.drawImage(surface.canvas, -x, -y);
+      } else {
+        // O deslocamento põe o canto do trecho na origem do canvas: só o trecho é desenhado.
+        const viewport = page.getViewport({ scale, offsetX: -x, offsetY: -y });
+        await page.render({
+          canvas: canvas as unknown as HTMLCanvasElement,
+          canvasContext: context as unknown as CanvasRenderingContext2D,
+          viewport,
+        }).promise;
+        page.cleanup();
+      }
 
       // Antes das máscaras: elas pintam de branco de propósito, e o que se confere é a renderização.
       if (isBlankRegion(context.getImageData(0, 0, w, h).data)) throw new BlankRegionError(pageNumber, box);
@@ -345,7 +423,10 @@ export class PdfjsDocumentReader implements PdfDocumentOpener {
       readPage,
       readPixels,
       renderRegion,
-      close: () => task.destroy(),
+      close: () => {
+        dropSurface();
+        return task.destroy();
+      },
     };
   }
 }
@@ -356,7 +437,7 @@ function collectGraphics(
   base: Matrix,
   pageWidth: number,
   pageHeight: number,
-): Graphic[] {
+): { graphics: Graphic[]; pieces: Graphic[] } {
   const { OPS } = pdfjs;
   const images: Graphic[] = [];
   const drawings: Graphic[] = [];
@@ -468,5 +549,8 @@ function collectGraphics(
     }
   }
 
-  return [...images, ...mergeDrawings(drawings)];
+  // Os traços pequenos como foram desenhados, sem a fusão: o teto da raiz que toca o da raiz de
+  // dentro some na fusão, e a barra de complemento sobre a letra some ao tocar a letra de baixo.
+  const pieces = drawings.filter((drawing) => drawing.x1 - drawing.x0 <= MAX_PIECE_WIDTH && drawing.y1 - drawing.y0 <= MAX_PIECE_HEIGHT);
+  return { graphics: [...images, ...mergeDrawings(drawings)], pieces: pieces.slice(0, MAX_PIECES) };
 }

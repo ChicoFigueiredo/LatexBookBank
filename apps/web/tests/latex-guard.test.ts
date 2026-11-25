@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+
+import { latexProblem, segmentProblem } from "@modules/scan/domain/latex-guard";
+
+/**
+ * As travas da saída da visão (`latex-guard.ts`): o que nunca vai para a Resolução de uma questão.
+ * Cada caso é um defeito real do ensaio do vol. 1 do Fundamentos (2026-11-25).
+ */
+describe("latexProblem", () => {
+  it("deixa passar o LaTeX que o livro escreve", () => {
+    expect(latexProblem("a) $\\displaystyle f(x) > g(x) \\Rightarrow 2x - 6 > - \\frac{3}{2} x + 1$")).toBeNull();
+    expect(latexProblem("$\\begin{cases} 1=b \\\\ -2=2a+b \\end{cases} \\Rightarrow a = 2$ e $b = 1$")).toBeNull();
+    expect(latexProblem("$S = \\{ x \\in \\mathbb{R} | x > 2\\}$ e \\fbox{?} 50\\% de $\\overline{A \\cup B}$")).toBeNull();
+    // A figura do livro (D58) entra no LaTeX com \\textwidth.
+    expect(latexProblem("\\begin{figure}[H]\n  \\centering\n  \\includegraphics[width=0.30\\textwidth]{fig.pdf}\n\\end{figure}")).toBeNull();
+    expect(latexProblem("$\\sen 2\\theta = \\operatorname{tg} x$ e $\\text{\\textcircled{I}}$")).toBeNull();
+  });
+
+  it("barra o caractere fora do repertório que o LaTeX compila (①)", () => {
+    expect(latexProblem("① p → (r ∧ s)")).toMatch(/fora do repertório: ① \(U\+2460\)/);
+    // O símbolo que o escape sabe escrever passa.
+    expect(latexProblem("x ≤ y ⇒ z ∈ ℝ")).toBeNull();
+  });
+
+  it("barra a repetição degenerada: o \\quad de 5.572 caracteres do 559 d)", () => {
+    expect(latexProblem(`$x ${"\\quad ".repeat(40)} y$`)).toMatch(/repetição degenerada: \\quad/);
+    expect(latexProblem(`$${"(".repeat(40)}$`)).toMatch(/repetição degenerada/);
+    expect(latexProblem(["x = 1", "x = 1", "x = 1", "x = 1"].join("\n\n"))).toMatch(/a mesma linha/);
+    expect(latexProblem(`$${"a b ".repeat(12)}$`)).toMatch(/se repete/);
+    // 1 000 000 não é repetição: dígito é dígito.
+    expect(latexProblem("1000000000000000000 e $a = 1.0000000000000000$")).toBeNull();
+  });
+
+  it("barra o $ e a chave desbalanceados", () => {
+    expect(latexProblem("$[ x > 2")).toBe("$ sem fechar");
+    expect(latexProblem("$\\frac{1}{2$")).toBe("chave { sem fechar");
+    expect(latexProblem("$x$}")).toBe("chave } sem abrir");
+    expect(latexProblem("\\[ x = 1")).toMatch(/sem fechar/);
+    expect(latexProblem("$\\begin{cases} a \\end{array}$")).toMatch(/sem o \\begin certo/);
+  });
+
+  it("barra o comando de matemática fora de matemática (o \\implies do 475)", () => {
+    expect(latexProblem("então x \\implies y")).toBe("\\implies fora de matemática");
+    expect(latexProblem("a^2 + b")).toBe('"^" fora de matemática');
+    expect(latexProblem("$x$ \\leq 3")).toBe("\\leq fora de matemática");
+    expect(latexProblem("$\\implies$")).toBeNull();
+  });
+
+  it("barra comando e ambiente que o preâmbulo não tem", () => {
+    expect(latexProblem("$\\notacommand{x}$")).toBe("comando desconhecido: \\notacommand");
+    expect(latexProblem("\\begin{tikzpicture} \\end{tikzpicture}")).toMatch(/ambiente desconhecido/);
+  });
+
+  it("barra o símbolo ilegível que sobrou", () => {
+    expect(latexProblem("A \uF8FF B")).toMatch(/símbolo ilegível/);
+  });
+});
+
+describe("segmentProblem", () => {
+  it("barra o texto inventado, bem maior que o da página", () => {
+    const invented = "$" + "\\sum_{i=1}^{n} \\int_0^1 \\cos(x) dx + ".repeat(8) + "$";
+    expect(segmentProblem(invented, "x − 1 2")).toMatch(/texto inventado/);
+  });
+
+  it("aceita o reconhecimento do tamanho do trecho", () => {
+    expect(segmentProblem("$r = \\frac{ad + bc}{2bd}$", "r = ad + bc 2bd")).toBeNull();
+  });
+
+  it("barra o símbolo que a página tem e a visão trocou por letra (∪ lido como U)", () => {
+    expect(segmentProblem("n(AUB) = 350", "n(P) = n(A∪B) = 350")).toBe("o símbolo ∪ da página não está no reconhecimento");
+    expect(segmentProblem("$n(A \\cup B) = 350$", "n(A∪B) = 350")).toBeNull();
+  });
+
+  it("barra a letra acentuada perdida (o \"é\" de \"p é V\" que a visão trocou por ∨)", () => {
+    expect(segmentProblem("$q \\wedge \\sim s \\vee \\overline{e} \\vee V$", "então q ∧ ∼ s é V;")).toMatch(/letras acentuadas/);
+    expect(segmentProblem("então $q \\wedge \\sim s$ é $V$;", "então q ∧ ∼ s é V;")).toBeNull();
+  });
+
+  it("barra o vazio quando a página tem texto", () => {
+    expect(segmentProblem("", "a ⋅ g(0) = y(−s) ⇒ ag(0)")).toBe("o reconhecimento veio vazio");
+  });
+});

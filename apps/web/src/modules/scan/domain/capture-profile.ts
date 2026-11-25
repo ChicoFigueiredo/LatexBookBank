@@ -260,6 +260,19 @@ export interface CaptureProfile {
   answerBoundary?(line: TextLine, style: PublicationStyle): boolean;
   learnStyle?(lines: readonly DocLine[], style: PublicationStyle): LearnedStyle;
   validateItem?(item: DraftItem, doc: ScanDocument): Diagnostic | null;
+  /**
+   * Refaz os itens depois do percurso e das figuras, olhando a página.
+   *
+   * Existe para o livro de resoluções: a linha do número e a primeira conta dela não são a mesma
+   * linha quando a conta tem raiz ou fração alta, e quem diz de quem é cada conta é a **faixa** (as
+   * linhas que se tocam na vertical), e não a ordem das linhas. Recebe os itens na ordem do
+   * documento e devolve a lista que vale; devolver os mesmos itens é o caso comum. O perfil que não
+   * o define não vê diferença.
+   */
+  refineDrafts?(
+    drafts: readonly DraftItem[],
+    context: { readonly doc: ScanDocument; readonly full?: ScanDocument; readonly pages: readonly PageModel[] },
+  ): readonly DraftItem[];
   /** Substitui o caminho genérico — para perfis que já têm o próprio segmentador (`exam-v1`). */
   buildItems?(pages: readonly PageModel[]): readonly DraftItem[];
   buildSemanticPrompt(input: SemanticPromptInput): string;

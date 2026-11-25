@@ -4,6 +4,7 @@ import type { ScanKind } from "../proposal";
 import { stripAccents } from "../text";
 import { measureStyle, relativeSize, type PublicationStyle } from "../typography";
 import { semanticPrompt } from "./semantic-prompt";
+import { layoutResolutions } from "../resolution-layout";
 import { decodeSymbolFontText } from "../symbol-fonts";
 
 /**
@@ -152,7 +153,7 @@ const FONT_DECODING = { decodeSpanText: decodeSymbolFontText } as const;
 
 export const bookFmeResolucoesV1: CaptureProfile = {
   id: "book-fme-resolucoes-v1",
-  version: 1,
+  version: 2,
   label: "Fundamentos de Matemática Elementar — resoluções",
   documentKind: "BOOK",
   description:
@@ -208,6 +209,18 @@ export const bookFmeResolucoesV1: CaptureProfile = {
 
   classifyLine(context) {
     return classify(context) ?? classifyItem(context);
+  },
+
+  /**
+   * O texto de cada resolução vem da geometria da página (`resolution-layout.ts`): a faixa que tem
+   * o número é a da primeira conta, a fração e a raiz se remontam, e só a faixa que a geometria não
+   * explica vai à visão.
+   */
+  refineDrafts(drafts, context) {
+    return layoutResolutions(drafts, context, {
+      isNumber: (line) => isNumberLine(line, context.doc.style),
+      isChapter: (line) => ehCapitulo(line, context.doc.style),
+    });
   },
 
   canContain(parent, child) {

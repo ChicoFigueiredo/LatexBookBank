@@ -233,6 +233,40 @@ describe("execução contra o banco", () => {
     expect((await store.findRun(run.id))?.state).toBe("CANCELLED");
   });
 
+  it("cancelar no meio do reconhecimento matemático guarda as chamadas já feitas", async () => {
+    // O contador só era gravado no fim da execução: a varredura cancelada em 65 itens dizia 0.
+    const { startScan } = await import("@modules/scan/application/start-scan");
+    const { runScan } = await import("@modules/scan/application/run-scan");
+    const { cancelScan } = await import("@modules/scan/application/control-scan");
+    const { createMathPass } = await import("@modules/scan/application/math-recognition");
+    const { publication, store, runner, startDeps, runDeps } = await pieces("formulas.pdf", "run-cancel-math");
+
+    const { run } = await startScan(startDeps, {
+      publicationId: publication.id,
+      profileId: "book-v1",
+      useAi: false,
+      recognizeMath: "auto",
+    });
+
+    let calls = 0;
+    const recognizer: MathRecognitionProvider = {
+      id: "fake-vision",
+      recognize: async () => {
+        calls++;
+        if (calls === 1) await cancelScan({ store, runner }, run.id);
+        return { latex: "\\det A = -2", confidence: 0.9, alternatives: [], providerId: "fake-vision", model: "m", durationMs: 1 };
+      },
+    };
+
+    await runScan({ ...runDeps, math: createMathPass(recognizer, "m") }, run.id);
+
+    const stopped = await store.findRun(run.id);
+    expect(stopped?.state).toBe("CANCELLED");
+    // Um reconhecimento (o do primeiro item, que fez as chamadas de pedaços e metades); o seguinte não rodou.
+    expect(calls).toBeGreaterThan(0);
+    expect(stopped?.mathCalls).toBe(1);
+  });
+
   it("falhar grava o motivo e não perde as páginas lidas", async () => {
     const { startScan } = await import("@modules/scan/application/start-scan");
     const { runScan } = await import("@modules/scan/application/run-scan");

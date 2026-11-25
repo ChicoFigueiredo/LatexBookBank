@@ -7,6 +7,8 @@ import { isAnchorRole, planNodeAnchors, type NodeAnchorLink } from "@modules/ass
 import { writeNodeAnchors } from "@modules/assets/infrastructure/prisma-node-anchor-writer";
 import { appendNodeRevision } from "@modules/document-tree/infrastructure/prisma-node-body";
 import { removeFromBody } from "@modules/document-tree/domain/node-body";
+import type { QuestionValidation } from "@modules/questions/application/validate-question";
+import { PrismaValidationWriter } from "@modules/questions/infrastructure/prisma-validation-writer";
 import type { AppendedPieces, DetachedPieces, ScanImportStore } from "@modules/scan/application/remove-import";
 import type { ImportedNode } from "@modules/scan/domain/import-removal";
 import {
@@ -47,6 +49,9 @@ function itemKeyOf(metadataJson: string | null): string | null {
 }
 
 export class PrismaScanImport implements ScanImportStore {
+  /** A revalidação é o padrão da remoção: ver `ScanImportStore.validation`. */
+  readonly validation: QuestionValidation = new PrismaValidationWriter();
+
   async listCreatedNodes(runId: string): Promise<readonly ImportedNode[]> {
     const nodes = await prisma.documentNode.findMany({
       where: { createdByScanRunId: runId, deletedAt: null },

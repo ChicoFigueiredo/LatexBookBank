@@ -58,6 +58,8 @@ export interface MathPass {
     readonly save: (changes: ScanItemChanges) => Promise<void>;
     readonly cancelled: () => Promise<boolean>;
     readonly progress?: StepProgress;
+    /** As chamadas feitas até agora nesta passada, a cada item: o contador sobrevive ao cancelamento. */
+    readonly tally?: (calls: number) => Promise<void>;
   }): Promise<{ readonly calls: number; readonly warnings: readonly string[] }>;
 }
 
@@ -224,6 +226,9 @@ export async function runScan(deps: RunScanDeps, runId: string): Promise<void> {
         save,
         cancelled,
         progress,
+        tally: async (partial) => {
+          await store.updateRun(runId, partial);
+        },
       });
       warnings.push(...outcome.warnings);
       counters = { ...counters, ...outcome.counters };

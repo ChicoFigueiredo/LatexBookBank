@@ -185,7 +185,10 @@ describe.skipIf(!existsSync(VOL1))("o Complemento do vol. 1, contra o PDF real",
     expect(items.every((item) => item.pageNumber >= 7 && item.pageNumber <= 97)).toBe(true);
     // Subitens por letra e figuras recortadas existem, filhos de resolução.
     expect(items.filter((item) => item.kind === "ITEM").length).toBeGreaterThan(50);
-    expect(items.filter((item) => item.kind === "FIGURE").length).toBeGreaterThan(100);
+    // Só a figura de verdade: a chave, o teto de raiz e a barra que o detector tomava por figura (440
+    // no vol. 1, a maioria conta) agora são da faixa de texto (`resolution-layout.ts`).
+    expect(items.filter((item) => item.kind === "FIGURE").length).toBeGreaterThan(50);
+    expect(items.filter((item) => item.kind === "FIGURE").length).toBeLessThan(200);
     const chaves = new Set(resolutions.map((item) => item.key));
     expect(items.filter((item) => item.kind === "ITEM").every((item) => chaves.has(item.parentKey ?? ""))).toBe(true);
     expect(proposal.metrics.lowConfidence).toBe(0);

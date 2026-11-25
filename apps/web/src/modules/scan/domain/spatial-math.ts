@@ -33,6 +33,31 @@ export interface MathBar {
   readonly y: number;
 }
 
+/**
+ * Um desenho que a geometria sabe ler além da barra: o teto de raiz **desenhado** (o *Complemento do
+ * Fundamentos* não tem o "√" na camada de texto), o círculo do numeral e a chave de sistema.
+ * `y0`/`y1` são o topo e a base do desenho.
+ */
+export interface MathBox {
+  readonly kind: "radical" | "circle" | "brace";
+  readonly x0: number;
+  readonly x1: number;
+  readonly y0: number;
+  readonly y1: number;
+}
+
+/** O que muda de um livro para outro. Sem opções, a leitura é a do Solucionario. */
+export interface ComposeOptions {
+  /** Raiz, círculo e chave desenhados — ver `MathBox`. */
+  readonly boxes?: readonly MathBox[];
+  /**
+   * A fonte não separa prosa de equação (o Franklin Gothic escreve as duas): as palavras do
+   * português viram texto pelo vocabulário, e uma barra só é de fração com o numerador rente a ela
+   * — senão é o traço de complemento sobre a letra.
+   */
+  readonly lexicon?: boolean;
+}
+
 export interface MathComposition {
   /** O parágrafo em LaTeX: prosa escapada, matemática em `$ $`. */
   readonly latex: string;
@@ -49,6 +74,8 @@ interface Glyph {
   readonly baseline: number;
   readonly size: number;
   readonly prose: boolean;
+  /** O que a raiz, o círculo, o traço ou a chave já montou: este "glifo" é uma peça pronta. */
+  readonly token?: { readonly latex: string; readonly plain: string };
 }
 
 /**
@@ -148,6 +175,8 @@ const MATH_MAP: Readonly<Record<string, string>> = {
   "𝜃": "\\theta ",
   "𝛼": "\\alpha ",
   "𝛽": "\\beta ",
+  // O P cursivo das partes de um conjunto: o livro desenha 𝒫(A), e é assim que se escreve em LaTeX.
+  "℘": "\\mathcal{P}",
 };
 
 /** Um caractere de equação em LaTeX; `null` quando o LaTeX não o tem e é preciso ler a imagem. */
@@ -155,9 +184,11 @@ function mathChar(ch: string): string | null {
   const letter = normalized(ch);
   if (/^[A-Za-z0-9]$/.test(letter)) return letter;
   if (/^[()[\]|=+<>,.;:!?/'"@]$/.test(letter)) return letter;
+  // A letra grega e o símbolo que o LaTeX tem em matemática vêm antes da letra acentuada.
+  const known = MATH_MAP[letter] ?? UNICODE_MATH[letter];
   // A letra acentuada ("ñ", "á") dentro da conta é texto.
-  if (/^\p{L}$/u.test(letter) && letter.charCodeAt(0) > 127 && letter.charCodeAt(0) < 0x2000) return `\\text{${letter}}`;
-  const mapped = MATH_MAP[letter] ?? UNICODE_MATH[letter];
+  if (known === undefined && /^\p{L}$/u.test(letter) && letter.charCodeAt(0) > 127 && letter.charCodeAt(0) < 0x2000) return `\\text{${letter}}`;
+  const mapped = known;
   if (mapped !== undefined) return mapped.endsWith(" ") || mapped.startsWith("^") ? mapped : `${mapped} `;
   return null;
 }
@@ -165,6 +196,23 @@ function mathChar(ch: string): string | null {
 /* ------------------------------------------------------------------------------------------------
  * A caixa: fração, raiz, expoente
  * ---------------------------------------------------------------------------------------------- */
+
+/** O motivo da última leitura que devolveu `null`: serve à medição, e não muda o resultado. */
+let lastFailure = "";
+export const lastMathFailure = (): string => lastFailure;
+const fail = (reason: string): null => {
+  lastFailure = reason;
+  return null;
+};
+
+/** O que a leitura de uma equação carrega de nível em nível. */
+interface Stats {
+  /** Quantos traços e desenhos viraram peça: tem de fechar com o que o chamador deu. */
+  boxes: number;
+  lexicon: boolean;
+  /** Um símbolo sem LaTeX apareceu por dentro de uma peça: a leitura inteira não vale. */
+  bad: boolean;
+}
 
 type Token =
   | { readonly kind: "g"; readonly ch: string; readonly prose: boolean; sup: string; sub: string }
@@ -184,20 +232,36 @@ const median = (values: readonly number[]): number => {
   return sorted[sorted.length >> 1] ?? 0;
 };
 
+/** Parêntese, colchete e chave que o livro desenha maiores que o corpo (13 pt num texto de 10). */
+const DELIMITER = /^[()[\]{}|]$/;
+
+/**
+ * O corpo do nível: o do texto, e não o do "√", que o Word desenha maior quando a raiz cobre uma
+ * fração, nem o do parêntese grande do *Complemento* — que, tomado como corpo, faria do dígito um
+ * índice.
+ */
+function bodySize(visible: readonly Glyph[], lexicon: boolean): number {
+  const ordinary = visible.filter((glyph) => glyph.ch !== "√" && !(lexicon && DELIMITER.test(glyph.ch) && glyph.token === undefined));
+  return Math.max(...(ordinary.length > 0 ? ordinary : visible).map((glyph) => glyph.size), 0);
+}
+
 /** Os glifos da camada de cima do nível, em ordem do x; e os traços, sem repetição. */
-function build(glyphs: readonly Glyph[], bars: readonly MathBar[], stats: { boxes: number }): Token[] | null {
+function build(glyphs: readonly Glyph[], bars: readonly MathBar[], stats: Stats): Token[] | null {
   const visible = glyphs.filter(real);
   if (visible.length === 0 && bars.length === 0) return [];
   // O corpo do nível: o do texto, e não o do "√", que o Word desenha maior quando a raiz cobre uma fração.
-  const ordinary = visible.filter((glyph) => glyph.ch !== "√");
-  const S = Math.max(...(ordinary.length > 0 ? ordinary : visible).map((glyph) => glyph.size), 0);
-  if (S <= 0) return null;
+  const S = bodySize(visible, stats.lexicon);
+  if (S <= 0) return fail("build#1");
 
   // Que traço é fração (texto em cima e embaixo) e qual é teto de raiz (texto só embaixo).
-  const above = (bar: MathBar) => visible.filter((g) => within(bar, g) && g.baseline <= bar.y + 0.1 * S && g.baseline > bar.y - WINDOW * S);
+  // Com leitura por vocabulário, o numerador é o que está rente à barra: a linha de cima da página, a
+  // 1,66 corpo, não é numerador de nada (`reachUp`/`reachDown`). O numerador do livro fica a 0,36 corpo.
+  const reachUp = (g: Glyph): number => (stats.lexicon ? (g.size < 0.8 * S ? 1.15 : 0.5) : WINDOW) * S;
+  const reachDown = (g: Glyph): number => (stats.lexicon ? (g.size < 0.8 * S ? 1.9 : 1.5) : WINDOW) * S;
+  const above = (bar: MathBar) => visible.filter((g) => within(bar, g) && g.baseline <= bar.y + 0.1 * S && g.baseline > bar.y - reachUp(g));
   // O índice da raiz do denominador é pequeno e fica rente à barra: o corpo menor o separa da linha principal.
   const below = (bar: MathBar) =>
-    visible.filter((g) => within(bar, g) && g.baseline > bar.y + (g.size < 0.8 * S ? 0.1 : 0.6) * S && g.baseline < bar.y + WINDOW * S);
+    visible.filter((g) => within(bar, g) && g.baseline > bar.y + (g.size < 0.8 * S ? 0.1 : 0.6) * S && g.baseline < bar.y + reachDown(g));
   const isFraction = (bar: MathBar) => above(bar).length > 0;
 
   const wide = (bar: MathBar) => bar.x1 - bar.x0;
@@ -220,11 +284,13 @@ function build(glyphs: readonly Glyph[], bars: readonly MathBar[], stats: { boxe
     if (isFraction(bar)) {
       const num = above(bar).filter((g) => !claimed.has(g));
       const den = below(bar).filter((g) => !claimed.has(g));
-      if (num.length === 0 || den.length === 0) return null;
-      const all = visible.filter((g) => within(bar, g) && g.baseline > bar.y - WINDOW * S && g.baseline < bar.y + WINDOW * S);
+      if (num.length === 0 || den.length === 0) return fail("build#2");
+      const all = visible.filter(
+        (g) => within(bar, g) && g.baseline > bar.y - (stats.lexicon ? 1.2 : WINDOW) * S && g.baseline < bar.y + (stats.lexicon ? 1.65 : WINDOW) * S,
+      );
       const numSet = new Set(num);
       const denSet = new Set(den);
-      if (all.some((g) => !numSet.has(g) && !denSet.has(g) && !claimed.has(g))) return null;
+      if (all.some((g) => !numSet.has(g) && !denSet.has(g) && !claimed.has(g))) return fail("build#3");
       const numTokens = build(
         glyphs.filter((g) => numSet.has(g) || (g.ch === " " && g.baseline <= bar.y && within(bar, g))),
         inner.filter((b) => b.y < bar.y),
@@ -235,11 +301,11 @@ function build(glyphs: readonly Glyph[], bars: readonly MathBar[], stats: { boxe
         inner.filter((b) => b.y > bar.y),
         stats,
       );
-      if (!numTokens || !denTokens || numTokens.length === 0 || denTokens.length === 0) return null;
+      if (!numTokens || !denTokens || numTokens.length === 0 || denTokens.length === 0) return fail("build#4");
       num.forEach((g) => claimed.add(g));
       den.forEach((g) => claimed.add(g));
-      const n = latexOfTokens(numTokens);
-      const d = latexOfTokens(denTokens);
+      const n = latexOfTokens(numTokens, stats);
+      const d = latexOfTokens(denTokens, stats);
       stats.boxes++;
       boxes.push({
         x0: bar.x0,
@@ -250,7 +316,7 @@ function build(glyphs: readonly Glyph[], bars: readonly MathBar[], stats: { boxe
 
     // Raiz: o "√" encostado no começo do traço e o que está embaixo dele.
     const content = below(bar).filter((g) => !claimed.has(g));
-    if (content.length === 0) return null;
+    if (content.length === 0) return fail("build#5");
     const root = visible.find(
       (g) => g.ch === "√" && !claimed.has(g) && Math.abs(g.x1 - bar.x0) <= 0.45 * S + 1.5 && g.baseline >= bar.y - 0.2 * S,
     );
@@ -259,10 +325,10 @@ function build(glyphs: readonly Glyph[], bars: readonly MathBar[], stats: { boxe
       const contentSet = new Set(content);
       const overlined = build(glyphs.filter((g) => contentSet.has(g)), [], stats);
       if (!overlined || overlined.length === 0 || overlined.some((t) => t.kind !== "g" || t.sup || t.sub || !/^[0-9A-Za-z\u{1D400}-\u{1D7FF}]$/u.test(t.ch))) {
-        return null;
+        return fail("build#6");
       }
       content.forEach((g) => claimed.add(g));
-      const body = latexOfTokens(overlined);
+      const body = latexOfTokens(overlined, stats);
       stats.boxes++;
       boxes.push({
         x0: Math.min(...content.map((g) => g.x0)),
@@ -276,7 +342,7 @@ function build(glyphs: readonly Glyph[], bars: readonly MathBar[], stats: { boxe
       inner,
       stats,
     );
-    if (!tokens || tokens.length === 0) return null;
+    if (!tokens || tokens.length === 0) return fail("build#7");
     // O índice: um corpo menor, em cima do "√".
     const indexGlyphs = visible.filter(
       (g) =>
@@ -290,12 +356,12 @@ function build(glyphs: readonly Glyph[], bars: readonly MathBar[], stats: { boxe
     claimed.add(root);
     content.forEach((g) => claimed.add(g));
     indexGlyphs.forEach((g) => claimed.add(g));
-    const body = latexOfTokens(tokens);
+    const body = latexOfTokens(tokens, stats);
     const index = indexGlyphs
       .sort((a, b) => a.x0 - b.x0)
       .map((g) => mathChar(g.ch) ?? "?")
       .join("");
-    if (index.includes("?")) return null;
+    if (index.includes("?")) return fail("build#8");
     stats.boxes++;
     boxes.push({
       x0: Math.min(root.x0, ...indexGlyphs.map((g) => g.x0)),
@@ -334,20 +400,29 @@ function build(glyphs: readonly Glyph[], bars: readonly MathBar[], stats: { boxe
       continue;
     }
     const drift = base === null ? 0 : glyph.baseline - base;
+    const fresh = (): Token =>
+      glyph.token
+        ? { kind: "x", latex: glyph.token.latex, plain: glyph.token.plain, sup: "", sub: "" }
+        : { kind: "g", ch: glyph.ch, prose: glyph.prose, sup: "", sub: "" };
     if (glyph.size >= 0.8 * S) {
-      if (Math.abs(drift) > 0.3 * S) return null;
-      tokens.push({ kind: "g", ch: glyph.ch, prose: glyph.prose, sup: "", sub: "" });
+      if (Math.abs(drift) > 0.3 * S) return fail(`build#9 ${glyph.ch} drift=${drift.toFixed(1)} size=${glyph.size} S=${S}`);
+      tokens.push(fresh());
       continue;
     }
     // Corpo menor: expoente (acima) ou índice (abaixo) do que veio antes.
     if (Math.abs(drift) < 0.12 * S) {
-      tokens.push({ kind: "g", ch: glyph.ch, prose: glyph.prose, sup: "", sub: "" });
+      tokens.push(fresh());
+      continue;
+    }
+    // A vírgula e o ponto no fim de um índice ("r₂,") são da frase, e não do índice.
+    if (!glyph.token && /[,.;:]/.test(glyph.ch)) {
+      tokens.push(fresh());
       continue;
     }
     const target = [...tokens].reverse().find((t) => !(t.kind === "g" && t.ch === " "));
-    if (!target) return null;
-    const piece = mathChar(glyph.ch);
-    if (piece === null) return null;
+    if (!target) return fail("build#10");
+    const piece = glyph.token ? glyph.token.latex : mathChar(glyph.ch);
+    if (piece === null) return fail("build#11");
     if (drift < 0) target.sup += piece;
     else target.sub += piece;
   }
@@ -424,9 +499,177 @@ function textRuns(tokens: readonly Token[]): ReadonlyMap<number, number> {
   return runs;
 }
 
-function latexOfTokens(tokens: readonly Token[]): { latex: string; plain: string } {
-  const pieces = piecesOf(tokens, false);
-  if (pieces === null) return { latex: "?", plain: "?" };
+/* ------------------------------------------------------------------------------------------------
+ * Prosa pelo vocabulário (livro que escreve a equação e a frase na mesma fonte)
+ * ---------------------------------------------------------------------------------------------- */
+
+/** As palavras curtas do português que aparecem entre as contas das resoluções. */
+const SHORT_WORDS = new Set([
+  "de", "da", "do", "das", "dos", "em", "na", "no", "nas", "nos", "um", "uma", "que", "tal", "por", "com", "sem", "ou", "se",
+  "ao", "aos", "as", "os", "seu", "sua", "são", "foi", "há", "ser", "tem", "mas", "pois", "logo", "para", "como", "isto", "isso", "é",
+  "ele", "ela", "eles", "elas", "tão", "já", "só", "nem", "mais", "cada", "todo", "toda", "todos", "todas", "ter", "pelo", "pela",
+  "vem", "via", "ora", "sob", "sobre", "entre", "até", "dado", "dada", "onde", "pode", "dos", "vez", "tem", "seja", "então", "vale",
+]);
+const OPERATOR_NAMES = new Set([
+  "sen", "cos", "tg", "tan", "cotg", "sec", "cossec", "cosec", "log", "ln", "lim", "mdc", "mmc", "max", "min", "sup", "inf",
+  "det", "mod", "arcsen", "arccos", "arctg", "exp", "senh", "cosh", "tgh", "mín", "máx",
+]);
+/** Uma letra sozinha que é a conjunção ou o artigo quando está entre duas palavras. */
+const LINKING_LETTERS = /^[aeoàéAO]$/;
+
+const isPlainLetter = (token: Token): token is Extract<Token, { kind: "g" }> =>
+  token.kind === "g" && !token.sup && !token.sub && isLetter(token.ch);
+const isSpaceToken = (token: Token | undefined): boolean => token?.kind === "g" && token.ch === " ";
+const wordOf = (tokens: readonly Token[], from: number, to: number): string =>
+  tokens
+    .slice(from, to)
+    .map((t) => (t.kind === "g" ? normalized(t.ch) : ""))
+    .join("");
+
+/** Os nomes de função ("sen", "log"), como comando: o último caractere pode levar índice ou expoente. */
+function operatorRuns(tokens: readonly Token[]): ReadonlyMap<number, { end: number; latex: string }> {
+  const runs = new Map<number, { end: number; latex: string }>();
+  let i = 0;
+  while (i < tokens.length) {
+    if (!isPlainLetter(tokens[i]!) && !(tokens[i]!.kind === "g" && isLetter((tokens[i] as { ch: string }).ch))) {
+      i++;
+      continue;
+    }
+    let end = i;
+    while (end < tokens.length) {
+      const t = tokens[end]!;
+      if (t.kind !== "g" || !isLetter(t.ch)) break;
+      end++;
+      // Um expoente ou índice só pode estar no último: "log₃", "sen²".
+      if (t.sup || t.sub) break;
+    }
+    const word = wordOf(tokens, i, end).toLowerCase();
+    if (OPERATOR_NAMES.has(word)) {
+      runs.set(i, { end, latex: `\\operatorname{${word}}` });
+    }
+    i = Math.max(end, i + 1);
+  }
+  return runs;
+}
+
+/**
+ * As palavras de verdade: uma letra ou mais, sem expoente, que o vocabulário ou o tamanho (quatro
+ * letras ou mais) dizem ser português. A variável solta ("x", "ab", "mn") continua matemática. Uma
+ * palavra de uma letra ("e", "a", "o") é texto só entre duas palavras, ou — o "e" — com um espaço de
+ * cada lado entre dois operandos ("A e c"), que um produto nunca escreve.
+ */
+function lexiconRuns(tokens: readonly Token[]): ReadonlyMap<number, number> {
+  interface Word {
+    readonly from: number;
+    readonly to: number;
+    readonly text: boolean;
+  }
+  const names = new Set<number>();
+  for (const [start, run] of operatorRuns(tokens)) for (let k = start; k < run.end; k++) names.add(k);
+
+  const words: Word[] = [];
+  let i = 0;
+  while (i < tokens.length) {
+    const first = tokens[i]!;
+    if (!(first.kind === "g" && isLetter(first.ch)) || names.has(i)) {
+      i++;
+      continue;
+    }
+    let to = i;
+    while (to < tokens.length) {
+      const t = tokens[to]!;
+      if (!(t.kind === "g" && isLetter(t.ch)) || names.has(to)) break;
+      to++;
+      if (t.sup || t.sub) break;
+    }
+    const word = wordOf(tokens, i, to);
+    const lower = word.toLowerCase();
+    const scripted = tokens.slice(i, to).some((t) => t.sup || t.sub);
+    // A letra acentuada do português ("é", "daí") nunca é variável.
+    const accented = /[\u00C0-\u00FF]/.test(word) && !/[×÷]/.test(word);
+    const text = !scripted && (accented || (word.length >= 4 ? /\p{Ll}/u.test(word) && !/^[A-Z]+$/.test(word) : SHORT_WORDS.has(lower) && word.length >= 2));
+    words.push({ from: i, to, text });
+    i = to;
+  }
+
+  const runs = new Map<number, number>();
+  // Uma palavra de uma letra entre duas de texto: "Como a união", "ou x e y".
+  for (let w = 0; w < words.length; w++) {
+    const word = words[w]!;
+    if (word.text || word.to - word.from !== 1) continue;
+    const letter = normalized((tokens[word.from] as { ch: string }).ch);
+    if (!LINKING_LETTERS.test(letter)) continue;
+    // A linha só com "e": a conjunção entre duas linhas de um sistema.
+    if (tokens.filter((t) => !isSpaceToken(t)).length === 1 && letter === "e") {
+      words[w] = { ...word, text: true };
+      continue;
+    }
+    // "e b = −1": o "e" que abre a linha, seguido de um espaço e de um operando.
+    if (letter.toLowerCase() === "e" && word.from === 0 && isSpaceToken(tokens[word.to]) && tokens[word.to + 1] !== undefined && tokens[word.to + 1]!.kind === "g" && /[\p{L}0-9(]/u.test((tokens[word.to + 1] as { ch: string }).ch)) {
+      words[w] = { ...word, text: true };
+      continue;
+    }
+    // O artigo que abre a frase ("O sistema formado por …").
+    if (word.from === 0 && words[w + 1]?.text === true && words[w + 1]!.from === word.to + 1 && isSpaceToken(tokens[word.to])) {
+      words[w] = { ...word, text: true };
+      continue;
+    }
+    const before = tokens[word.from - 1];
+    const after = tokens[word.to];
+    if (!isSpaceToken(before) || !isSpaceToken(after)) continue;
+    const previous = words[w - 1];
+    const next = words[w + 1];
+    const textBefore = previous?.text === true && previous.to === word.from - 1;
+    const textAfter = next?.text === true && next.from === word.to + 1;
+    if ((textBefore || textAfter) && letter === letter.toLowerCase()) {
+      words[w] = { ...word, text: true };
+      continue;
+    }
+    if (letter.toLowerCase() !== "e") continue;
+    // "A e c": o "e" entre dois operandos, sem operador nem vírgula encostados nele.
+    const left = tokens[word.from - 2];
+    const right = tokens[word.to + 1];
+    const operand = (t: Token | undefined, side: "left" | "right"): boolean => {
+      if (t === undefined) return false;
+      if (t.kind === "x") return true;
+      if (isLetter(t.ch) || /[0-9∅∞∀∃ℝℕℤℚℂ]/.test(t.ch)) return true;
+      return side === "left" ? /[)\]}|]/.test(t.ch) : /[(\[{|]/.test(t.ch);
+    };
+    if (operand(left, "left") && operand(right, "right")) words[w] = { ...word, text: true };
+  }
+
+  // As palavras de texto que se tocam por um espaço só formam uma frase; a pontuação colada no fim
+  // ("Então:", "Portanto,") é dela.
+  let w = 0;
+  while (w < words.length) {
+    if (!words[w]!.text) {
+      w++;
+      continue;
+    }
+    const from = words[w]!.from;
+    let to = words[w]!.to;
+    let last = w;
+    while (last + 1 < words.length && words[last + 1]!.text && words[last + 1]!.from === to + 1 && isSpaceToken(tokens[to])) {
+      last++;
+      to = words[last]!.to;
+    }
+    while (to < tokens.length) {
+      const t = tokens[to]!;
+      if (t.kind === "g" && !t.sup && !t.sub && /[.,;:!?]/.test(t.ch) && (isSpaceToken(tokens[to + 1]) || to + 1 >= tokens.length)) to++;
+      else break;
+    }
+    runs.set(from, to);
+    w = last + 1;
+  }
+  return runs;
+}
+
+function latexOfTokens(tokens: readonly Token[], stats?: Stats): { latex: string; plain: string } {
+  const pieces = piecesOf(tokens, false, stats?.lexicon ?? false);
+  if (pieces === null) {
+    if (stats) stats.bad = true;
+    return { latex: "?", plain: "?" };
+  }
   return {
     latex: pieces.map((p) => (p.kind === "text" ? `\\text{${p.latex}}` : p.latex)).join(""),
     plain: pieces.map((p) => p.plain).join(""),
@@ -434,8 +677,9 @@ function latexOfTokens(tokens: readonly Token[]): { latex: string; plain: string
 }
 
 /** `null` quando um símbolo não tem LaTeX. */
-function piecesOf(tokens: readonly Token[], proseAllowed: boolean): Piece[] | null {
-  const runs = textRuns(tokens);
+function piecesOf(tokens: readonly Token[], proseAllowed: boolean, lexicon = false): Piece[] | null {
+  const runs = lexicon ? lexiconRuns(tokens) : textRuns(tokens);
+  const operators = lexicon ? operatorRuns(tokens) : new Map<number, { end: number; latex: string }>();
   const pieces: Piece[] = [];
   const push = (kind: Piece["kind"], latex: string, plain: string) => {
     const last = pieces.at(-1);
@@ -445,6 +689,18 @@ function piecesOf(tokens: readonly Token[], proseAllowed: boolean): Piece[] | nu
 
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i]!;
+    const operator = operators.get(i);
+    if (operator !== undefined) {
+      // "sen", "log", "mdc": o nome da função em romano, com o índice ou o expoente da última letra.
+      const last = tokens[operator.end - 1]!;
+      const name = tokens
+        .slice(i, operator.end)
+        .map((t) => (t.kind === "g" ? normalized(t.ch) : ""))
+        .join("");
+      push("math", `${operator.latex}${scriptLatex(last)} `, `${name}${scriptPlain(last)}`);
+      i = operator.end - 1;
+      continue;
+    }
     const run = runs.get(i);
     if (run !== undefined) {
       const raw = tokens
@@ -494,43 +750,346 @@ function scriptPlain(token: Token): string {
   return `${token.sup ? `^${token.sup}` : ""}${token.sub ? `_${token.sub}` : ""}`;
 }
 
+/* ------------------------------------------------------------------------------------------------
+ * Raiz, círculo, chave e traço de complemento: peças que viram um "glifo" pronto
+ * ---------------------------------------------------------------------------------------------- */
+
+const PIECE_GLYPH = "￼";
+
+/** O LaTeX de um grupo de glifos e traços, ou `null` quando algum símbolo não tem LaTeX. */
+function latexOfGroup(glyphs: readonly Glyph[], bars: readonly MathBar[], stats: Stats): { latex: string; plain: string } | null {
+  const tokens = build(glyphs, bars, stats);
+  if (tokens === null || tokens.length === 0) return null;
+  const pieces = piecesOf(tokens, false, stats.lexicon);
+  if (pieces === null) return null;
+  const latex = pieces.map((p) => (p.kind === "text" ? `\\text{${p.latex}}` : p.latex)).join("").trim();
+  return { latex, plain: pieces.map((p) => p.plain).join("").trim() };
+}
+
+/** Os espaços que estão entre os glifos de um grupo: sem eles "ou x" vira "oux". */
+function spacesAmong(pool: readonly Glyph[], group: readonly Glyph[]): Glyph[] {
+  const main = group.filter((g) => real(g));
+  if (main.length === 0) return [];
+  const lo = Math.min(...main.map((g) => g.x0));
+  const hi = Math.max(...main.map((g) => g.x1));
+  return pool.filter(
+    (g) => !real(g) && g.x0 >= lo - 0.2 && g.x1 <= hi + 0.2 && main.some((m) => Math.abs(m.baseline - g.baseline) <= 0.6 * m.size),
+  );
+}
+
+/** Um glifo pronto no lugar de um grupo: a posição e o corpo vêm do que ele substitui. */
+function readyGlyph(group: readonly Glyph[], token: { latex: string; plain: string }, bars: readonly MathBar[] = []): Glyph {
+  const main = group.filter((g) => real(g));
+  const size = bodySize(main, true);
+  const biggest = main.filter((g) => g.size >= 0.8 * size);
+  // Com fração por dentro, a linha de base da peça é a da conta: o eixo da barra, 0,31 corpo acima.
+  const axis = bars.length > 0 ? bars.reduce((sum, bar) => sum + bar.y, 0) / bars.length + 0.31 * size : null;
+  return {
+    ch: PIECE_GLYPH,
+    x0: Math.min(...main.map((g) => g.x0)),
+    x1: Math.max(...main.map((g) => g.x1)),
+    baseline: axis ?? median((biggest.length > 0 ? biggest : main).map((g) => g.baseline)),
+    size,
+    prose: false,
+    token,
+  };
+}
+
+/** As linhas de uma chave de sistema: as linhas de base dos trechos que começam logo à direita dela. */
+function braceRows(pool: readonly Glyph[], brace: MathBox, S: number): number[] {
+  const starts = pool.filter(
+    (g) =>
+      real(g) &&
+      g.size >= 0.8 * S &&
+      g.baseline >= brace.y0 - 2 &&
+      g.baseline <= brace.y1 + 2 &&
+      g.x0 >= brace.x1 - 1.5 &&
+      g.x0 <= brace.x1 + 14,
+  );
+  const rows: number[] = [];
+  for (const base of starts.map((g) => g.baseline).sort((a, b) => a - b)) {
+    if (rows.length === 0 || base - rows.at(-1)! > 1.6) rows.push(base);
+  }
+  return rows;
+}
+
+/**
+ * A leitura que o *Complemento do Fundamentos* pede: nenhum "√" na camada de texto, a barra de
+ * complemento sobre a letra, o círculo do numeral e a chave de sistema são desenhos.
+ *
+ * Cada peça vira um glifo pronto (`token`) no lugar do que ela cobre, de dentro para fora — a raiz
+ * dentro da raiz, o traço dentro da raiz —, e o que sobra é a linha comum, com fração. Devolve
+ * `null` quando alguma peça não se explica: o chamador manda a linha para a visão.
+ */
+function collapse(
+  glyphs: readonly Glyph[],
+  bars: readonly MathBar[],
+  boxes: readonly MathBox[],
+  stats: Stats,
+): { glyphs: Glyph[]; bars: MathBar[] } | null {
+  let pool = [...glyphs];
+  const visible = pool.filter(real);
+  const S = visible.length > 0 ? bodySize(visible, true) : 0;
+  if (S <= 0) return boxes.length === 0 && bars.length === 0 ? { glyphs: pool, bars: [] } : null;
+
+  const reachUp = (g: Glyph): number => (g.size < 0.8 * S ? 1.15 : 0.5) * S;
+  const reachDown = (g: Glyph): number => (g.size < 0.8 * S ? 1.9 : 1.5) * S;
+  const under = (bar: MathBar): Glyph[] => visible.filter((g) => within(bar, g) && g.baseline > bar.y + (g.size < 0.8 * S ? 0.1 : 0.6) * S && g.baseline < bar.y + reachDown(g));
+  const over = (bar: MathBar): Glyph[] => visible.filter((g) => within(bar, g) && g.baseline <= bar.y - 0.12 * S && g.baseline > bar.y - reachUp(g));
+
+  // Fração: numerador e denominador rentes à barra, os dois centrados nela. O que não é, é o traço
+  // sobre a letra, e a linha de cima da página não o faz virar fração.
+  const fractions: MathBar[] = [];
+  const overlines: MathBar[] = [];
+  for (const bar of bars) {
+    const up = over(bar);
+    const down = under(bar);
+    const centred = (group: readonly Glyph[]): boolean => {
+      if (group.length === 0) return false;
+      const lo = Math.min(...group.map((g) => g.x0));
+      const hi = Math.max(...group.map((g) => g.x1));
+      return Math.abs((lo + hi) / 2 - (bar.x0 + bar.x1) / 2) <= 0.3 * (bar.x1 - bar.x0) + 2;
+    };
+    if (up.length > 0 && down.length > 0 && centred(up) && centred(down)) fractions.push(bar);
+    else overlines.push(bar);
+  }
+
+  type Piece =
+    | { readonly kind: "radical" | "circle"; readonly box: MathBox; readonly area: number }
+    | { readonly kind: "overline"; readonly bar: MathBar; readonly area: number };
+  const pieces: Piece[] = [
+    ...boxes
+      .filter((box) => box.kind !== "brace")
+      .map((box): Piece => ({ kind: box.kind as "radical" | "circle", box, area: (box.x1 - box.x0) * (box.y1 - box.y0) })),
+    ...overlines.map((bar): Piece => ({ kind: "overline", bar, area: Math.max(1, bar.x1 - bar.x0) * 1.3 * S })),
+  ].sort((a, b) => a.area - b.area);
+
+  const consumed = new Set<MathBar>();
+  const fractionsIn = (x0: number, x1: number, y0: number, y1: number): MathBar[] =>
+    fractions.filter((bar) => !consumed.has(bar) && (bar.x0 + bar.x1) / 2 >= x0 && (bar.x0 + bar.x1) / 2 <= x1 && bar.y >= y0 && bar.y <= y1);
+
+  for (const piece of pieces) {
+    const live = pool.filter(real);
+    if (piece.kind === "overline") {
+      const { bar } = piece;
+      const content = live.filter((g) => within(bar, g) && g.baseline - bar.y >= 0.25 * g.size && g.baseline - bar.y <= 1.3 * g.size);
+      if (content.length === 0) return fail("collapse#1");
+      const body = latexOfGroup([...content, ...spacesAmong(pool, content)], [], stats);
+      if (body === null) return fail("collapse#2");
+      stats.boxes++;
+      const set = new Set<Glyph>([...content, ...spacesAmong(pool, content)]);
+      const ready = readyGlyph(content, { latex: `\\overline{${body.latex}}`, plain: body.plain });
+      pool = [...pool.filter((g) => !set.has(g)), ready];
+      continue;
+    }
+    const { box } = piece;
+    const h = box.y1 - box.y0;
+    if (piece.kind === "circle") {
+      const content = live.filter((g) => centerOf(g) >= box.x0 && centerOf(g) <= box.x1 && g.baseline - 0.3 * g.size >= box.y0 && g.baseline - 0.3 * g.size <= box.y1);
+      if (content.length === 0) return fail("collapse#3");
+      const raw = content.sort((a, b) => a.x0 - b.x0).map((g) => normalized(g.ch)).join("");
+      if (!/^[A-Za-z0-9]{1,4}$/.test(raw)) return fail("collapse#4");
+      stats.boxes++;
+      const set = new Set<Glyph>(content);
+      const ready = readyGlyph(content, { latex: `\\text{\\textcircled{${raw}}}`, plain: `(${raw})` });
+      pool = [...pool.filter((g) => !set.has(g)), ready];
+      continue;
+    }
+    // Raiz: o gancho e o teto são um desenho só; o radicando começa depois do gancho.
+    const hook = 0.42 * h;
+    const content = live.filter(
+      (g) =>
+        centerOf(g) >= box.x0 + hook - 0.5 &&
+        centerOf(g) <= box.x1 + 0.8 &&
+        g.baseline > box.y0 + Math.min(0.35 * h, 0.8 * g.size) &&
+        g.baseline <= box.y1 + 0.25 * S,
+    );
+    if (content.length === 0) return fail("collapse#5");
+    const index = live.filter(
+      (g) => !content.includes(g) && g.size < 0.8 * S && centerOf(g) >= box.x0 - 3 && centerOf(g) <= box.x0 + hook && g.baseline < box.y0 + 0.65 * h && g.baseline > box.y0 - S,
+    );
+    const inner = fractionsIn(box.x0 + hook, box.x1 + 1, box.y0, box.y1 + 0.25 * S);
+    const body = latexOfGroup([...content, ...spacesAmong(pool, content)], inner, stats);
+    if (body === null) return fail("collapse#6");
+    inner.forEach((bar) => consumed.add(bar));
+    let marker = "";
+    if (index.length > 0) {
+      const idx = latexOfGroup(index, [], stats);
+      if (idx === null) return fail("collapse#7");
+      marker = idx.latex;
+    }
+    stats.boxes++;
+    const set = new Set<Glyph>([...content, ...index, ...spacesAmong(pool, content)]);
+    const ready = readyGlyph(
+      content,
+      {
+        latex: marker === "" ? `\\sqrt{${body.latex}}` : `\\sqrt[${marker}]{${body.latex}}`,
+        plain: `${marker}√(${body.plain})`,
+      },
+      inner,
+    );
+    pool = [...pool.filter((g) => !set.has(g)), { ...ready, x0: Math.min(ready.x0, box.x0), x1: Math.max(ready.x1, box.x1) }];
+  }
+
+  // A chave de sistema, depois de tudo o que cabe nas linhas dela (raiz, círculo, traço).
+  const spent = new Set<MathBox>();
+  for (const brace of boxes.filter((box) => box.kind === "brace")) {
+    if (spent.has(brace)) continue;
+    const live = pool.filter(real);
+    const rows = braceRows(live, brace, S);
+    // As linhas de um sistema começam alinhadas, uma sob a outra, logo à direita da chave.
+    const alignStarts = rows.map((base) =>
+      Math.min(...live.filter((g) => g.size >= 0.8 * S && Math.abs(g.baseline - base) <= 1.6 && g.x0 >= brace.x1 - 1.5 && g.x0 <= brace.x1 + 14).map((g) => g.x0)),
+    );
+    const aligned = rows.length >= 2 && Math.max(...alignStarts) - Math.min(...alignStarts) <= 3;
+    const partner = boxes.find(
+      (other) =>
+        other.kind === "brace" && other !== brace && !spent.has(other) && other.x0 > brace.x1 && Math.abs(other.y0 - brace.y0) <= 3 && Math.abs(other.y1 - brace.y1) <= 3,
+    );
+    const fractionBetween = partner !== undefined && fractionsIn(brace.x1, partner.x0, brace.y0 - 2, brace.y1 + 2).length > 0;
+    if (!aligned || fractionBetween) {
+      // O conjunto entre chaves grandes, "S = { x ∈ ℝ | … }", ou o parêntese alto em volta de uma
+      // fração: a outra peça tem a mesma altura. A chave é mais larga (4,2 pt) que o parêntese (3,5).
+      if (partner === undefined) return fail("collapse#8");
+      const content = live.filter(
+        (g) => centerOf(g) >= brace.x1 - 0.5 && centerOf(g) <= partner.x0 + 0.5 && g.baseline - 0.3 * g.size >= brace.y0 - 1 && g.baseline - 0.3 * g.size <= brace.y1 + 1,
+      );
+      if (content.length === 0) return fail("collapse#9");
+      const inner = fractionsIn(brace.x1, partner.x0, brace.y0 - 1, brace.y1 + 1);
+      const body = latexOfGroup([...content, ...spacesAmong(pool, content)], inner, stats);
+      if (body === null) return null;
+      inner.forEach((bar) => consumed.add(bar));
+      spent.add(brace);
+      spent.add(partner);
+      stats.boxes += 2;
+      const curly = brace.x1 - brace.x0 >= 4;
+      const open = curly ? "\\{" : "(";
+      const close = curly ? "\\}" : ")";
+      const set = new Set<Glyph>([...content, ...spacesAmong(pool, content)]);
+      const ready = readyGlyph(content, { latex: `\\left${open} ${body.latex} \\right${close}`, plain: `${curly ? "{" : "("}${body.plain}${curly ? "}" : ")"}` }, inner);
+      pool = [...pool.filter((g) => !set.has(g)), { ...ready, x0: brace.x0, x1: partner.x1 }];
+      continue;
+    }
+    spent.add(brace);
+    const rowOf = (g: Glyph): number => {
+      let best = -1;
+      let distance = Infinity;
+      rows.forEach((base, index) => {
+        const d = Math.abs(g.baseline - base);
+        if (d < distance) {
+          distance = d;
+          best = index;
+        }
+      });
+      return distance <= 1.8 ? best : -1;
+    };
+    const starts = rows.map(() => Infinity);
+    const taken: Glyph[][] = rows.map(() => []);
+    for (const g of live.filter((g) => g.size >= 0.8 * S && g.x0 >= brace.x1 - 1.5).sort((a, b) => a.x0 - b.x0)) {
+      const row = rowOf(g);
+      if (row < 0) continue;
+      const last = taken[row]!.at(-1);
+      // A linha acaba onde o vão passa de três corpos: o resto é de outra coisa.
+      if (last !== undefined && g.x0 - last.x1 > 3 * S) continue;
+      if (last === undefined && g.x0 > brace.x1 + 14) continue;
+      taken[row]!.push(g);
+      starts[row] = Math.min(starts[row]!, g.x0);
+    }
+    if (taken.some((row) => row.length === 0)) return fail("collapse#11");
+    // Fração dentro das linhas da chave: o numerador e o denominador não estão na linha de base delas.
+    const rowsEnd = Math.max(...taken.flat().map((g) => g.x1));
+    if (fractionsIn(brace.x1 - 1, rowsEnd + 2, brace.y0 - 2, brace.y1 + 2).length > 0) return fail("collapse#12");
+    // Expoente e índice das linhas: o corpo menor, entre as linhas de base e dentro da extensão.
+    const rest = new Set<Glyph>();
+    const rowsOut: string[] = [];
+    const rowPlain: string[] = [];
+    for (const [row, members] of taken.entries()) {
+      const end = Math.max(...members.map((g) => g.x1));
+      const base = rows[row]!;
+      const small = live.filter((g) => g.size < 0.8 * S && g.x0 >= starts[row]! - 1 && g.x1 <= end + 2 && g.baseline >= base - 6.5 && g.baseline <= base + 4 && !members.includes(g));
+      const group = [...members, ...small];
+      const spaces = spacesAmong(pool, group);
+      const body = latexOfGroup([...group, ...spaces], [], stats);
+      if (body === null) return fail("collapse#13");
+      rowsOut.push(body.latex);
+      rowPlain.push(body.plain);
+      [...group, ...spaces].forEach((g) => rest.add(g));
+    }
+    stats.boxes++;
+    const all = [...rest];
+    const ready = readyGlyph(all, {
+      latex: `\\begin{cases} ${rowsOut.join(" \\\\ ")} \\end{cases}`,
+      plain: `{${rowPlain.join("; ")}`,
+    });
+    pool = [...pool.filter((g) => !rest.has(g)), { ...ready, x0: brace.x0, baseline: rows.reduce((a, b) => a + b, 0) / rows.length }];
+  }
+
+  const left = fractions.filter((bar) => !consumed.has(bar));
+  return { glyphs: pool, bars: left };
+}
+
 /**
  * Um bloco de equação: os trechos dele e os traços desenhados em volta.
  *
  * Devolve `null` quando a geometria não se explica (pilha de linhas, chave, símbolo sem LaTeX, traço
  * solto) — o item vai então para a visão.
  */
-export function composeMath(spans: readonly MathSpan[], bars: readonly MathBar[]): MathComposition | null {
+export function composeMath(spans: readonly MathSpan[], bars: readonly MathBar[], options: ComposeOptions = {}): MathComposition | null {
+  const lexicon = options.lexicon === true;
   // O espaço entre uma palavra de prosa e a conta que vem depois não está em trecho nenhum: está no vão.
   const ordered = [...spans].sort((a, b) => a.x0 - b.x0);
   const glyphs = ordered.flatMap((span, index) => {
     const previous = ordered[index - 1];
     const gap = previous ? span.x0 - previous.x1 : 0;
+    // Na leitura por vocabulário a fonte não diz o que é prosa: todo vão na mesma linha é espaço.
     const spaced =
-      previous !== undefined && gap > 0.12 * span.size && (span.prose || previous.prose) && Math.abs(previous.baseline - span.baseline) < 0.5 * span.size;
+      previous !== undefined &&
+      gap > 0.12 * span.size &&
+      (lexicon || span.prose || previous.prose) &&
+      Math.abs(previous.baseline - span.baseline) < 0.5 * span.size;
     const space: Glyph[] = spaced
-      ? [{ ch: " ", x0: previous!.x1, x1: span.x0, baseline: span.baseline, size: span.size, prose: true }]
+      ? [{ ch: " ", x0: previous!.x1, x1: span.x0, baseline: span.baseline, size: span.size, prose: !lexicon }]
       : [];
     return [...space, ...glyphsOf(span)];
   });
-  if (glyphs.some((g) => g.ch === "" || (g.ch.charCodeAt(0) >= 0xe000 && g.ch.charCodeAt(0) <= 0xf8ff))) return null;
-  const stats = { boxes: 0 };
-  const tokens = build(glyphs, bars, stats);
+  if (glyphs.some((g) => g.ch === "" || (g.ch.charCodeAt(0) >= 0xe000 && g.ch.charCodeAt(0) <= 0xf8ff))) return fail("collapse#14");
+  const stats: Stats = { boxes: 0, lexicon, bad: false };
+  const boxes = options.boxes ?? [];
+  let level: { glyphs: Glyph[]; bars: readonly MathBar[] } = { glyphs, bars };
+  if (lexicon) {
+    const prepared = collapse(glyphs, bars, boxes, stats);
+    if (prepared === null) return null;
+    level = prepared;
+  } else if (boxes.length > 0) {
+    return fail("collapse#16");
+  }
+  const tokens = build(level.glyphs, level.bars, stats);
   if (tokens === null) return null;
-  // Todo traço tem de ter virado fração ou raiz: sobrou um, a geometria tem algo que não entendi.
-  if (stats.boxes !== bars.length) return null;
-  const raw = piecesOf(tokens, true);
-  if (raw === null) return null;
+  if (stats.bad && lexicon) return fail("bad-pieces");
+  // Todo traço tem de ter virado fração, raiz ou traço de complemento: sobrou um, a geometria tem
+  // algo que não entendi.
+  if (stats.boxes !== bars.length + boxes.length) return fail("collapse#18");
+  const raw = piecesOf(tokens, true, stats.lexicon);
+  if (raw === null) return fail("pieces-null");
   // Um número solto ("69 456", "3,5") não precisa de modo matemático: é texto, e o espaço do milhar
   // fica como espaço.
   const pieces: Piece[] = [];
   for (const piece of raw) {
-    const isNumber = piece.kind === "math" && /^\s*[0-9][0-9 .,]*\s*$/.test(piece.plain) && /^[0-9 .,\\]*$/.test(piece.latex);
+    const isNumber = !lexicon && piece.kind === "math" && /^\s*[0-9][0-9 .,]*\s*$/.test(piece.plain) && /^[0-9 .,\\]*$/.test(piece.latex);
     const tidy: Piece = piece.kind === "math" ? { ...piece, latex: piece.latex.replace(/ {2,}/g, " ") } : piece;
     const next: Piece = isNumber ? { kind: "text", latex: piece.plain, plain: piece.plain } : tidy;
     const last = pieces.at(-1);
     if (last && last.kind === next.kind && next.kind === "text") pieces[pieces.length - 1] = { kind: "text", latex: last.latex + next.latex, plain: last.plain + next.plain };
     else pieces.push(next);
+  }
+  if (lexicon) {
+    // O vão entre a palavra e a conta que o PDF não traz como espaço: a frase não cola na fórmula.
+    for (let i = 0; i + 1 < pieces.length; i++) {
+      const a = pieces[i]!;
+      const b = pieces[i + 1]!;
+      if (a.kind === "text" && b.kind === "math" && /[\p{L}0-9.,;:]$/u.test(a.latex) && !/^\s/.test(b.latex)) pieces[i] = { ...a, latex: `${a.latex} `, plain: `${a.plain} ` };
+      else if (a.kind === "math" && b.kind === "text" && /^\p{L}/u.test(b.latex) && !/\s$/.test(a.latex)) pieces[i + 1] = { ...b, latex: ` ${b.latex}`, plain: ` ${b.plain}` };
+    }
   }
   const onlyMath = pieces.every((p) => p.kind === "math");
   // Matemática entre duas matemáticas separadas por espaço de prosa: junta, para não pôr `$ $` à toa.

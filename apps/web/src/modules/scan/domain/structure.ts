@@ -99,7 +99,8 @@ export function buildProposal(pages: readonly PageModel[], profile: CaptureProfi
 
   const records = walk(doc, profile, zones);
   const linesBySlot = indexBySlot(doc.lines);
-  const drafts = withFigures(records.map((record) => draftOf(record, doc, linesBySlot)), figures, records, doc, profile, full.lines);
+  const walkedDrafts = withFigures(records.map((record) => draftOf(record, doc, linesBySlot)), figures, records, doc, profile, full.lines);
+  const drafts = profile.refineDrafts ? [...profile.refineDrafts(walkedDrafts, { doc, full, pages: walked })] : walkedDrafts;
   const { drafts: checked, warnings: tocWarnings, offset } = checkAgainstToc(drafts, doc);
   const items = [
     ...checked.map((draft) => withZoneType(finalize(draft, profile, doc, offset), zones)),

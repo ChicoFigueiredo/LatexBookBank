@@ -120,6 +120,39 @@ describe("a página digitalizada no pdf.js do servidor", () => {
     await pdf.close();
   });
 
+  it("vários recortes da mesma página saem da página já renderizada, idênticos ao recorte direto", async () => {
+    // Desempenho: a página digitalizada é uma imagem enorme e o pdf.js a redesenha a cada recorte.
+    // Do segundo pedido em diante a página é renderizada uma vez e só recortada (o cache por página);
+    // o que a visão recebe não pode mudar, nem nas máscaras.
+    const bytes = await scannedPdf(await jpegOf(BARS));
+    const cached = await new PdfjsDocumentReader().open(bytes);
+    const boxes = BARS.map((bar) => ({ x: (bar.x - 10) / W, y: (bar.y - 10) / H, width: (bar.w + 20) / W, height: (bar.h + 20) / H }));
+    const masks = [{ x: 0.1, y: 0.1, width: 0.05, height: 0.05 }];
+
+    for (const [index, box] of boxes.entries()) {
+      const fresh = await new PdfjsDocumentReader().open(bytes);
+      const direct = await fresh.renderRegion(1, box, 144, masks);
+      await fresh.close();
+      const viaCache = await cached.renderRegion(1, box, 144, masks);
+      expect(Buffer.from(viaCache).equals(Buffer.from(direct)), `recorte ${index + 1}`).toBe(true);
+    }
+
+    // Outra resolução é outra página renderizada, não um recorte da anterior.
+    const other = await decode(await cached.renderRegion(1, boxes[0]!, 72));
+    expect(other.width).toBeLessThan((BARS[0]!.w + 20) * 1.1);
+
+    await cached.close();
+  });
+
+  it("o recorte em branco também é recusado quando sai da página renderizada", async () => {
+    const pdf = await new PdfjsDocumentReader().open(await scannedPdf(await jpegOf([])));
+    const box = { x: 0.1, y: 0.1, width: 0.5, height: 0.2 };
+    await expect(pdf.renderRegion(1, box, 72)).rejects.toBeInstanceOf(BlankRegionError);
+    await expect(pdf.renderRegion(1, box, 72)).rejects.toBeInstanceOf(BlankRegionError);
+    await expect(pdf.renderRegion(1, { ...box, y: 0.5 }, 72)).rejects.toBeInstanceOf(BlankRegionError);
+    await pdf.close();
+  });
+
   it("o recorte em branco de uma região que devia ter conteúdo não sai: BlankRegionError", async () => {
     // Página digitalizada sem tinta nenhuma: a renderização "funciona" e devolve papel.
     const pdf = await new PdfjsDocumentReader().open(await scannedPdf(await jpegOf([])));

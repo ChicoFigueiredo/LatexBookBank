@@ -129,6 +129,8 @@ const GLYPH: Readonly<Record<string, string>> = {
   H17005: "△",
   H5129: "ℓ",
   H5133: "ℓ",
+  // O P de fonte cursiva das partes de um conjunto, "𝒫(A)" (MathematicalPi-Two).
+  H5116: "℘",
 };
 
 /**
@@ -167,6 +169,15 @@ const PI_ENCODING: Readonly<Record<string, Readonly<Record<number, string>>>> = 
  * alternativos da MathematicalPi-Four.
  */
 const FALLBACK_CODE: Readonly<Record<string, number>> = { "¯": 0xf8, "˘": 0xf9 };
+
+/**
+ * Os glifos da `EuropeanPi` que a camada de texto entrega com o código da fonte e que se leram na
+ * página: o triângulo pequeno entre duas letras ("A △ B", a diferença simétrica) é o `g` da
+ * `EuropeanPi-Three`. Só entra o que se conferiu olhando o glifo desenhado.
+ */
+const EUROPEAN_GLYPHS: Readonly<Record<string, Readonly<Record<number, string>>>> = {
+  "EuropeanPi-Three": { 0x67: "△" },
+};
 
 const SUBSET_PREFIX = /^[A-Z]{6}\+/;
 const PI_FAMILY = /^MathematicalPi-(One|Two|Three|Four|Five|Six)(?:-SC\d+)?$/;
@@ -313,6 +324,9 @@ export function decodeSymbolFont(fontName: string, text: string): SymbolDecoding
         kept++;
         out += char;
       }
+    } else if (EUROPEAN_GLYPHS[family]?.[pdfCode(char) ?? -1] !== undefined) {
+      decoded++;
+      out += EUROPEAN_GLYPHS[family]![pdfCode(char)!]!;
     } else {
       out += miss(char);
     }

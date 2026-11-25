@@ -48,7 +48,7 @@ describe("registro de perfis", () => {
     expect(registeredCaptureProfiles().map((p) => `${p.id}@${p.version}`).sort()).toEqual([
       "book-baldor-aritmetica-v1@1",
       "book-baldor-solucionario-v1@1",
-      "book-fme-resolucoes-v1@1",
+      "book-fme-resolucoes-v1@2",
       "book-fme-v1@4",
       "book-v1@1",
       "exam-enem-v1@1",
