@@ -4,6 +4,7 @@ import type { ScanKind } from "../proposal";
 import { stripAccents } from "../text";
 import { measureStyle, relativeSize, type PublicationStyle } from "../typography";
 import { semanticPrompt } from "./semantic-prompt";
+import { decodeSymbolFontText } from "../symbol-fonts";
 
 /**
  * `book-fme-resolucoes-v1` — o *Complemento para o Professor* de cada volume do *Fundamentos de
@@ -140,15 +141,14 @@ function classifyItem(context: WalkContext): AnchorMatch | null {
 }
 
 /**
- * O gancho do decodificador de fonte, no contrato do perfil (`decodeSpanText`).
+ * O decodificador de fonte, no contrato do perfil (`decodeSpanText`).
  *
- * A camada de texto deste livro troca símbolos ("=" sai "5"), e o decodificador que desfaz a troca
- * é uma peça à parte (`symbol-fonts.ts`), que um perfil liga. **Ligar é uma linha**: importar
- * `decodeSymbolFontText` de `../symbol-fonts` e trocar o `{}` abaixo por
- * `{ decodeSpanText: decodeSymbolFontText }`. Enquanto estiver vazio, o texto vale como vem, e o
- * reconhecimento de matemática continua sendo quem lê o símbolo.
+ * A camada de texto deste livro troca símbolos em silêncio ("=" sai "5", "+" sai "1"): a
+ * MathematicalPi tem codificação própria e o ToUnicode devolve o código. `symbol-fonts.ts` desfaz
+ * a troca pelo mapa do próprio arquivo da fonte; o glifo que ele não conhece sai U+F8FF, liga
+ * `needsMath`, e o reconhecimento por visão cuida só dele.
  */
-const FONT_DECODING = {} as const;
+const FONT_DECODING = { decodeSpanText: decodeSymbolFontText } as const;
 
 export const bookFmeResolucoesV1: CaptureProfile = {
   id: "book-fme-resolucoes-v1",
