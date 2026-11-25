@@ -14,6 +14,7 @@ export const SCAN_RUN_STATES = [
   "SEMANTIC_REVIEW",
   "CROPPING_FIGURES",
   "RECOGNIZING_MATH",
+  "CLASSIFYING_STRUCTURE",
   "READY_FOR_REVIEW",
   "APPROVED",
   // O perfil de captura saiu do registro (ADR 0008). Não é falha, é espera: devolver o perfil ao
@@ -36,6 +37,7 @@ const IN_PROGRESS: ReadonlySet<ScanRunState> = new Set([
   "SEMANTIC_REVIEW",
   "CROPPING_FIGURES",
   "RECOGNIZING_MATH",
+  "CLASSIFYING_STRUCTURE",
 ]);
 
 export const isInProgress = (state: ScanRunState): boolean => IN_PROGRESS.has(state);
@@ -52,6 +54,7 @@ export const SCAN_RUN_LABELS: Readonly<Record<ScanRunState, string>> = {
   SEMANTIC_REVIEW: "consultando a IA",
   CROPPING_FIGURES: "recortando as figuras",
   RECOGNIZING_MATH: "reconhecendo a matemática",
+  CLASSIFYING_STRUCTURE: "conferindo a estrutura das questões",
   READY_FOR_REVIEW: "pronta para revisar",
   APPROVED: "aprovada",
   AWAITING_PROFILE: "à espera do perfil",

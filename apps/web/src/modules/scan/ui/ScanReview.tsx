@@ -8,6 +8,7 @@ import type { ScanKind } from "@modules/scan/domain/proposal";
 import type { ReviewOperation } from "@modules/scan/domain/review";
 import type { ScanItem } from "@modules/scan/domain/scan-item";
 import { isInProgress } from "@modules/scan/domain/scan-run";
+import { structureTally } from "@modules/scan/domain/structure-verdict";
 import {
   countsByState,
   cycleRegion,
@@ -83,7 +84,7 @@ function runProgress(run: ScanRunView): { readonly percent: number | null; reado
     if (run.pageTo <= 0 || total <= 0) return { percent: null, text: "abrindo o PDF" };
     return { percent: (done / total) * 100, text: `página ${Math.max(run.lastPageRead, run.pageFrom - 1)} de ${run.pageTo}` };
   }
-  if ((run.state === "SEMANTIC_REVIEW" || run.state === "RECOGNIZING_MATH") && run.stepTotal > 0) {
+  if ((run.state === "SEMANTIC_REVIEW" || run.state === "RECOGNIZING_MATH" || run.state === "CLASSIFYING_STRUCTURE") && run.stepTotal > 0) {
     const unit = run.state === "SEMANTIC_REVIEW" ? "lote" : "item";
     return {
       percent: (run.stepDone / run.stepTotal) * 100,
@@ -152,6 +153,7 @@ export function ScanReview({
   const visible = useMemo(() => filterWithAncestors(items, filter), [items, filter]);
   const selected = items.find((item) => item.id === selectedId) ?? null;
   const counts = useMemo(() => countsByState(items), [items]);
+  const structure = useMemo(() => structureTally(items), [items]);
   const overlays = useMemo(() => overlaysForPage(items, page, selectedId), [items, page, selectedId]);
 
   const select = useCallback(
@@ -361,6 +363,8 @@ export function ScanReview({
           <span style={{ color: "var(--text-muted)", fontSize: "var(--text-meta)" }}>
             {run.metrics.items} itens · {run.metrics.regions} âncoras · {run.metrics.multiPage} atravessam página ·{" "}
             {run.aiCalls} chamadas à IA · {run.mathCalls} reconhecimentos
+            {structure.resolved + structure.denied > 0 &&
+              ` · listas duvidosas: a IA resolveu ${structure.resolved} e negou ${structure.denied}`}
           </span>
         )}
         <span className="grow" />

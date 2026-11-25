@@ -12,7 +12,7 @@ import { PdfFigureCropper } from "./pdf-figure-cropper";
 import { PrismaFigureAssets } from "./prisma-figure-assets";
 import { PdfjsDocumentReader } from "./pdfjs-document-reader";
 import { PrismaScanSources, PrismaScanStore, storageKeyOfAsset } from "./prisma-scan-store";
-import { mathPassFromEnv, semanticPassFromEnv } from "./scan-passes";
+import { mathPassFromEnv, semanticPassFromEnv, structurePassFromEnv } from "./scan-passes";
 
 /**
  * As peças do scan para as rotas e para o laço, que precisa das mesmas peças fora da requisição.
@@ -42,6 +42,7 @@ export function scanDeps() {
         figures,
         semantic: semanticPassFromEnv(),
         math: mathPassFromEnv(),
+        structure: structurePassFromEnv(),
       },
       runId,
     ),

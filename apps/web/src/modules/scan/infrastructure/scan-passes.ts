@@ -1,9 +1,16 @@
 import "server-only";
 
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+
 import { aiProvider, visionRecognizer } from "@infrastructure/composition";
-import type { MathPass, SemanticPass } from "@modules/scan/application/run-scan";
+import { JsonArbitrationCache } from "@modules/recognition/infrastructure/json-arbitration-cache";
+import type { MathPass, SemanticPass, StructurePass } from "@modules/scan/application/run-scan";
+import { createStructurePass } from "@modules/scan/application/structure-arbitration";
 import { createMathPass } from "@modules/scan/application/math-recognition";
 import { createSemanticPass } from "@modules/scan/application/semantic-review";
+
+import { askStructure } from "./vision-structure-classifier";
 import { env as appEnv } from "@/shared/config/env";
 
 /**
@@ -36,6 +43,36 @@ export function mathPassFromEnv(): MathPass | null {
   } catch {
     // Endpoint que exige chave, sem chave: sem matemática, como a passada semântica — e não um
     // 401 em cada item da fila.
+    return null;
+  }
+}
+
+/**
+ * O cache das respostas da IA sobre a estrutura das questões da captura. Arquivo próprio, e não o
+ * do script de correção: os dois gravam o arquivo inteiro, e dois processos no mesmo arquivo
+ * perderiam respostas um do outro.
+ */
+const STRUCTURE_CACHE_FILE = path.join("data", "scan-structure-cache.json");
+
+/** O modelo de visão, a mesma configuração do reconhecimento matemático, perguntando pela estrutura. */
+export function structurePassFromEnv(): StructurePass | null {
+  const vision = appEnv().aiVisionModel;
+  if (vision === null) return null;
+  try {
+    // A IA de visão local demora num recorte grande: o mesmo prazo do script de correção.
+    const provider = aiProvider({ timeoutMs: 180_000 });
+    if (provider === null) return null;
+    return createStructurePass({
+      providerId: provider.id,
+      model: vision,
+      asker: { ask: ({ crops, statementLatex }) => askStructure(provider, vision, crops, statementLatex) },
+      cache: () => {
+        mkdirSync(path.dirname(path.resolve(STRUCTURE_CACHE_FILE)), { recursive: true });
+        return new JsonArbitrationCache(STRUCTURE_CACHE_FILE);
+      },
+    });
+  } catch {
+    // Endpoint que exige chave, sem chave: sem estrutura pela IA, como as outras passadas.
     return null;
   }
 }

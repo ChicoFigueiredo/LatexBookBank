@@ -61,6 +61,23 @@ export interface MathPass {
   }): Promise<{ readonly calls: number; readonly warnings: readonly string[] }>;
 }
 
+/**
+ * A passada de estrutura (ADR 0012): a IA de visão olha as listas de letras que o divisor não
+ * decidiu pelo texto, e o veredito fica no item para a aprovação usar.
+ */
+export interface StructurePass {
+  readonly providerId: string;
+  readonly model: string;
+  run(input: {
+    readonly run: ScanRun;
+    readonly items: readonly ScanItem[];
+    readonly pdf: OpenedPdf;
+    readonly save: (changes: ScanItemChanges) => Promise<void>;
+    readonly cancelled: () => Promise<boolean>;
+    readonly progress?: StepProgress;
+  }): Promise<{ readonly calls: number; readonly warnings: readonly string[] }>;
+}
+
 export interface RunScanDeps {
   readonly store: ScanStore;
   readonly storage: StorageProvider;
@@ -70,6 +87,8 @@ export interface RunScanDeps {
   /** O recorte das figuras (D58). Ausente, a proposta traz as figuras sem arquivo. */
   readonly figures?: FigurePass | null;
   readonly math?: MathPass | null;
+  /** Depois do reconhecimento matemático: o veredito vale para o enunciado que ele deixou. */
+  readonly structure?: StructurePass | null;
   readonly now?: () => Date;
 }
 

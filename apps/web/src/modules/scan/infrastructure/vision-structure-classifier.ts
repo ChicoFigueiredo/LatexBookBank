@@ -41,6 +41,32 @@ const PROMPT =
   "\"rotulos\": as letras da lista, na ordem em que aparecem na imagem (por exemplo [\"a\",\"b\",\"c\"]), " +
   "\"confianca\": de 0 a 1}.";
 
+/**
+ * Pergunta ao modelo de visão pela estrutura da lista, dados os recortes da questão. O prompt é um
+ * só, para o script de correção (recorte pelo nó do acervo) e para a captura (recorte pelas regiões
+ * do item do scan): o que muda é de onde vêm as imagens.
+ */
+export async function askStructure(
+  provider: AiProvider,
+  model: string,
+  images: readonly AiImage[],
+  statementLatex: string,
+  signal?: AbortSignal,
+): Promise<Arbitration | null> {
+  const found = [...new Set(findMarkers(prepare(statementLatex)).filter((marker) => marker.kind === "letter").map(letterOf))];
+  const hint = found.length > 0 ? `\n\n(O texto extraído do PDF achou os marcadores: ${found.join(", ")}.)` : "";
+
+  const result = await provider.run({
+    model,
+    messages: [{ role: "user", content: PROMPT + hint, images: [...images] }],
+    temperature: 0,
+    maxTokens: 300,
+    jsonSchema: { name: "estrutura_da_questao", schema: ARBITRATION_SCHEMA as unknown as Record<string, unknown> },
+    ...(signal ? { signal } : {}),
+  });
+  return parseArbitration(result.text);
+}
+
 export class VisionStructureClassifier implements StructureClassifier {
   private readonly pdfs = new Map<string, Promise<OpenedPdf>>();
 
@@ -55,18 +81,7 @@ export class VisionStructureClassifier implements StructureClassifier {
     const images = await this.cropsOf(question.nodeId);
     if (images.length === 0) throw new Error("o nó não tem âncora de questão para recortar");
 
-    const found = [...new Set(findMarkers(prepare(question.statementLatex)).filter((marker) => marker.kind === "letter").map(letterOf))];
-    const hint = found.length > 0 ? `\n\n(O texto extraído do PDF achou os marcadores: ${found.join(", ")}.)` : "";
-
-    const result = await this.provider.run({
-      model: this.model,
-      messages: [{ role: "user", content: PROMPT + hint, images }],
-      temperature: 0,
-      maxTokens: 300,
-      jsonSchema: { name: "estrutura_da_questao", schema: ARBITRATION_SCHEMA as unknown as Record<string, unknown> },
-      ...(this.signal ? { signal: this.signal } : {}),
-    });
-    return parseArbitration(result.text);
+    return askStructure(this.provider, this.model, images, question.statementLatex, this.signal);
   }
 
   /** As imagens do recorte: uma por região da questão, em ordem de leitura. */

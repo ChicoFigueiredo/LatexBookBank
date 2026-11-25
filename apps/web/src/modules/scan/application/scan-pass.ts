@@ -3,7 +3,7 @@ import type { ScanRunState } from "@modules/scan/domain/scan-run";
 
 import type { FigurePass } from "./figure-pass";
 import type { OpenedPdf } from "./pdf-document";
-import type { MathPass, SemanticPass, StepProgress } from "./run-scan";
+import type { MathPass, SemanticPass, StepProgress, StructurePass } from "./run-scan";
 import type { ScanItemChanges, ScanRun, ScanRunPatch } from "./scan-store";
 
 /**
@@ -86,6 +86,18 @@ export const mathRecognitionPass = (
 });
 
 /**
+ * A estrutura das questões duvidosas (ADR 0012). Segue a opção de reconhecimento da execução:
+ * `never` não chama modelo nenhum, nem este.
+ */
+export const structurePass = (pass: StructurePass): ScanPass => ({
+  state: "CLASSIFYING_STRUCTURE",
+  async run({ run, items, pdf, save, cancelled, progress }) {
+    const result = await pass.run({ run, items, pdf, save, cancelled, progress });
+    return { warnings: result.warnings };
+  },
+});
+
+/**
  * Uma passada pedida que não tem com o que rodar: vira aviso, no lugar em que ela rodaria — a
  * ordem dos avisos é a ordem das etapas.
  */
@@ -99,6 +111,7 @@ export function passesFor(
     readonly figures?: FigurePass | null;
     readonly semantic?: SemanticPass | null;
     readonly math?: MathPass | null;
+    readonly structure?: StructurePass | null;
   },
   settings: ScanRun["settings"],
   needsMath: boolean,
@@ -127,6 +140,9 @@ export function passesFor(
       });
     }
   }
+
+  // Sem aviso quando falta: é um refinamento do que a aprovação já faz, não uma etapa prometida.
+  if (settings.recognizeMath !== "never" && deps.structure) passes.push(structurePass(deps.structure));
 
   return passes;
 }

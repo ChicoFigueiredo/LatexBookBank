@@ -6,7 +6,8 @@ import "@modules/questions/domain/plugins";
 import { isQuestionType, type QuestionType } from "@modules/questions/domain/question-type";
 import { optionsOf, pluginFor } from "@modules/questions/domain/question-type-plugin";
 import { marksOfDecision, type SubquestionMarks } from "@modules/questions/domain/subquestion-marks";
-import { decideSubquestions, type SubquestionDecision } from "@modules/questions/domain/subquestion-split";
+import { resolveDoubtful } from "@modules/questions/domain/subquestion-arbitration";
+import { decideSubquestions, type SplitInput, type SubquestionDecision } from "@modules/questions/domain/subquestion-split";
 
 import {
   answerLatex,
@@ -24,6 +25,7 @@ import { intersectionOverUnion } from "./geometry";
 import { kindsWhere, SCAN_KIND_TRAITS, SCAN_KINDS, type ProposedRegion, type ScanKind } from "./proposal";
 import type { ScanItem } from "./scan-item";
 import { foldText } from "./text";
+import { verdictOf } from "./structure-verdict";
 
 /**
  * O plano da aprovação (Fase 8 do prompt 03 · D53 · ADR 0002): o que cada item aceito vira no
@@ -178,6 +180,18 @@ export interface ApprovalPlan {
     readonly decision: "problem" | "doubtful";
     readonly reason: string;
   }[];
+  /**
+   * As questões cujo enunciado o divisor não decidiu pelo texto (`doubtful`), antes de qualquer
+   * veredito da IA: é a lista que a passada de estrutura leva ao modelo de visão.
+   */
+  readonly doubtful: readonly DoubtfulQuestion[];
+}
+
+/** Uma questão `doubtful` do divisor, com o que a IA precisa para olhá-la. */
+export interface DoubtfulQuestion {
+  readonly itemId: string;
+  readonly input: SplitInput;
+  readonly decision: Extract<SubquestionDecision, { readonly kind: "doubtful" }>;
 }
 
 /**
@@ -282,6 +296,7 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
   const steps: ApprovalStep[] = [];
   const skipped: { itemId: string; reason: string }[] = [];
   const flagged: { itemId: string; decision: "problem" | "doubtful"; reason: string }[] = [];
+  const doubtful: DoubtfulQuestion[] = [];
   const destination: NodeRef = input.destinationId
     ? { type: "existing", id: input.destinationId }
     : { type: "root" };
@@ -501,14 +516,26 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
       .map((figure) => ({ key: figure.key, latex: bodyPieceLatex(figure).trim() }))
       .filter((figure) => figure.latex.startsWith("\\begin{figure"));
 
-    const decision = decideSubquestions({
+    const splitInput: SplitInput = {
       type,
       statementLatex: [latex.statementLatex, ...figures.map((figure) => figure.latex)].filter(hasText).join("\n\n"),
       // A resposta de uma questão de alternativas é a letra, e quem a marca é o passo da resposta.
       answerLatex: optionsOf(type) === null ? answerText : "",
       solutionLatex: latex.solutionLatex,
       options: latex.options.map((statementLatex) => ({ statementLatex, isCorrect: false })),
-    });
+    };
+    const byText = decideSubquestions(splitInput);
+    /*
+      O veredito da IA de visão, quando a passada de estrutura já olhou esta lista (ADR 0012).
+
+      A aprovação não chama a rede: o que a IA respondeu veio gravado no item, e vale só para o
+      enunciado que ela viu. A regra é a do árbitro — confiança mínima, rótulos que casam com os
+      marcadores —, e o que ela não resolve segue `doubtful`, agora com o que a IA disse.
+    */
+    if (byText.kind === "doubtful") doubtful.push({ itemId: item.id, input: splitInput, decision: byText });
+    const verdict = byText.kind === "doubtful" ? verdictOf(item.metadata, splitInput.statementLatex) : null;
+    const arbitrated = byText.kind === "doubtful" && verdict !== null ? resolveDoubtful(splitInput, byText, verdict) : null;
+    const decision: SubquestionDecision = arbitrated?.decision ?? byText;
 
     /** O texto sem as figuras: cada uma entra depois, pelo passo dela, e não duas vezes. */
     const bare = (text: string): string => figures.reduce((rest, figure) => without(rest, figure.latex), text);
@@ -516,7 +543,7 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
 
     const figureHome = new Map<string, number | null>();
     const subquestions: PlannedSubquestion[] = [];
-    const marks = marksOfDecision(decision);
+    const marks = arbitrated !== null ? arbitrated.marks : marksOfDecision(decision);
     let question: PlannedQuestion = base;
     let correctLetter: string | null = null;
 
@@ -846,6 +873,34 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
     skipped.push({ itemId: item.id, reason: `o tipo ${item.kind} não tem lugar no acervo` });
   }
 
-  return { steps, skipped, flagged };
+  return { steps, skipped, flagged, doubtful };
+}
+
+/**
+ * As questões que o divisor não decidiu pelo texto, como a aprovação as veria se tudo fosse aceito.
+ *
+ * É a lista que a passada de estrutura leva à IA de visão: o enunciado é o que a aprovação montaria
+ * (com o LaTeX do reconhecimento, as figuras e a resposta do livro), porque o veredito só vale para
+ * o enunciado que a IA viu. Só o que foi rejeitado ou já está no acervo fica de fora.
+ */
+export function doubtfulQuestions(input: {
+  readonly items: readonly ScanItem[];
+  readonly profile: ApprovalProfile;
+}): readonly (DoubtfulQuestion & { readonly item: ScanItem })[] {
+  const considered = input.items.map((item) =>
+    item.reviewState === "REJECTED" || item.documentNodeId ? item : { ...item, reviewState: "APPROVED" as const },
+  );
+  const byId = new Map(input.items.map((item) => [item.id, item]));
+  return planApproval({
+    items: considered,
+    profile: input.profile,
+    destinationId: null,
+    includeSuggested: true,
+    existingNodes: [],
+    existingAnchors: [],
+  }).doubtful.flatMap((entry) => {
+    const item = byId.get(entry.itemId);
+    return item ? [{ ...entry, item }] : [];
+  });
 }
 
