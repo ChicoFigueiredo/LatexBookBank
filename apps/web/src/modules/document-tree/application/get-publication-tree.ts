@@ -164,8 +164,21 @@ function labelSubquestions(
 }
 
 /** O começo do enunciado sem o LaTeX que atrapalha a leitura de uma linha curta. */
-function statementExcerpt(statement: string): string {
+export function statementExcerpt(statement: string): string {
   const plain = statement
+    // Antes de apagar os comandos, os que mudam o sentido viram texto: sem isso "\frac{1}{2} <
+    // \frac{3}{4}" saía "12 < 34" e "2 \mid 4" saía "2 4" na linha da árvore.
+    .replace(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, "$1/$2")
+    .replace(/\\sqrt\s*\{([^{}]*)\}/g, "√$1")
+    .replace(/\\(mid|vert)\b/g, "|")
+    .replace(/\\nmid\b/g, "∤")
+    .replace(/\\cdot\b/g, "·")
+    .replace(/\\times\b/g, "×")
+    .replace(/\\(leq|le)\b/g, "≤")
+    .replace(/\\(geq|ge)\b/g, "≥")
+    .replace(/\\(neq|ne)\b/g, "≠")
+    .replace(/\\in\b/g, "∈")
+    .replace(/\\notin\b/g, "∉")
     .replace(/\\[a-zA-Z]+\s*/g, " ")
     .replace(/[{}$\\]/g, "")
     .replace(/\s+/g, " ")
