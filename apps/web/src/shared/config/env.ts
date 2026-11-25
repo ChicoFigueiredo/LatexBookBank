@@ -191,11 +191,27 @@ let cached: AppEnv | null = null;
 export const env = (): AppEnv => (cached ??= loadEnv());
 
 /**
- * O ambiente do processo, inteiro, para quem lança um processo filho (o `ocrmypdf`): ele precisa do
- * `PATH` e do resto, e quem o monta é este arquivo — o único que lê `process.env` (ver
+ * O ambiente do processo para quem lança um processo filho (o `ocrmypdf`): ele precisa do `PATH`
+ * e do resto, e quem o monta é este arquivo — o único que lê `process.env` (ver
  * `tests/composition-root.test.ts`).
+ *
+ * Menos o módulo do Node no `LD_PRELOAD`. Uma extensão do editor (Console Ninja) põe lá um `.node`
+ * para espiar o servidor, e todo filho o herda: o python do `ocrmypdf` morria com "symbol lookup
+ * error: … napi_get_global", e o app dizia que o ocrmypdf não estava instalado. Um módulo do Node
+ * nunca é pré-carga válida de um programa que não é Node; o resto do `LD_PRELOAD` fica.
  */
-export const inheritedEnv = (): NodeJS.ProcessEnv => ({ ...process.env });
+export const inheritedEnv = (): NodeJS.ProcessEnv =>
+  withoutNodePreload({ ...process.env }) as NodeJS.ProcessEnv;
+
+type EnvMap = Readonly<Record<string, string | undefined>>;
+
+export function withoutNodePreload(environment: EnvMap): EnvMap {
+  const preload = environment["LD_PRELOAD"];
+  if (preload === undefined) return environment;
+  const kept = preload.split(/[\s:]+/).filter((entry) => entry !== "" && !entry.endsWith(".node"));
+  const { LD_PRELOAD: _dropped, ...rest } = environment;
+  return kept.length === 0 ? rest : { ...rest, LD_PRELOAD: kept.join(":") };
+}
 
 /** Só para testes: descarta o cache entre casos. */
 export const resetEnvCache = (): void => {

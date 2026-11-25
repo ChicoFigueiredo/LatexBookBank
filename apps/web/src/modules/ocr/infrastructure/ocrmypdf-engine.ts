@@ -97,7 +97,10 @@ export class OcrmypdfEngine implements OcrEngine {
     ]);
 
     if (!ocrmypdf.ok) {
-      return unavailable("O ocrmypdf não está instalado (ou não está no PATH). No Ubuntu: sudo apt install ocrmypdf tesseract-ocr.");
+      return unavailable(
+        "O ocrmypdf não está instalado (ou não está no PATH). No Ubuntu: sudo apt install ocrmypdf tesseract-ocr." +
+          detail(ocrmypdf),
+      );
     }
     if (!tesseract.ok || !tesseractLangs.ok) {
       return unavailable("O tesseract não está instalado (ou não está no PATH). No Ubuntu: sudo apt install tesseract-ocr.");
@@ -216,6 +219,12 @@ export class OcrmypdfEngine implements OcrEngine {
 }
 
 const unavailable = (reason: string): OcrAvailability => ({ ok: false, reason, engine: null });
+
+/** O que a sonda viu, para a mensagem dizer por que falhou e não só o que instalar. */
+const detail = (probe: Captured): string => {
+  const said = probe.stderr.trim().split("\n").slice(-2).join(" ").slice(0, 300);
+  return said === "" ? "" : ` (${said})`;
+};
 const firstLine = (text: string): string => text.split("\n")[0]?.trim() ?? "";
 
 interface Captured {
@@ -233,9 +242,9 @@ function capture(command: string, args: readonly string[], env: NodeJS.ProcessEn
     const timer = setTimeout(() => child.kill("SIGKILL"), 10_000);
     child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
     child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
-    child.on("error", () => {
+    child.on("error", (error) => {
       clearTimeout(timer);
-      resolve({ ok: false, stdout, stderr });
+      resolve({ ok: false, stdout, stderr: `${stderr}${error.message}` });
     });
     child.on("close", (code) => {
       clearTimeout(timer);
