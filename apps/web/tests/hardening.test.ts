@@ -244,6 +244,8 @@ describe("isolamento por workspace", () => {
       AssessmentVariant: "assessmentId",
       AssessmentVariantQuestion: "variantId",
       AssessmentVariantOptionMap: "variantQuestionId",
+      AssessmentItemSubquestion: "itemId",
+      AssessmentVariantSubquestionMap: "variantQuestionId",
     };
 
     /** Sem dono: referência global ou registro de auditoria por entidade. */

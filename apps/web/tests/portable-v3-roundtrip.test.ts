@@ -83,6 +83,23 @@ const PORTABLE_HOME: Readonly<
       variantQuestionId: "mora dentro da questão da variante",
     },
   },
+  AssessmentItemSubquestion: {
+    sample: (w) =>
+      w.assessments[0]!.sections[0]!.items.find((item) => item.subquestions.length > 0)!
+        .subquestions[0]!,
+    renamed: { subquestionId: "question" },
+    notCarried: { id: RUNTIME_IDENTITY.id, itemId: "mora dentro do item da avaliação" },
+  },
+  AssessmentVariantSubquestionMap: {
+    sample: (w) =>
+      w.assessments[0]!.variants[0]!.questions.find((question) => question.subquestions.length > 0)!
+        .subquestions[0]!,
+    renamed: { parentQuestionId: "parent", subquestionId: "subquestion" },
+    notCarried: {
+      id: RUNTIME_IDENTITY.id,
+      variantQuestionId: "mora dentro da questão da variante",
+    },
+  },
   DocumentTemplate: {
     sample: (w) => w.templates[0]!,
     notCarried: { ...RUNTIME_IDENTITY, workspaceId: "o workspace é o próprio arquivo" },
@@ -257,6 +274,53 @@ describe("exportar um acervo e restaurá-lo noutro banco", () => {
       [true, 1.5, "b", "[0,5]"],
       [false, null, "c", null],
     ]);
+  });
+
+  it("as subquestões voltam filhas da mesma questão, em ordem, com os campos novos", () => {
+    const nodes = restored.publications[0]!.nodes;
+    const byLegacy = (legacyId: number) => nodes.find((node) => node.legacyId === legacyId)!;
+    const parentOf = (legacyId: number) =>
+      nodes.find((node) => node.ref === byLegacy(legacyId).parentRef)?.legacyId;
+
+    // A hierarquia é a do nó: `a)` e `b)` sob a 102, a neta sob a `b)`, a presa e a livre sob a 101.
+    expect([104, 105, 106, 107, 108].map(parentOf)).toEqual([102, 102, 105, 101, 101]);
+    expect(
+      nodes
+        .filter((node) => node.parentRef === byLegacy(102).ref)
+        .map((node) => node.originalLabel),
+    ).toEqual(["a)", "b)"]);
+
+    expect(byLegacy(102).question).toMatchObject({
+      instructionsLatex: "Justifique cada item.",
+      shuffleSubquestions: true,
+      boundToParent: false,
+    });
+    expect(byLegacy(107).question?.boundToParent).toBe(true);
+    expect(byLegacy(108).question?.boundToParent).toBe(false);
+    // A questão sem subquestões segue com o padrão.
+    expect(byLegacy(101).question).toMatchObject({
+      instructionsLatex: null,
+      shuffleSubquestions: false,
+    });
+  });
+
+  it("a prova guarda as exceções de subquestão e a ordem impressa delas", () => {
+    const refOf = (legacyId: number) =>
+      restored.publications[0]!.nodes.find((node) => node.legacyId === legacyId)!.question!.ref;
+    const [assessment] = restored.assessments;
+
+    const item = assessment!.sections[0]!.items.find((entry) => entry.subquestions.length > 0)!;
+    expect(item.question).toBe(refOf(101));
+    expect(item.subquestions).toEqual([
+      { question: refOf(107), included: true, points: 1.5 },
+      { question: refOf(108), included: false, points: null },
+    ]);
+
+    const [variant] = assessment!.variants;
+    expect(variant!.shuffleSubquestions).toBe(true);
+    expect(variant!.questions.find((entry) => entry.subquestions.length > 0)!.subquestions).toEqual(
+      [{ parent: refOf(101), subquestion: refOf(107), displayedLabel: "I.", position: 1 }],
+    );
   });
 
   it("a resposta da discursiva atravessa", () => {

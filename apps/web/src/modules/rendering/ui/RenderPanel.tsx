@@ -46,7 +46,8 @@ export type RenderOutcomeView = Omit<RenderJobResponse, "stdout" | "sourceLatex"
 
 /** Um lugar no editor: qual campo e qual linha dentro dele. */
 export interface DiagnosticTarget {
-  readonly field: RenderSourceField;
+  /** Sem `subquestions`: o texto delas é de outras questões, e não há aba deste editor para ele. */
+  readonly field: Exclude<RenderSourceField, "subquestions">;
   readonly line: number;
 }
 
@@ -110,6 +111,7 @@ const TABS = [
 const FIELD_LABEL: Record<RenderSourceField, string> = {
   ...QUESTION_FIELD_LABELS,
   options: "Alternativas",
+  subquestions: "Subquestões",
 };
 
 const artifactUrl = (jobId: string, name: string): string =>
@@ -479,7 +481,11 @@ function Diagnostics({
           // `origin` no domínio, `field` aqui: para quem edita, o destino é uma **aba**, e é assim
           // que o rótulo do botão fala. Traduzir na fronteira é mais barato que impor a palavra do
           // domínio à tela — ou a da tela ao domínio.
-          const target = at === null ? null : { field: at.origin, line: at.line };
+          // O erro numa subquestão fica na lista, sem botão: a linha é de outra questão.
+          const target =
+            at === null || at.origin === "subquestions"
+              ? null
+              : { field: at.origin, line: at.line };
 
           const content = (
             <>

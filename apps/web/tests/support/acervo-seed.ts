@@ -265,7 +265,7 @@ export async function seedFullLibrary(slug: string) {
   });
   const statementLatex = `Sejam $A$ e $B$:\n\\includegraphics{${legacyFigure.latexName}}\n\\includegraphics{${photo.latexName}}`;
   await prisma.question.update({ where: { id: question.id }, data: { statementLatex } });
-  await prisma.documentNode.create({
+  const questionNode = await prisma.documentNode.create({
     data: {
       publicationId: publication.id,
       parentId: chapter.id,
@@ -278,6 +278,56 @@ export async function seedFullLibrary(slug: string) {
     },
   });
 
+  /** Uma subquestão: `Question` própria num nó `QUESTION` filho de outro (ADR 0012). */
+  const subquestion = async (input: {
+    readonly parentNodeId: string;
+    readonly legacyId: number;
+    readonly sortKey: string;
+    readonly label: string;
+    readonly statementLatex: string;
+    readonly answerLatex?: string;
+    readonly boundToParent?: boolean;
+  }) => {
+    const created = await prisma.question.create({
+      data: {
+        type: "DISCURSIVE",
+        statementLatex: input.statementLatex,
+        answerLatex: input.answerLatex ?? "",
+        boundToParent: input.boundToParent ?? false,
+        legacyId: input.legacyId,
+      },
+    });
+    const node = await prisma.documentNode.create({
+      data: {
+        publicationId: publication.id,
+        parentId: input.parentNodeId,
+        kind: "QUESTION",
+        sortKey: input.sortKey,
+        originalLabel: input.label,
+        legacyId: input.legacyId,
+        questionId: created.id,
+      },
+    });
+    return { question: created, node };
+  };
+
+  // As alternativas da 101 citam as afirmações I e II: a I é presa, a II é livre.
+  const boundSub = await subquestion({
+    parentNodeId: questionNode.id,
+    legacyId: 107,
+    sortKey: "a0",
+    label: "I.",
+    statementLatex: "$A \\subset B$",
+    boundToParent: true,
+  });
+  const freeSub = await subquestion({
+    parentNodeId: questionNode.id,
+    legacyId: 108,
+    sortKey: "a1",
+    label: "II.",
+    statementLatex: "$B \\subset A$",
+  });
+
   // A mesma figura numa segunda questão: uma linha de `Asset` por dona, como o legado grava. A
   // discursiva traz a resposta, que é dela (CONTEXT.md, *Resposta*).
   const sibling = await prisma.question.create({
@@ -285,6 +335,8 @@ export async function seedFullLibrary(slug: string) {
       type: "DISCURSIVE",
       statementLatex: `Refaça com a figura: \\includegraphics{${legacyFigure.latexName}}`,
       answerLatex: "círculo de centro $0$ e raio $2r$",
+      instructionsLatex: "Justifique cada item.",
+      shuffleSubquestions: true,
       legacyId: 102,
     },
   });
@@ -297,7 +349,7 @@ export async function seedFullLibrary(slug: string) {
     width: 320,
     height: 200,
   });
-  await prisma.documentNode.create({
+  const siblingNode = await prisma.documentNode.create({
     data: {
       publicationId: publication.id,
       parentId: chapter.id,
@@ -308,6 +360,29 @@ export async function seedFullLibrary(slug: string) {
       legacyId: 102,
       questionId: sibling.id,
     },
+  });
+  // Duas subquestões livres, e uma neta: a árvore da questão-pai tem profundidade qualquer.
+  const subA = await subquestion({
+    parentNodeId: siblingNode.id,
+    legacyId: 104,
+    sortKey: "a0",
+    label: "a)",
+    statementLatex: "Calcule o raio.",
+    answerLatex: "$2r$",
+  });
+  const subB = await subquestion({
+    parentNodeId: siblingNode.id,
+    legacyId: 105,
+    sortKey: "a1",
+    label: "b)",
+    statementLatex: "Descreva o lugar geométrico.",
+  });
+  const grandchild = await subquestion({
+    parentNodeId: subB.node.id,
+    legacyId: 106,
+    sortKey: "a0",
+    label: "i)",
+    statementLatex: "Quando o centro é a origem?",
   });
 
   // Uma questão na lixeira: excluída some das telas, não do acervo — e não do backup.
@@ -401,6 +476,13 @@ export async function seedFullLibrary(slug: string) {
                 sortKey: "a1",
                 points: 2.5,
                 pinnedLastOptionIdsJson: JSON.stringify([optionC!.id]),
+                // A afirmação II fica de fora da prova; a I vale mais que a parte igual.
+                subquestions: {
+                  create: [
+                    { subquestionId: boundSub.question.id, included: true, points: 1.5 },
+                    { subquestionId: freeSub.question.id, included: false, points: null },
+                  ],
+                },
               },
             ],
           },
@@ -412,6 +494,7 @@ export async function seedFullLibrary(slug: string) {
           seed: 123,
           shuffleQuestions: true,
           shuffleOptions: false,
+          shuffleSubquestions: true,
           createdAt: new Date("2026-09-20T08:00:00.000Z"),
           questions: {
             create: [
@@ -424,6 +507,16 @@ export async function seedFullLibrary(slug: string) {
                     { optionId: optionB!.id, displayedLabel: "a", position: 1 },
                     { optionId: optionA!.id, displayedLabel: "b", position: 2 },
                     { optionId: optionC!.id, displayedLabel: "c", position: 3 },
+                  ],
+                },
+                subquestions: {
+                  create: [
+                    {
+                      parentQuestionId: question.id,
+                      subquestionId: boundSub.question.id,
+                      displayedLabel: "I.",
+                      position: 1,
+                    },
                   ],
                 },
               },
@@ -442,6 +535,7 @@ export async function seedFullLibrary(slug: string) {
     chapter,
     question,
     sibling,
+    subquestions: { bound: boundSub, free: freeSub, a: subA, b: subB, grandchild },
     trashed,
     figures: { chapter: figure.latexName, legacy: legacyFigure.latexName, photo: photo.latexName },
     statementLatex,

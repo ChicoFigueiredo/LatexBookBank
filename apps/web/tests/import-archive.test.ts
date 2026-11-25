@@ -133,6 +133,12 @@ describe("importar um .lbb num acervo que já tem bibliotecas", () => {
         "question:legacyId:101",
         "question:legacyId:102",
         "question:legacyId:103",
+        // As subquestões (104–108) são questões do livro como as outras.
+        "question:legacyId:104",
+        "question:legacyId:105",
+        "question:legacyId:106",
+        "question:legacyId:107",
+        "question:legacyId:108",
       ].sort(),
     );
     // As questões colidem com as da cópia importada, nunca com as da biblioteca "Outra".

@@ -7,6 +7,7 @@ import type { NodeKind } from "@modules/document-tree/domain/node-kind";
 import { deletedAncestorOf, restoredSortKey } from "@modules/document-tree/domain/restoration";
 import {
   NodeNotFoundError,
+  assertChildAllowed,
   assertMoveIsLegal,
   collectSubtree,
   planDuplicate,
@@ -54,6 +55,7 @@ export async function createNode(
 ): Promise<string> {
   const records = await reader.listByPublication(command.publicationId);
   const { parentId, sortKey } = resolvePlacement(records, command.placement);
+  assertChildAllowed(records, parentId, command.kind);
 
   return writer.create({
     publicationId: command.publicationId,
@@ -94,6 +96,11 @@ export async function moveNode(
 
   const target = resolvePlacement(records, placement, nodeId);
   assertMoveIsLegal(records, nodeId, target.parentId);
+
+  // `assertMoveIsLegal` já garantiu que o nó existe. O tipo vem da lista, não do pedido: mover
+  // um capítulo para dentro de uma questão é o que esta regra recusa.
+  const moving = records.find((record) => record.id === nodeId);
+  if (moving) assertChildAllowed(records, target.parentId, moving.kind);
 
   await writer.move(nodeId, target.parentId, target.sortKey);
 }
@@ -192,6 +199,11 @@ export async function duplicateNode(
 ): Promise<string> {
   const records = await reader.listByPublication(publicationId);
   const plan = planDuplicate(records, nodeId, placement);
+
+  // A raiz da cópia é a única que muda de pai; os descendentes mantêm o pai que tinham.
+  const source = records.find((record) => record.id === nodeId);
+  const root = plan[0];
+  if (source && root) assertChildAllowed(records, root.parentId, source.kind);
 
   return writer.duplicateSubtree(publicationId, plan);
 }

@@ -234,6 +234,17 @@ model Question {
   /// LaTeX como veio da origem, preservado mesmo depois de editado.
   originalLatex   String?
 
+  /// Só da questão-pai (ADR 0012): o que a avaliação diz sobre as subquestões desta questão —
+  /// "responda só duas", "justifique cada item". Texto livre, em LaTeX; vazio e nulo valem o mesmo.
+  instructionsLatex   String?
+  /// Só da questão-pai: as subquestões livres podem trocar de ordem numa variante que pedir.
+  /// O padrão é não — a ordem das letras é a do livro.
+  shuffleSubquestions Boolean @default(false)
+  /// Só da subquestão: as alternativas da questão-pai a citam ("só I", "I e II"). Presa entra
+  /// sempre na avaliação e fica na ordem do livro. Falso é a subquestão livre, que se responde
+  /// sozinha. A relação com o pai é a do nó (`DocumentNode.parentId`), não esta coluna.
+  boundToParent       Boolean @default(false)
+
   /// Escala legada: 0 · 2 · 5 · 7 · 10 (Muito Fácil → Muito Difícil). Não é 1–5.
   difficulty Int @default(5)
 
@@ -922,9 +933,37 @@ model AssessmentItem {
   /// Alternativas que não se movem no sorteio — "nenhuma das anteriores" fica no fim.
   pinnedLastOptionIdsJson String @default("[]")
 
+  /// Só as subquestões que **fogem do padrão** (ADR 0012): sem linha, a subquestão entra e divide
+  /// os pontos do item por igual com as outras.
+  subquestions AssessmentItemSubquestion[]
+
   @@unique([sectionId, questionId])
   @@index([sectionId, sortKey])
   @@map("assessment_items")
+}
+
+/// O que o item da avaliação diz de uma subquestão da questão (ADR 0012).
+///
+/// Por exceção: a subquestão livre que não se mexeu não tem linha, e entra com a parte igual dos
+/// pontos do item. A linha existe para **tirar** a subquestão livre da prova (`included = false`)
+/// ou para dar a ela uma pontuação própria (`points`). A presa nunca sai — a regra é do domínio,
+/// e esta tabela não a deixa de pé nem a derruba.
+///
+/// `subquestionId` é o id da `Question` da subquestão, **sem chave estrangeira**, como o
+/// `questionId` das tabelas da variante: a prova já montada não pode impedir a lixeira nem
+/// desaparecer junto com a questão.
+model AssessmentItemSubquestion {
+  id     String         @id @default(uuid())
+  itemId String
+  item   AssessmentItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  subquestionId String
+  included      Boolean @default(true)
+  /// Pontos próprios da subquestão. Nulo: a parte igual do que sobra do item.
+  points        Float?
+
+  @@unique([itemId, subquestionId])
+  @@map("assessment_item_subquestions")
 }
 
 /// Uma impressão sorteada da avaliação.
@@ -940,8 +979,11 @@ model AssessmentVariant {
   label String
   seed  Int
 
-  shuffleQuestions Boolean @default(true)
-  shuffleOptions   Boolean @default(true)
+  shuffleQuestions    Boolean @default(true)
+  shuffleOptions      Boolean @default(true)
+  /// Embaralha as subquestões **livres** das questões-pai embaralháveis (ADR 0012). Por padrão
+  /// não: a ordem das letras é a do livro.
+  shuffleSubquestions Boolean @default(false)
 
   createdAt DateTime @default(now())
 
@@ -960,7 +1002,8 @@ model AssessmentVariantQuestion {
   /// Posição na prova impressa, começando em 1.
   position   Int
 
-  options AssessmentVariantOptionMap[]
+  options      AssessmentVariantOptionMap[]
+  subquestions AssessmentVariantSubquestionMap[]
 
   @@unique([variantId, questionId])
   @@index([variantId, position])
@@ -983,6 +1026,29 @@ model AssessmentVariantOptionMap {
 
   @@unique([variantQuestionId, optionId])
   @@map("assessment_variant_option_maps")
+}
+
+/// A ordem impressa das subquestões de uma questão-pai, **por pai** — análogo do mapa de
+/// alternativas (ADR 0012). `subquestionId` → rótulo que saiu impresso.
+///
+/// Guarda a ordem sorteada porque a seed só a reproduz enquanto a questão tiver exatamente as
+/// mesmas subquestões, e a prova impressa não muda junto. `parentQuestionId` diz de quem ela é: a
+/// subquestão pode ter subquestões, e cada pai tem a sua ordem. Sem chave estrangeira para a
+/// questão, pelo mesmo motivo do `questionId` de `AssessmentVariantQuestion`.
+model AssessmentVariantSubquestionMap {
+  id                String                    @id @default(uuid())
+  variantQuestionId String
+  variantQuestion   AssessmentVariantQuestion @relation(fields: [variantQuestionId], references: [id], onDelete: Cascade)
+
+  parentQuestionId String
+  subquestionId    String
+  /// O rótulo como saiu impresso: `a)`, `II.`…
+  displayedLabel   String
+  position         Int
+
+  @@unique([variantQuestionId, subquestionId])
+  @@index([variantQuestionId, parentQuestionId, position])
+  @@map("assessment_variant_subquestion_maps")
 }
 
 /// Apresentação, separada do conteúdo.

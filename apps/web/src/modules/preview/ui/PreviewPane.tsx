@@ -8,6 +8,8 @@ import { buildPreviewModel, type PreviewSource } from "@modules/preview/domain/b
 import {
   PREVIEW_DISCLAIMER,
   type PreviewBlock,
+  type PreviewOption,
+  type PreviewSubquestion,
   type SourceRange,
 } from "@modules/preview/domain/preview-model";
 
@@ -105,7 +107,8 @@ export function PreviewPane({ source, cursor = null, onPick, figureSrc }: Previe
     model.options.length === 0 &&
     model.solution.length === 0 &&
     model.answer.length === 0 &&
-    model.complement.length === 0;
+    model.complement.length === 0 &&
+    (model.subquestions?.length ?? 0) === 0;
 
   return (
     <FigureSourceContext.Provider value={figureSrc ?? null}>
@@ -170,37 +173,11 @@ export function PreviewPane({ source, cursor = null, onPick, figureSrc }: Previe
                   : {})}
               />
 
-              {model.options.length > 0 && (
-                <ol
-                  style={{
-                    listStyle: "none",
-                    margin: "var(--space-4) 0 0",
-                    padding: 0,
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "var(--space-2)",
-                  }}
-                >
-                  {model.options.map((option) => (
-                    <li key={option.letter} style={{ display: "flex", gap: "var(--space-2)" }}>
-                      <span
-                        style={{
-                          fontFamily: "var(--font-mono)",
-                          color: option.isCorrect ? "var(--ok)" : "var(--text-secondary)",
-                          fontWeight: option.isCorrect
-                            ? "var(--weight-medium)"
-                            : "var(--weight-regular)",
-                        }}
-                      >
-                        {option.letter})
-                      </span>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <PreviewBlocks blocks={option.blocks} />
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              )}
+              {/* As subquestões vêm logo depois do enunciado, antes das alternativas do pai: é a
+                ordem da compilação (ADR 0012), e o preview não pode contar outra. */}
+              {model.subquestions && <SubquestionList items={model.subquestions} />}
+
+              <OptionList options={model.options} />
 
               <Section
                 title={QUESTION_FIELD_LABELS.solutionLatex}
@@ -226,11 +203,129 @@ export function PreviewPane({ source, cursor = null, onPick, figureSrc }: Previe
                   ? { onPick: (range: SourceRange) => onPick("complement", range.from) }
                   : {})}
               />
+
+              {/* A resposta de cada filha, depois da do pai, sob o rótulo dela. */}
+              {model.subquestions &&
+                answersOf(model.subquestions, []).map((entry) => (
+                  <SubquestionAnswers key={entry.path} entry={entry} />
+                ))}
             </>
           )}
         </div>
       </section>
     </FigureSourceContext.Provider>
+  );
+}
+
+function OptionList({ options }: { readonly options: readonly PreviewOption[] }) {
+  if (options.length === 0) return null;
+
+  return (
+    <ol
+      style={{
+        listStyle: "none",
+        margin: "var(--space-4) 0 0",
+        padding: 0,
+        display: "flex",
+        flexDirection: "column",
+        gap: "var(--space-2)",
+      }}
+    >
+      {options.map((option) => (
+        <li key={option.letter} style={{ display: "flex", gap: "var(--space-2)" }}>
+          <span
+            style={{
+              fontFamily: "var(--font-mono)",
+              color: option.isCorrect ? "var(--ok)" : "var(--text-secondary)",
+              fontWeight: option.isCorrect ? "var(--weight-medium)" : "var(--weight-regular)",
+            }}
+          >
+            {option.letter})
+          </span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <PreviewBlocks blocks={option.blocks} />
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** As subquestões como lista, com o rótulo projetado; a filha pode ter filhas. */
+function SubquestionList({ items }: { readonly items: readonly PreviewSubquestion[] }) {
+  if (items.length === 0) return null;
+
+  return (
+    <ol
+      aria-label="Subquestões"
+      style={{
+        listStyle: "none",
+        margin: "var(--space-4) 0 0",
+        padding: 0,
+        display: "flex",
+        flexDirection: "column",
+        gap: "var(--space-3)",
+      }}
+    >
+      {items.map((item) => (
+        <li key={item.label} style={{ display: "flex", gap: "var(--space-2)" }}>
+          <span style={{ fontFamily: "var(--font-mono)", color: "var(--text-secondary)" }}>
+            {item.label}
+          </span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <PreviewBlocks blocks={item.statement} />
+            {item.subquestions && <SubquestionList items={item.subquestions} />}
+            <OptionList options={item.options} />
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Resolução, resposta e complemento de uma subquestão, sob o caminho de rótulos dela. */
+interface SubquestionAnswerEntry {
+  /** `II.` ou, na neta, `II. a)`. */
+  readonly path: string;
+  readonly solution: readonly PreviewBlock[];
+  readonly answer: readonly PreviewBlock[];
+  readonly complement: readonly PreviewBlock[];
+}
+
+/** Em ordem de leitura: a filha, depois as filhas dela. Quem não tem nada a dizer não entra. */
+function answersOf(
+  items: readonly PreviewSubquestion[],
+  path: readonly string[],
+): readonly SubquestionAnswerEntry[] {
+  return items.flatMap((item) => {
+    const here = [...path, item.label];
+    const own: SubquestionAnswerEntry = {
+      path: here.join(" "),
+      solution: item.solution,
+      answer: item.answer,
+      complement: item.complement,
+    };
+    const hasOwn = item.solution.length + item.answer.length + item.complement.length > 0;
+    return [...(hasOwn ? [own] : []), ...answersOf(item.subquestions ?? [], here)];
+  });
+}
+
+function SubquestionAnswers({ entry }: { readonly entry: SubquestionAnswerEntry }) {
+  return (
+    <>
+      <Section
+        title={`${entry.path} · ${QUESTION_FIELD_LABELS.solutionLatex}`}
+        blocks={entry.solution}
+      />
+      <Section
+        title={`${entry.path} · ${QUESTION_FIELD_LABELS.answerLatex}`}
+        blocks={entry.answer}
+      />
+      <Section
+        title={`${entry.path} · ${QUESTION_FIELD_LABELS.complementLatex}`}
+        blocks={entry.complement}
+      />
+    </>
   );
 }
 

@@ -79,18 +79,23 @@ const NO_TIMESTAMPS = new Set([
   // Partes de uma variante, que já é imutável e datada.
   "AssessmentVariantQuestion",
   "AssessmentVariantOptionMap",
+  // O que o item diz de uma subquestão, e a ordem impressa delas (ADR 0012): mesma razão.
+  "AssessmentItemSubquestion",
+  "AssessmentVariantSubquestionMap",
 ]);
 
-describe("o schema tem os 29 modelos esperados", () => {
+describe("o schema tem os 31 modelos esperados", () => {
   it("nenhum foi perdido nem acrescentado sem passar por aqui", () => {
     expect(models.map((m) => m.name).sort()).toEqual([
       "AgentRun",
       "Assessment",
       "AssessmentItem",
+      "AssessmentItemSubquestion",
       "AssessmentSection",
       "AssessmentVariant",
       "AssessmentVariantOptionMap",
       "AssessmentVariantQuestion",
+      "AssessmentVariantSubquestionMap",
       "Asset",
       "Author",
       "DocumentNode",

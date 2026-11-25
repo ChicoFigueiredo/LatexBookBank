@@ -82,7 +82,16 @@ export async function readWorkspaceForExport(
               sortKey: true,
               items: {
                 orderBy: { sortKey: "asc" },
-                select: { questionId: true, sortKey: true, points: true, pinnedLastOptionIdsJson: true },
+                select: {
+                  questionId: true,
+                  sortKey: true,
+                  points: true,
+                  pinnedLastOptionIdsJson: true,
+                  subquestions: {
+                    orderBy: { subquestionId: "asc" },
+                    select: { subquestionId: true, included: true, points: true },
+                  },
+                },
               },
             },
           },
@@ -93,6 +102,7 @@ export async function readWorkspaceForExport(
               seed: true,
               shuffleQuestions: true,
               shuffleOptions: true,
+              shuffleSubquestions: true,
               createdAt: true,
               questions: {
                 orderBy: { position: "asc" },
@@ -102,6 +112,15 @@ export async function readWorkspaceForExport(
                   options: {
                     orderBy: { position: "asc" },
                     select: { optionId: true, displayedLabel: true, position: true },
+                  },
+                  subquestions: {
+                    orderBy: [{ parentQuestionId: "asc" }, { position: "asc" }],
+                    select: {
+                      parentQuestionId: true,
+                      subquestionId: true,
+                      displayedLabel: true,
+                      position: true,
+                    },
                   },
                 },
               },
@@ -181,6 +200,9 @@ export async function readWorkspaceForExport(
                   answerLatex: true,
                   complementLatex: true,
                   originalLatex: true,
+                  instructionsLatex: true,
+                  shuffleSubquestions: true,
+                  boundToParent: true,
                   difficulty: true,
                   year: true,
                   board: true,
@@ -296,6 +318,11 @@ export async function readWorkspaceForExport(
           sortKey: item.sortKey,
           points: item.points,
           pinnedLastOptionIds: parseIds(item.pinnedLastOptionIdsJson),
+          subquestions: item.subquestions.map((entry) => ({
+            questionId: entry.subquestionId,
+            included: entry.included,
+            points: entry.points,
+          })),
         })),
       })),
       variants: assessment.variants.map((variant) => ({

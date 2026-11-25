@@ -9,6 +9,10 @@ import {
 import type { QuestionForPlugin } from "@modules/questions/domain/question-type-plugin";
 import { pluginFor } from "@modules/questions/domain/question-type-plugin";
 import { isQuestionType } from "@modules/questions/domain/question-type";
+import {
+  composeWithSubquestions,
+  type SubquestionAccess,
+} from "@modules/questions/domain/subquestion-latex";
 
 import type { RenderProfile } from "@latexbookbank/render-contract";
 
@@ -48,6 +52,17 @@ export interface QuestionForRender extends Omit<QuestionForPlugin, "type"> {
    * de ler o banco — quer dizer, decidir em nome de quem importou o que a questão é.
    */
   readonly type: string;
+  /**
+   * O rótulo que o livro imprimiu para esta questão, quando ela é subquestão (`originalLabel` do
+   * nó). Só serve para descobrir o estilo do rótulo das irmãs — a letra impressa é projeção da
+   * ordem.
+   */
+  readonly originalLabel?: string | null;
+  /**
+   * As subquestões, em ordem (ADR 0012). Cada uma é uma questão inteira, com as dela. Ausente ou
+   * vazio, a questão compila como sempre compilou.
+   */
+  readonly subquestions?: readonly QuestionForRender[];
 }
 
 export interface BuildBundleInput {
@@ -73,10 +88,7 @@ export type RenderSourceField = QuestionLatexSpan["origin"];
  * razoável. "Razoável" aqui é enunciado, alternativas e — quando pedido — resolução, resposta e
  * complemento.
  */
-function fallbackBlocks(input: BuildBundleInput): QuestionLatexBlock[] {
-  const { question } = input;
-  const withSolution = input.includeSolution === true;
-
+function fallbackBlocks(question: QuestionForRender, withSolution: boolean): QuestionLatexBlock[] {
   const blocks: QuestionLatexBlock[] = [block("statementLatex", question.statementLatex)];
 
   if (question.options.length > 0) {
@@ -120,23 +132,37 @@ function fallbackBlocks(input: BuildBundleInput): QuestionLatexBlock[] {
   return blocks;
 }
 
-/** Os blocos do tipo, ou os do fallback quando o tipo ainda não tem plugin. */
-function blocksFor(input: BuildBundleInput): readonly QuestionLatexBlock[] {
-  const { question } = input;
+/** Os blocos do tipo, ou os do fallback quando o tipo ainda não tem plugin — sem as filhas. */
+function ownBlocks(
+  question: QuestionForRender,
+  includeSolution: boolean,
+): readonly QuestionLatexBlock[] {
   const { type } = question;
 
   // Tipo fora do vocabulário não é erro aqui: o import do legado pode trazer um, e o produto
   // precisa compilar a questão em vez de recusá-la (mesma regra da validação, que o chama de
   // `UNVALIDATED` em vez de `INVALID`).
-  if (!isQuestionType(type)) return fallbackBlocks(input);
+  if (!isQuestionType(type)) return fallbackBlocks(question, includeSolution);
 
   const plugin = pluginFor(type);
-  if (plugin === null) return fallbackBlocks(input);
+  if (plugin === null) return fallbackBlocks(question, includeSolution);
 
   return plugin.buildLatexBlocks(
     { ...question, type },
-    { ...(input.includeSolution === true ? { includeSolution: true } : {}) },
+    { ...(includeSolution ? { includeSolution: true } : {}) },
   );
+}
+
+/** Como a montagem das subquestões lê uma questão da compilação. */
+const SUBQUESTIONS: SubquestionAccess<QuestionForRender> = {
+  children: (question) => question.subquestions ?? [],
+  originalLabel: (question) => question.originalLabel ?? null,
+  blocks: ownBlocks,
+};
+
+/** Os blocos da questão **e das filhas**: a questão-pai inclui as dela, em ordem (ADR 0012). */
+function blocksFor(input: BuildBundleInput): readonly QuestionLatexBlock[] {
+  return composeWithSubquestions(input.question, SUBQUESTIONS, input.includeSolution === true);
 }
 
 export function buildRenderBundle(input: BuildBundleInput): RenderBundle {

@@ -23,6 +23,19 @@ export interface AssessmentItemRecord {
   readonly questionId: string;
   readonly points: number | null;
   readonly pinnedLastOptionIds: readonly string[];
+  /**
+   * O que o item diz das subquestões da questão (ADR 0012), só por exceção: a livre que fica de
+   * fora, ou a que tem pontos próprios. Sem linha, a subquestão entra e divide os pontos do item
+   * por igual. A montagem da prova que lê isto é de outra fase; aqui o dado só chega.
+   */
+  readonly subquestions?: readonly ItemSubquestionRecord[];
+}
+
+export interface ItemSubquestionRecord {
+  /** O id da `Question` da subquestão. */
+  readonly subquestionId: string;
+  readonly included: boolean;
+  readonly points: number | null;
 }
 
 export interface AssessmentRecord {

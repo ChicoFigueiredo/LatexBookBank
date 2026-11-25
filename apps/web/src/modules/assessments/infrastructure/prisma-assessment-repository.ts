@@ -86,7 +86,12 @@ export async function findAssessment(assessmentId: string): Promise<AssessmentRe
         select: {
           items: {
             orderBy: { sortKey: "asc" },
-            select: { questionId: true, points: true, pinnedLastOptionIdsJson: true },
+            select: {
+              questionId: true,
+              points: true,
+              pinnedLastOptionIdsJson: true,
+              subquestions: { select: { subquestionId: true, included: true, points: true } },
+            },
           },
         },
       },
@@ -105,6 +110,8 @@ export async function findAssessment(assessmentId: string): Promise<AssessmentRe
         questionId: item.questionId,
         points: item.points,
         pinnedLastOptionIds: parseIds(item.pinnedLastOptionIdsJson),
+        // Só quando há exceção: o item comum segue com a forma de sempre.
+        ...(item.subquestions.length > 0 ? { subquestions: item.subquestions } : {}),
       })),
     ),
   };
@@ -228,7 +235,23 @@ export async function variantLabelsOf(assessmentId: string): Promise<readonly st
 export async function saveVariant(
   assessmentId: string,
   variant: Variant,
-  spec: { shuffleQuestions: boolean; shuffleOptions: boolean },
+  spec: {
+    shuffleQuestions: boolean;
+    shuffleOptions: boolean;
+    /** Padrão: não. Quem sorteia as subquestões é a montagem da prova (outra fase). */
+    shuffleSubquestions?: boolean;
+    /**
+     * A ordem impressa das subquestões, por pai — o análogo do mapa de alternativas. Guardada
+     * porque a seed só a reproduz enquanto a questão tiver as mesmas subquestões.
+     */
+    subquestionOrders?: readonly {
+      readonly questionId: string;
+      readonly parentQuestionId: string;
+      readonly subquestionId: string;
+      readonly displayedLabel: string;
+      readonly position: number;
+    }[];
+  },
 ): Promise<{ id: string }> {
   return prisma.$transaction(async (tx) => {
     await tx.assessmentVariant.deleteMany({ where: { assessmentId, label: variant.label } });
@@ -240,6 +263,7 @@ export async function saveVariant(
         seed: variant.seed,
         shuffleQuestions: spec.shuffleQuestions,
         shuffleOptions: spec.shuffleOptions,
+        shuffleSubquestions: spec.shuffleSubquestions ?? false,
       },
       select: { id: true },
     });
@@ -258,6 +282,21 @@ export async function saveVariant(
           position: position + 1,
         })),
       });
+
+      const orders = (spec.subquestionOrders ?? []).filter(
+        (order) => order.questionId === question.questionId,
+      );
+      if (orders.length > 0) {
+        await tx.assessmentVariantSubquestionMap.createMany({
+          data: orders.map((order) => ({
+            variantQuestionId: variantQuestion.id,
+            parentQuestionId: order.parentQuestionId,
+            subquestionId: order.subquestionId,
+            displayedLabel: order.displayedLabel,
+            position: order.position,
+          })),
+        });
+      }
     }
 
     return created;

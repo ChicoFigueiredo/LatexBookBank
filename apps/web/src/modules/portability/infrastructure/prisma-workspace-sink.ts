@@ -213,6 +213,9 @@ export async function writeImportedWorkspace(
                     answerLatex: question.answerLatex,
                     complementLatex: question.complementLatex,
                     originalLatex: question.originalLatex,
+                    instructionsLatex: question.instructionsLatex,
+                    shuffleSubquestions: question.shuffleSubquestions,
+                    boundToParent: question.boundToParent,
                     difficulty: question.difficulty,
                     year: question.year,
                     board: question.board,
@@ -360,6 +363,14 @@ export async function writeImportedWorkspace(
               pinnedLastOptionIdsJson: JSON.stringify(
                 item.pinnedLastOptionIds.flatMap((id) => idOf.get(id) ?? []),
               ),
+              subquestions: {
+                create: item.subquestions.flatMap((entry) => {
+                  const subquestionId = idOf.get(entry.questionId);
+                  return subquestionId === undefined
+                    ? []
+                    : [{ subquestionId, included: entry.included, points: entry.points }];
+                }),
+              },
             },
           });
         }
@@ -373,6 +384,7 @@ export async function writeImportedWorkspace(
             seed: variant.seed,
             shuffleQuestions: variant.shuffleQuestions,
             shuffleOptions: variant.shuffleOptions,
+            shuffleSubquestions: variant.shuffleSubquestions,
             createdAt: new Date(variant.createdAt),
           },
           select: { id: true },
@@ -391,6 +403,22 @@ export async function writeImportedWorkspace(
                   return optionId === undefined
                     ? []
                     : [{ optionId, displayedLabel: option.displayedLabel, position: option.position }];
+                }),
+              },
+              subquestions: {
+                create: entry.subquestions.flatMap((map) => {
+                  const parentQuestionId = idOf.get(map.parentQuestionId);
+                  const subquestionId = idOf.get(map.subquestionId);
+                  return parentQuestionId === undefined || subquestionId === undefined
+                    ? []
+                    : [
+                        {
+                          parentQuestionId,
+                          subquestionId,
+                          displayedLabel: map.displayedLabel,
+                          position: map.position,
+                        },
+                      ];
                 }),
               },
             },

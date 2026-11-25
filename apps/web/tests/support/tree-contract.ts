@@ -9,7 +9,11 @@ import {
   renameNode,
   restoreNode,
 } from "@modules/document-tree/application/mutate-tree";
-import { CyclicMoveError, NodeNotFoundError } from "@modules/document-tree/domain/tree-mutations";
+import {
+  CyclicMoveError,
+  InvalidChildKindError,
+  NodeNotFoundError,
+} from "@modules/document-tree/domain/tree-mutations";
 
 /**
  * O contrato da árvore: as regras de `mutate-tree` vistas só pelas portas.
@@ -351,6 +355,161 @@ export function contratoDaArvore(nome: string, bancada: () => Bancada): void {
         await duplicateNode(b.deps, pub, sub1, { kind: "lastChild", parentId: sec2 });
 
         expect((await filhos(sec2)).map((row) => row.title)).toEqual(["Sub (cópia)"]);
+      });
+    });
+
+    describe("subquestões — o filho de uma questão só pode ser questão (ADR 0012)", () => {
+      /**
+       * cap1 ─ q1 ─ qa
+       *            ├ qb ─ qba
+       *            └ qc
+       *      └ sec1
+       */
+      async function comQuestoes(b: Bancada) {
+        const base = await livro(b);
+        const criar = (kind: "QUESTION" | "SECTION" | "CONTENT", title: string, parentId: string) =>
+          createNode(b.deps, {
+            publicationId: base.pub,
+            kind,
+            title,
+            placement: { kind: "lastChild", parentId },
+          });
+
+        const q1 = await criar("QUESTION", "Q1", base.cap1);
+        const qa = await criar("QUESTION", "Qa", q1);
+        const qb = await criar("QUESTION", "Qb", q1);
+        const qc = await criar("QUESTION", "Qc", q1);
+        const qba = await criar("QUESTION", "Qba", qb);
+        return { ...base, q1, qa, qb, qc, qba };
+      }
+
+      it("a questão tem filhas em ordem, e a neta fica sob a filha", async () => {
+        const b = bancada();
+        const { q1, qb, qba, filhos } = await comQuestoes(b);
+
+        expect((await filhos(q1)).map((row) => row.title)).toEqual(["Qa", "Qb", "Qc"]);
+        expect((await filhos(qb)).map((row) => row.id)).toEqual([qba]);
+      });
+
+      it("recusa criar um nó que não é questão dentro de questão, sem gravar nada", async () => {
+        const b = bancada();
+        const { pub, q1, qa, arvore } = await comQuestoes(b);
+        const antes = await arvore();
+
+        for (const kind of ["SECTION", "CONTENT", "FIGURE", "EXAMPLE"] as const) {
+          await expect(
+            createNode(b.deps, {
+              publicationId: pub,
+              kind,
+              title: "Intruso",
+              placement: { kind: "lastChild", parentId: q1 },
+            }),
+          ).rejects.toThrow(InvalidChildKindError);
+        }
+        // Criar como irmão de uma subquestão é criar dentro da questão-pai: a mesma regra.
+        await expect(
+          createNode(b.deps, {
+            publicationId: pub,
+            kind: "SECTION",
+            title: "Intruso",
+            placement: { kind: "after", siblingId: qa },
+          }),
+        ).rejects.toThrow(InvalidChildKindError);
+        expect(await arvore()).toEqual(antes);
+      });
+
+      it("recusa mover um não-questão para dentro de questão", async () => {
+        const b = bancada();
+        const { pub, q1, sec2, sub1, arvore } = await comQuestoes(b);
+        const antes = await arvore();
+
+        await expect(
+          moveNode(b.deps, pub, sec2, { kind: "lastChild", parentId: q1 }),
+        ).rejects.toThrow(InvalidChildKindError);
+        // Subárvore inteira: uma subseção também não entra.
+        await expect(
+          moveNode(b.deps, pub, sub1, { kind: "firstChild", parentId: q1 }),
+        ).rejects.toThrow(InvalidChildKindError);
+        expect(await arvore()).toEqual(antes);
+      });
+
+      it("move uma questão para dentro de outra (vira subquestão) e de volta para o capítulo", async () => {
+        const b = bancada();
+        const { pub, cap1, q1, qc, sec1, no, filhos } = await comQuestoes(b);
+        const solta = await createNode(b.deps, {
+          publicationId: pub,
+          kind: "QUESTION",
+          title: "Solta",
+          placement: { kind: "lastChild", parentId: sec1 },
+        });
+
+        await moveNode(b.deps, pub, solta, { kind: "lastChild", parentId: q1 });
+        expect((await filhos(q1)).map((row) => row.title)).toEqual(["Qa", "Qb", "Qc", "Solta"]);
+
+        await moveNode(b.deps, pub, qc, { kind: "lastChild", parentId: cap1 });
+        expect((await no(qc))!.parentId).toBe(cap1);
+      });
+
+      it("reordenar as filhas muda a ordem — e só ela", async () => {
+        const b = bancada();
+        const { pub, q1, qa, qc, filhos } = await comQuestoes(b);
+
+        await moveNode(b.deps, pub, qc, { kind: "before", siblingId: qa });
+
+        expect((await filhos(q1)).map((row) => row.title)).toEqual(["Qc", "Qa", "Qb"]);
+      });
+
+      it("recusa mover a questão para dentro da própria filha", async () => {
+        const b = bancada();
+        const { pub, q1, qba } = await comQuestoes(b);
+
+        await expect(
+          moveNode(b.deps, pub, q1, { kind: "lastChild", parentId: qba }),
+        ).rejects.toThrow(CyclicMoveError);
+      });
+
+      it("excluir a questão leva a subárvore; restaurar a devolve inteira, no lugar", async () => {
+        const b = bancada();
+        const { pub, q1, qa, qb, qc, qba, filhos, lixeira } = await comQuestoes(b);
+
+        const removidos = await deleteNode(b.deps, pub, q1);
+        expect([...removidos].sort()).toEqual([q1, qa, qb, qc, qba].sort());
+        expect(await lixeira()).toEqual([q1, qa, qb, qc, qba].sort());
+
+        const voltaram = await restoreNode(b.deps, pub, q1);
+        expect([...voltaram].sort()).toEqual([q1, qa, qb, qc, qba].sort());
+        expect((await filhos(q1)).map((row) => row.title)).toEqual(["Qa", "Qb", "Qc"]);
+        expect((await filhos(qb)).map((row) => row.id)).toEqual([qba]);
+      });
+
+      it("a subquestão excluída sozinha volta sozinha, se o pai está vivo; sem o pai, recusa", async () => {
+        const b = bancada();
+        const { pub, q1, qa, qb, qba, filhos } = await comQuestoes(b);
+
+        await deleteNode(b.deps, pub, qa);
+        expect((await filhos(q1)).map((row) => row.title)).toEqual(["Qb", "Qc"]);
+        await restoreNode(b.deps, pub, qa);
+        expect((await filhos(q1)).map((row) => row.title)).toEqual(["Qa", "Qb", "Qc"]);
+
+        await deleteNode(b.deps, pub, qb);
+        await expect(restoreNode(b.deps, pub, qba)).rejects.toThrow();
+      });
+
+      it("duplicar a questão copia as filhas; duplicar para dentro de questão só vale com questão", async () => {
+        const b = bancada();
+        const { pub, q1, qa, sec2, filhos, arvore } = await comQuestoes(b);
+
+        const copia = await duplicateNode(b.deps, pub, q1, { kind: "after", siblingId: q1 });
+        expect((await filhos(copia)).map((row) => row.title)).toEqual(["Qa", "Qb", "Qc"]);
+
+        const antes = await arvore();
+        await expect(
+          duplicateNode(b.deps, pub, sec2, { kind: "lastChild", parentId: q1 }),
+        ).rejects.toThrow(InvalidChildKindError);
+        expect(await arvore()).toEqual(antes);
+
+        const outra = await duplicateNode(b.deps, pub, qa, { kind: "lastChild", parentId: q1 });
+        expect((await filhos(q1)).map((row) => row.id)).toContain(outra);
       });
     });
 

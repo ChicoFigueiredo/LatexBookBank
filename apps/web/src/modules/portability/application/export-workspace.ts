@@ -51,6 +51,12 @@ export interface RuntimeAssessment {
       readonly sortKey: string;
       readonly points: number | null;
       readonly pinnedLastOptionIds: readonly string[];
+      /** Só as exceções (ADR 0012): `questionId` é o da subquestão. */
+      readonly subquestions: readonly {
+        readonly questionId: string;
+        readonly included: boolean;
+        readonly points: number | null;
+      }[];
     }[];
   }[];
   readonly variants: readonly {
@@ -58,12 +64,19 @@ export interface RuntimeAssessment {
     readonly seed: number;
     readonly shuffleQuestions: boolean;
     readonly shuffleOptions: boolean;
+    readonly shuffleSubquestions: boolean;
     readonly createdAt: string;
     readonly questions: readonly {
       readonly questionId: string;
       readonly position: number;
       readonly options: readonly {
         readonly optionId: string;
+        readonly displayedLabel: string;
+        readonly position: number;
+      }[];
+      readonly subquestions: readonly {
+        readonly parentQuestionId: string;
+        readonly subquestionId: string;
         readonly displayedLabel: string;
         readonly position: number;
       }[];
@@ -153,6 +166,9 @@ export interface RuntimeQuestion {
   readonly answerLatex: string;
   readonly complementLatex: string;
   readonly originalLatex: string | null;
+  readonly instructionsLatex: string | null;
+  readonly shuffleSubquestions: boolean;
+  readonly boundToParent: boolean;
   readonly difficulty: number;
   readonly year: number | null;
   readonly board: string | null;
@@ -224,6 +240,9 @@ export function toPortable(runtime: RuntimeWorkspace): PortableWorkspace {
   };
 }
 
+/** Ordem estável de `ref` (`q-2` antes de `q-10`): a mesma nos dois bancos de um round-trip. */
+const byRef = (a: string, b: string): number => a.localeCompare(b, "en", { numeric: true });
+
 /**
  * A avaliação com as questões e as alternativas trocadas pela `ref` do arquivo.
  *
@@ -257,6 +276,16 @@ function toAssessment(
             sortKey: item.sortKey,
             points: item.points,
             pinnedLastOptions: known(item.pinnedLastOptionIds),
+            // Pela `ref`, e não pelo id do banco: o id é sorteado em cada banco, e duas
+            // exportações do mesmo acervo precisam sair iguais.
+            subquestions: item.subquestions
+              .flatMap((entry) => {
+                const ref = refOf(entry.questionId);
+                return ref === undefined
+                  ? []
+                  : [{ question: ref, included: entry.included, points: entry.points }];
+              })
+              .sort((a, b) => byRef(a.question, b.question)),
           },
         ];
       }),
@@ -266,6 +295,7 @@ function toAssessment(
       seed: variant.seed,
       shuffleQuestions: variant.shuffleQuestions,
       shuffleOptions: variant.shuffleOptions,
+      shuffleSubquestions: variant.shuffleSubquestions,
       createdAt: variant.createdAt,
       questions: variant.questions.flatMap((entry) => {
         const question = refOf(entry.questionId);
@@ -279,6 +309,21 @@ function toAssessment(
               if (ref === undefined) return [];
               return [{ option: ref, displayedLabel: option.displayedLabel, position: option.position }];
             }),
+            subquestions: entry.subquestions
+              .flatMap((map) => {
+                const parent = refOf(map.parentQuestionId);
+                const subquestion = refOf(map.subquestionId);
+                if (parent === undefined || subquestion === undefined) return [];
+                return [
+                  {
+                    parent,
+                    subquestion,
+                    displayedLabel: map.displayedLabel,
+                    position: map.position,
+                  },
+                ];
+              })
+              .sort((a, b) => byRef(a.parent, b.parent) || a.position - b.position),
           },
         ];
       }),
@@ -429,6 +474,9 @@ function toQuestion(question: RuntimeQuestion, mint: RefMinter): PortableQuestio
     answerLatex: question.answerLatex,
     complementLatex: question.complementLatex,
     originalLatex: question.originalLatex,
+    instructionsLatex: question.instructionsLatex,
+    shuffleSubquestions: question.shuffleSubquestions,
+    boundToParent: question.boundToParent,
     difficulty: question.difficulty,
     year: question.year,
     board: question.board,

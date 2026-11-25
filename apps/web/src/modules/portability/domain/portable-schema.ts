@@ -100,6 +100,17 @@ export interface PortableAssessmentSection {
     readonly points: number | null;
     /** As `ref` das alternativas que não se movem no sorteio. */
     readonly pinnedLastOptions: readonly string[];
+    /**
+     * O que o item diz das subquestões da questão (ADR 0012), só por exceção: a que fica de fora
+     * da prova ou a que tem pontos próprios. Entrou na v3 sem subir a versão: o `.lbb` de antes
+     * não o tem, e a leitura o completa com `[]` (todas entram, com a parte igual dos pontos).
+     */
+    readonly subquestions: readonly {
+      /** A `ref` da subquestão. */
+      readonly question: string;
+      readonly included: boolean;
+      readonly points: number | null;
+    }[];
   }[];
 }
 
@@ -109,6 +120,8 @@ export interface PortableVariant {
   readonly seed: number;
   readonly shuffleQuestions: boolean;
   readonly shuffleOptions: boolean;
+  /** Embaralha as subquestões livres (ADR 0012). Completado com `false` num `.lbb` de antes. */
+  readonly shuffleSubquestions: boolean;
   /** ISO 8601: quando a prova foi sorteada — quem corrige quer saber qual impressão é qual. */
   readonly createdAt: string;
   readonly questions: readonly {
@@ -116,6 +129,18 @@ export interface PortableVariant {
     readonly position: number;
     readonly options: readonly {
       readonly option: string;
+      readonly displayedLabel: string;
+      readonly position: number;
+    }[];
+    /**
+     * A ordem impressa das subquestões, por pai (ADR 0012): o análogo do mapa de alternativas.
+     * Completado com `[]` num `.lbb` de antes.
+     */
+    readonly subquestions: readonly {
+      /** A `ref` da questão-pai cuja ordem esta linha descreve. */
+      readonly parent: string;
+      /** A `ref` da subquestão. */
+      readonly subquestion: string;
       readonly displayedLabel: string;
       readonly position: number;
     }[];
@@ -271,6 +296,15 @@ export interface PortableQuestion {
   readonly answerLatex: string;
   readonly complementLatex: string;
   readonly originalLatex: string | null;
+  /**
+   * Da questão-pai (ADR 0012): as instruções para a avaliação e o sinal de embaralhável. E da
+   * subquestão: se é presa. A relação pai-filha em si é a do nó (`parentRef`). Entraram na v3 sem
+   * subir a versão, como a resposta: o `.lbb` de antes não os tem, e a leitura os completa com
+   * `null`, `false` e `false` — a questão daquele backup não tinha subquestões.
+   */
+  readonly instructionsLatex: string | null;
+  readonly shuffleSubquestions: boolean;
+  readonly boundToParent: boolean;
   readonly difficulty: number;
   readonly year: number | null;
   readonly board: string | null;

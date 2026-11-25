@@ -23,10 +23,17 @@
  *
  * `options` não é um campo de texto do editor — é a aba Alternativas —, e o número que a acompanha
  * significa outra coisa: a **alternativa**, não a linha. Dizer isso aqui é mais honesto que
- * devolver um número de linha que não existe.
+ * devolver um número de linha que não existe. `subquestions` é pior ainda: o texto é de **outras**
+ * questões, que têm o próprio editor.
  */
 export type QuestionLatexOrigin =
-  "statementLatex" | "solutionLatex" | "answerLatex" | "complementLatex" | "options";
+  | "statementLatex"
+  | "solutionLatex"
+  | "answerLatex"
+  | "complementLatex"
+  | "options"
+  /** As subquestões (ADR 0012): lista e respostas das filhas, que são outras questões. */
+  | "subquestions";
 
 export interface QuestionLatexBlock {
   readonly origin: QuestionLatexOrigin;

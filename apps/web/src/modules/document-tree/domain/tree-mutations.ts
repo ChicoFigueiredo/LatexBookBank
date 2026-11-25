@@ -1,5 +1,6 @@
 import { generateKeyBetween } from "@/shared/ordering/fractional-index";
 import type { TreeNodeRecord } from "./document-tree-repository";
+import type { NodeKind } from "./node-kind";
 
 /**
  * As regras de mexer na árvore, sem banco no meio.
@@ -26,6 +27,49 @@ export class CyclicMoveError extends Error {
         `o destino está na própria descendência do nó.`,
     );
     this.name = "CyclicMoveError";
+  }
+}
+
+/**
+ * Um nó de tipo que o pai não aceita como filho.
+ *
+ * A subquestão é um nó `QUESTION` filho de outro (ADR 0012), e a regra é de mão única: o filho de
+ * uma questão só pode ser questão. Um capítulo, uma figura ou um exemplo pendurados numa questão
+ * não têm lugar na compilação dela — a questão-pai compila as **filhas** como lista, e o resto
+ * sumiria do PDF sem aviso.
+ */
+export class InvalidChildKindError extends Error {
+  constructor(
+    readonly parentKind: NodeKind,
+    readonly childKind: NodeKind,
+  ) {
+    super(
+      `Um nó de ${parentKind === "QUESTION" ? "questão" : parentKind} só aceita ` +
+        `subquestões como filhas — ${childKind} não pode ficar dentro dele.`,
+    );
+    this.name = "InvalidChildKindError";
+  }
+}
+
+/** O nó de tipo `childKind` pode ser filho de um nó de tipo `parentKind`? */
+export const canHaveChild = (parentKind: NodeKind, childKind: NodeKind): boolean =>
+  parentKind !== "QUESTION" || childKind === "QUESTION";
+
+/**
+ * Recusa pendurar um nó de `childKind` em `parentId`.
+ *
+ * `parentId: null` é a raiz da publicação e aceita tudo. Pai que não está na lista é problema
+ * de quem chama (`resolvePlacement` já o recusa com `NodeNotFoundError`).
+ */
+export function assertChildAllowed(
+  records: readonly TreeNodeRecord[],
+  parentId: string | null,
+  childKind: NodeKind,
+): void {
+  if (parentId === null) return;
+  const parent = records.find((record) => record.id === parentId);
+  if (parent !== undefined && !canHaveChild(parent.kind, childKind)) {
+    throw new InvalidChildKindError(parent.kind, childKind);
   }
 }
 

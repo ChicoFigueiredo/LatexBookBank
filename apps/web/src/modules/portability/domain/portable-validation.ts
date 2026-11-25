@@ -69,6 +69,11 @@ const question = z.object({
   answerLatex: text.default(""),
   complementLatex: text,
   originalLatex: optionalText,
+  // Os três da subquestão (ADR 0012) entraram na v3 sem subir a versão, como a Resposta: o `.lbb`
+  // de antes não os tem, e a questão daquele backup não tinha subquestões.
+  instructionsLatex: optionalText.default(null),
+  shuffleSubquestions: z.boolean().default(false),
+  boundToParent: z.boolean().default(false),
   difficulty: integer,
   year: integer.nullable(),
   board: optionalText,
@@ -142,6 +147,9 @@ const assessment = z.object({
           sortKey: text,
           points: z.number().nullable(),
           pinnedLastOptions: z.array(text),
+          subquestions: z
+            .array(z.object({ question: text, included: z.boolean(), points: z.number().nullable() }))
+            .default([]),
         }),
       ),
     }),
@@ -152,12 +160,23 @@ const assessment = z.object({
       seed: integer,
       shuffleQuestions: z.boolean(),
       shuffleOptions: z.boolean(),
+      shuffleSubquestions: z.boolean().default(false),
       createdAt: iso,
       questions: z.array(
         z.object({
           question: text,
           position: integer,
           options: z.array(z.object({ option: text, displayedLabel: text, position: integer })),
+          subquestions: z
+            .array(
+              z.object({
+                parent: text,
+                subquestion: text,
+                displayedLabel: text,
+                position: integer,
+              }),
+            )
+            .default([]),
         }),
       ),
     }),

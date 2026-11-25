@@ -218,6 +218,9 @@ export function toRuntime(
                   answerLatex: question.answerLatex,
                   complementLatex: question.complementLatex,
                   originalLatex: question.originalLatex,
+                  instructionsLatex: question.instructionsLatex,
+                  shuffleSubquestions: question.shuffleSubquestions,
+                  boundToParent: question.boundToParent,
                   difficulty: question.difficulty,
                   year: question.year,
                   board: question.board,
@@ -282,6 +285,11 @@ export function toRuntime(
             sortKey: item.sortKey,
             points: item.points,
             pinnedLastOptionIds: item.pinnedLastOptions.map(newId),
+            subquestions: item.subquestions.map((entry) => ({
+              questionId: newId(entry.question),
+              included: entry.included,
+              points: entry.points,
+            })),
           })),
         })),
         variants: assessment.variants.map((variant) => ({
@@ -289,6 +297,7 @@ export function toRuntime(
           seed: variant.seed,
           shuffleQuestions: variant.shuffleQuestions,
           shuffleOptions: variant.shuffleOptions,
+          shuffleSubquestions: variant.shuffleSubquestions,
           createdAt: variant.createdAt,
           questions: variant.questions.map((entry) => ({
             questionId: newId(entry.question),
@@ -297,6 +306,12 @@ export function toRuntime(
               optionId: newId(option.option),
               displayedLabel: option.displayedLabel,
               position: option.position,
+            })),
+            subquestions: entry.subquestions.map((map) => ({
+              parentQuestionId: newId(map.parent),
+              subquestionId: newId(map.subquestion),
+              displayedLabel: map.displayedLabel,
+              position: map.position,
             })),
           })),
         })),

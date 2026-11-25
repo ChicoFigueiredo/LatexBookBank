@@ -16,6 +16,9 @@ export interface LocalizacaoDaQuestao {
   } | null;
 }
 
+/** Como o pai se chama na linha. Subquestão tem a questão-pai por pai (ADR 0012). */
+const PARENT_WORD: Readonly<Record<string, string>> = { CHAPTER: "Capítulo", QUESTION: "Questão" };
+
 /**
  * "FME 1 › Capítulo 2" — o livro e o pai imediato.
  *
@@ -37,7 +40,7 @@ export function caminhoDe(node: LocalizacaoDaQuestao | null): string | null {
   const pai =
     node.parent?.title?.trim() ||
     (node.parent?.originalLabel?.trim()
-      ? `${node.parent.kind === "CHAPTER" ? "Capítulo" : "Seção"} ${node.parent.originalLabel}`
+      ? `${PARENT_WORD[node.parent.kind] ?? "Seção"} ${node.parent.originalLabel}`
       : null);
 
   return pai ? `${livro} › ${pai}` : livro;

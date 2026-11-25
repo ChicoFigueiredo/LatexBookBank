@@ -27,7 +27,11 @@ import { InvalidAnchorError } from "@modules/assets/domain/source-anchor";
 import { DeletedAncestorError } from "@modules/document-tree/application/mutate-tree";
 import { InvalidSortKeyError } from "@/shared/ordering/fractional-index";
 import { InvalidNodeBodyError } from "@modules/document-tree/domain/node-body";
-import { CyclicMoveError, NodeNotFoundError } from "@modules/document-tree/domain/tree-mutations";
+import {
+  CyclicMoveError,
+  InvalidChildKindError,
+  NodeNotFoundError,
+} from "@modules/document-tree/domain/tree-mutations";
 import {
   ArchiveTooLargeError,
   CorruptArchiveError,
@@ -223,7 +227,7 @@ const rules = (): readonly ErrorRule[] =>
 
     // Árvore. Ciclo e ancestral excluído são estado, não pedido mal formado.
     on(NodeNotFoundError, 404, "not_found"),
-    on([CyclicMoveError, DeletedAncestorError], 409, "conflict"),
+    on([CyclicMoveError, DeletedAncestorError, InvalidChildKindError], 409, "conflict"),
     // Dois irmãos com a mesma chave (#260): o pedido está certo, o que o recusa é a ordem gravada.
     on(InvalidSortKeyError, 409, "conflict", () => ({
       message: "A ordem destes itens está inconsistente. Mova um deles e tente de novo.",

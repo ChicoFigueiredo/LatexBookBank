@@ -58,12 +58,34 @@ export interface PreviewOption {
   readonly isCorrect: boolean;
 }
 
+/**
+ * Uma subquestão (ADR 0012): uma questão inteira, com o rótulo que a ordem lhe dá.
+ *
+ * O rótulo é **projeção da ordem** — `a)`, `II.` —, calculado por `projectLabel`, e nunca o que o
+ * livro imprimiu. Recursiva: a subquestão pode ter as suas.
+ */
+export interface PreviewSubquestion {
+  readonly label: string;
+  readonly statement: readonly PreviewBlock[];
+  readonly options: readonly PreviewOption[];
+  readonly solution: readonly PreviewBlock[];
+  readonly answer: readonly PreviewBlock[];
+  readonly complement: readonly PreviewBlock[];
+  readonly subquestions?: readonly PreviewSubquestion[];
+}
+
 export interface PreviewModel {
   readonly statement: readonly PreviewBlock[];
   readonly options: readonly PreviewOption[];
   readonly solution: readonly PreviewBlock[];
   readonly answer: readonly PreviewBlock[];
   readonly complement: readonly PreviewBlock[];
+  /**
+   * As filhas da questão-pai, em ordem. Ausente quando não há: o preview da questão comum não
+   * muda. A lista aparece depois do enunciado; a resolução e a resposta de cada uma, no fim, sob o
+   * rótulo dela.
+   */
+  readonly subquestions?: readonly PreviewSubquestion[];
 }
 
 /** O aviso da spec §11, permanente na tela. */

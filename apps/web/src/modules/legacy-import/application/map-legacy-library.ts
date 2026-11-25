@@ -159,6 +159,10 @@ function toPortableNodes(
           answerLatex: "",
           complementLatex: cite(renames, row.latexComplemento),
           originalLatex: blankToNull(row.latexOrigin),
+          // O legado não tem subquestão: nasce sem instruções, sem embaralhar e livre.
+          instructionsLatex: null,
+          shuffleSubquestions: false,
+          boundToParent: false,
           difficulty,
           year: row.Ano,
           board: blankToNull(row.Banca),
