@@ -1732,8 +1732,9 @@ ITEM/SUBITEM do [ADR 0002](../adr/0002-tipos-do-scan-no-acervo.md), e o glossár
   `/mnt/bak/LatexBookBank/2026-11-25/`: banco e storage antes de tudo, mais
   `antes-subquestoes-vol1.db` e `antes-subquestoes-demais.db`.
 - **As respostas de julgamento** ("b, d: falsas; a, c: verdadeiras", "V, F, F, V") são repartidas
-  pelas filhas (`scripts/resplit-answers.ts`). A aplicação no acervo estava pendente ao escrever
-  isto; o ensaio resolveu 9 dos 107 pais a revisar.
+  pelas filhas (`scripts/resplit-answers.ts`): só quando toda letra recebe exatamente um valor.
+  No acervo, resolveu 9 dos 107 pais a revisar; os outros são listas sem valor ("a, b, c, f"),
+  sim/não ou resposta com figura, e ficam para a mão de propósito.
 - **A avaliação.** A prova leva o pai inteiro: a livre pode sair, a presa não. Os pontos são
   distribuíveis pelas filhas. A variante ganha "Embaralhar subquestões", numa segunda passada do
   PRNG — as variantes antigas não mudam. A subquestão de múltipla escolha tem alternativas, e a
@@ -1752,7 +1753,13 @@ ITEM/SUBITEM do [ADR 0002](../adr/0002-tipos-do-scan-no-acervo.md), e o glossár
 - **Operação.** `AI_MODEL` do `.env.local` passou de `qwen3-coder:30b` (não instalado) para
   `qwen3:14b`, o mesmo do projeto DAG/Acervo Digital. No E2E, 2 specs novos (`subquestoes.spec.ts`)
   e o `scan.spec.ts` ajustado; 4 timeouts de cold start do `next dev` passaram ao repetir.
-- **Em andamento:** o emparelhamento figura↔letra por visão (`scripts/match-subquestion-figures.ts`).
+- **Figura e letra por visão** (`scripts/match-subquestion-figures.ts`). Quando as figuras não
+  vinham na ordem das letras, a página vai ao gemma3 com uma caixa numerada em cada figura, e ele
+  devolve os pares. Só vale emparelhamento completo; o texto é reescrito com cada figura junto da
+  sua letra e o divisor faz o resto. No acervo: 70 das questões a revisar eram de figura; 29
+  resolvidas (25 de enunciado, 4 de resposta), conferidas a olho em 10 recortes; 41 ficaram porque
+  o número de figuras não bate com o de letras (figura do enunciado misturada às das letras).
+- **Depois das duas correções**, 161 questões seguem com `subquestoes-revisar`.
 
 ---
 

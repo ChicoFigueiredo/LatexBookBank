@@ -2056,11 +2056,11 @@ filho da questão-pai, livre ou presa. A ordem é a da letra do livro.
   desenha; a árvore não deixa a linha da subquestão comer a matemática
 - ✅ E2E: `subquestoes.spec.ts` (2 specs) e `scan.spec.ts` ajustado, que conta as filhas à parte
 - ✅ `AI_MODEL` do `.env.local`: de `qwen3-coder:30b` (não instalado) para `qwen3:14b`
-- [ ] Aplicar `scripts/resplit-answers.ts` no acervo: reparte as respostas de julgamento ("b, d:
+- ✅ Aplicar `scripts/resplit-answers.ts` no acervo: reparte as respostas de julgamento ("b, d:
   falsas; a, c: verdadeiras", "V, F, F, V") pelas filhas *(o ensaio resolveu 9 dos 107 pais a
   revisar)*
-- [ ] Revisar as 199 questões com a tag `subquestoes-revisar`
-- [ ] Emparelhar figura e letra por visão (`scripts/match-subquestion-figures.ts`) *(em andamento)*
+- [ ] Revisar as 161 questões que seguem com a tag `subquestoes-revisar` (eram 199; a visão e as respostas de julgamento resolveram 38)
+- ✅ Emparelhar figura e letra por visão (`scripts/match-subquestion-figures.ts`): 29 resolvidas; 41 com número de figuras diferente do de letras ficam para a mão
 - [ ] Ligar o gabarito dos vestibulares às questões: cerca de 1.680 múltiplas escolhas do acervo
   estão sem alternativa correta marcada e aparecem como `INVALID` quando revalidadas *(achado desta
   fase, fora do escopo)*
