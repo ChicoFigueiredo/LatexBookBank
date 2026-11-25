@@ -1087,6 +1087,10 @@ function NodeDetail({
                 }}
                 {...(onAttachSelection ? { onAttachSelection } : {})}
                 subquestions={subquestions}
+                autoSplit={
+                  node.subquestionCount > 0 &&
+                  node.question.tags.some((tag) => tag.trim().toLowerCase() === "subquestoes-auto")
+                }
                 structure={{
                   subquestionCount: node.subquestionCount,
                   isSubquestion: node.subquestionLabel !== null,

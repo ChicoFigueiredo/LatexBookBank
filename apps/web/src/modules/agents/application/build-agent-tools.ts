@@ -242,6 +242,7 @@ export function buildAgentTools(port: AgentReadPort, scope: AgentToolScope): rea
             statementLatex: option.statementLatex,
             isCorrect: option.isCorrect,
           })),
+          ...(question.hasSubquestions === true ? { hasSubquestions: true } : {}),
         });
 
         if (outcome.unsupported) {

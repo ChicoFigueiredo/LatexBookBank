@@ -57,9 +57,18 @@ export class PrismaAgentReadPort implements AgentReadPort {
         status: true,
         validationStatus: true,
         tags: { select: { tag: { select: { name: true } } } },
+        node: { select: { id: true } },
       },
     });
     if (!row) return null;
+
+    // Subquestão é nó QUESTION filho do nó da questão (ADR 0012).
+    const children =
+      row.node === null
+        ? 0
+        : await prisma.documentNode.count({
+            where: { parentId: row.node.id, kind: "QUESTION", deletedAt: null },
+          });
 
     return {
       id: row.id,
@@ -75,6 +84,7 @@ export class PrismaAgentReadPort implements AgentReadPort {
       status: row.status,
       validationStatus: row.validationStatus as ValidationStatus,
       tags: row.tags.map((link) => link.tag.name),
+      ...(children > 0 ? { hasSubquestions: true } : {}),
     };
   }
 

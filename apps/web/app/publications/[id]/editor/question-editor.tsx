@@ -23,6 +23,7 @@ import { figureSnippet } from "@modules/assets/domain/asset-ingestion";
 import type { Provenance } from "@modules/assets/domain/provenance";
 import { OriginPanel } from "@modules/assets/ui/OriginPanel";
 import { MetadataPanel, type MetadataStructure } from "@modules/questions/ui/MetadataPanel";
+import { UndoSplitControl } from "@modules/questions/ui/UndoSplitControl";
 import type { PreviewSubquestionSource } from "@modules/preview/domain/build-preview-model";
 import { ValidationPane } from "@modules/questions/ui/ValidationPane";
 import { QUESTION_FIELDS, type QuestionFieldId } from "@modules/latex/domain/latex-language";
@@ -141,6 +142,8 @@ export interface QuestionEditorProps {
   readonly subquestions?: readonly PreviewSubquestionSource[];
   /** Se a questão tem filhas e se é filha: decide quais campos de estrutura a aba mostra. */
   readonly structure?: MetadataStructure;
+  /** A questão é um pai dividido automaticamente (tag `subquestoes-auto`): a aba oferece "Desfazer divisão". */
+  readonly autoSplit?: boolean;
   /**
    * Anexa o trecho selecionado ao contexto do agente (Fase 8).
    *
@@ -168,6 +171,7 @@ export function QuestionEditor({
   options = [],
   subquestions = [],
   structure,
+  autoSplit = false,
   onAttachSelection,
   onDirtyChange,
 }: QuestionEditorProps) {
@@ -556,6 +560,17 @@ export function QuestionEditor({
                     disabled={blocked}
                     {...(structure ? { structure } : {})}
                   />
+                  {autoSplit && (
+                    <div style={{ padding: "0 var(--space-4) var(--space-4)" }}>
+                      <UndoSplitControl
+                        publicationId={publicationId}
+                        questionId={questionId}
+                        disabled={blocked}
+                        // O editor semeia o texto no mount: recarregar é o que mostra o pai restaurado.
+                        onDone={() => window.location.reload()}
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
             )

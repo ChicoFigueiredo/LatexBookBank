@@ -66,7 +66,7 @@ async function requireOwnOptions(
   if (foreignIds.length > 0) throw new OptionFromAnotherQuestionError(questionId, foreignIds);
 }
 
-function makeTransaction(client: Tx): PatchTransaction {
+export function makeTransaction(client: Tx): PatchTransaction {
   return {
     async readStateForUpdate(questionId) {
       // O mesmo estado do diff e da revisão, lido dentro desta transação.

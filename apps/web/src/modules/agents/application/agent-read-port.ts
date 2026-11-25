@@ -22,6 +22,8 @@ export interface AgentQuestionView {
   readonly status: string;
   readonly validationStatus: ValidationStatus;
   readonly tags: readonly string[];
+  /** A questão tem subquestões (nós filhos): o enunciado próprio pode ser vazio (ADR 0012). */
+  readonly hasSubquestions?: boolean;
 }
 
 export interface AgentOptionView {

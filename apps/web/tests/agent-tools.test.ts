@@ -252,6 +252,17 @@ describe("o que as tools respondem", () => {
     expect(output).toMatch(/VALID|INVALID/);
   });
 
+  it("questão-pai sem enunciado próprio, com subquestões, não dá statement_empty", async () => {
+    const port = new FakePort();
+    port.questions.set("q-1", question({ type: "DISCURSIVE", statementLatex: "", hasSubquestions: true }));
+    const withChildren = await toolsOf(port)("validate_question").execute({});
+    expect(withChildren).not.toMatch(/statement_empty/);
+
+    port.questions.set("q-1", question({ type: "DISCURSIVE", statementLatex: "" }));
+    const without = await toolsOf(port)("validate_question").execute({});
+    expect(without).toMatch(/statement_empty/);
+  });
+
   it("tipo sem plugin não é chamado de inválido", async () => {
     // "Não sei avaliar" não é "está errada".
     const port = new FakePort();
