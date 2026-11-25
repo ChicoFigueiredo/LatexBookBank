@@ -22,6 +22,13 @@ describe("statementExcerpt: a linha da subquestão na árvore", () => {
     expect(statementExcerpt(one)).toBe("f(x) = { x + 1 se x ≥ 0; -x se x < 0");
   });
 
+  it("a subquestão que é só figura aparece como [figura]", () => {
+    const fig =
+      "\\begin{figure}[H]\n  \\centering\n  \\includegraphics[width=0.26\\textwidth]{figura-p99-0414c1ac.pdf}\n\\end{figure}";
+    expect(statementExcerpt(fig)).toBe("[figura]");
+    expect(statementExcerpt(`Gráfico:\n\n${fig}`)).toBe("Gráfico: [figura]");
+  });
+
   it("outros ambientes somem sem deixar o nome", () => {
     expect(statementExcerpt("$\\begin{vmatrix} a & b \\\\ c & d \\end{vmatrix}$")).toBe("a b; c d");
   });

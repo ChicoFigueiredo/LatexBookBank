@@ -166,6 +166,10 @@ function labelSubquestions(
 /** O começo do enunciado sem o LaTeX que atrapalha a leitura de uma linha curta. */
 export function statementExcerpt(statement: string): string {
   const plain = statement
+    // A figura vira "[figura]": a subquestão que é só figura saía "[H] [width=0.26 ]fi…".
+    .replace(/\\includegraphics\s*(?:\[[^\]]*\])?\s*\{[^}]*\}/g, " \u0002 ")
+    .replace(/\\begin\s*\{figure\*?\}\s*(?:\[[^\]]*\])?/g, " ")
+    .replace(/\\(?:centering|caption\s*\{[^}]*\}|label\s*\{[^}]*\})/g, " ")
     // Antes de apagar os comandos, os que mudam o sentido viram texto: sem isso "\frac{1}{2} <
     // \frac{3}{4}" saía "12 < 34" e "2 \mid 4" saía "2 4" na linha da árvore.
     .replace(/\\begin\s*\{cases\*?\}/g, "\u0001 ")
@@ -187,6 +191,7 @@ export function statementExcerpt(statement: string): string {
     .replace(/\\[a-zA-Z]+\s*/g, " ")
     .replace(/[{}$\\]/g, "")
     .replace(/\u0001/g, "{")
+    .replace(/\u0002/g, "[figura]")
     .replace(/\s+/g, " ")
     .trim();
   return plain.length > 60 ? `${plain.slice(0, 57)}…` : plain;
