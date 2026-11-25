@@ -31,3 +31,43 @@ export interface OpenedPdf {
 export interface PdfDocumentOpener {
   open(bytes: Uint8Array): Promise<OpenedPdf>;
 }
+
+/**
+ * O recorte que saiu em branco.
+ *
+ * Todo trecho que o scan pede ao `renderRegion` foi medido sobre texto ou desenho da página: se a
+ * renderização volta vazia, o defeito é da renderização — já foi uma página digitalizada inteira
+ * desenhada em branco, sem erro nenhum — e **não** do livro. Mandar esse recorte à IA de visão é
+ * pedir que ela invente o texto; por isso o item recebe um aviso e a chamada não acontece.
+ */
+export class BlankRegionError extends Error {
+  constructor(
+    readonly pageNumber: number,
+    readonly box: NormalizedBox,
+  ) {
+    super(`o recorte da página ${pageNumber} saiu em branco (a renderização falhou, o texto não foi enviado à IA)`);
+    this.name = "BlankRegionError";
+  }
+}
+
+/** Abaixo disto, na luminância (0 a 255), o pixel é tinta; o papel de um livro digitalizado fica acima. */
+const INK_LUMINANCE = 215;
+/** Fração mínima de pixels de tinta: um traço fino ainda passa, a poeira do scanner não. */
+const MIN_INK_RATIO = 0.0003;
+
+/** Quase todo branco? `rgba` é o recorte em RGBA, quatro bytes por pixel. */
+export function isBlankRegion(rgba: ArrayLike<number>): boolean {
+  const pixels = Math.floor(rgba.length / 4);
+  if (pixels === 0) return true;
+
+  let ink = 0;
+  for (let i = 0; i < pixels; i++) {
+    const at = i * 4;
+    const alpha = rgba[at + 3]! / 255;
+    // Transparente conta como papel: o recorte vai sobre fundo branco.
+    const luminance = 255 - alpha * (255 - (0.299 * rgba[at]! + 0.587 * rgba[at + 1]! + 0.114 * rgba[at + 2]!));
+    if (luminance < INK_LUMINANCE) ink++;
+  }
+
+  return ink < Math.max(2, pixels * MIN_INK_RATIO);
+}

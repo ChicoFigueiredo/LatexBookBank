@@ -4,8 +4,9 @@ import { createRequire } from "node:module";
 import path from "node:path";
 
 import type { NormalizedBox } from "@/shared/geometry/normalized-box";
-import type { OpenedPdf, PdfDocumentOpener } from "@modules/scan/application/pdf-document";
+import { BlankRegionError, isBlankRegion, type OpenedPdf, type PdfDocumentOpener } from "@modules/scan/application/pdf-document";
 import type { Graphic, PagePixels, RawPage, RawSpan } from "@modules/scan/domain/page";
+import type * as NapiCanvas from "@napi-rs/canvas";
 import type * as PdfJsModule from "pdfjs-dist/legacy/build/pdf.mjs";
 
 /**
@@ -38,14 +39,60 @@ async function load(): Promise<PdfJs> {
 
 const loadPdfJs = (): Promise<PdfJs> => (pdfjsPromise ??= load());
 
-/** As pastas de fontes padrão e CMaps, resolvidas a partir do pacote — nunca caminho literal. */
-function assetDirs(): { standardFontDataUrl: string; cMapUrl: string } {
+/** Opções de `getDocument` que valem para toda leitura no servidor. */
+async function nodeOptions() {
+  const canvas = await import("@napi-rs/canvas");
+  return { ...assetDirs(), CanvasFactory: createCanvasFactory(canvas) };
+}
+
+/**
+ * As pastas de fontes padrão, CMaps, perfis ICC e decodificadores WASM, resolvidas a partir do
+ * pacote — nunca caminho literal. No Node o pdf.js só as acha se alguém disser onde estão.
+ */
+function assetDirs(): { standardFontDataUrl: string; cMapUrl: string; iccUrl: string; wasmUrl: string } {
   const require = createRequire(import.meta.url);
   const root = path.dirname(require.resolve("pdfjs-dist/package.json"));
+  const dir = (name: string) => `${path.join(root, name)}${path.sep}`;
 
   return {
-    standardFontDataUrl: `${path.join(root, "standard_fonts")}${path.sep}`,
-    cMapUrl: `${path.join(root, "cmaps")}${path.sep}`,
+    standardFontDataUrl: dir("standard_fonts"),
+    cMapUrl: dir("cmaps"),
+    iccUrl: dir("iccs"),
+    wasmUrl: dir("wasm"),
+  };
+}
+
+/**
+ * A fábrica de canvas do pdf.js, com o **mesmo** `@napi-rs/canvas` do app.
+ *
+ * Sem ela o pdf.js carrega o canvas por conta própria, a partir da pasta dele — e o gerenciador de
+ * pacotes pode instalar ali outra versão (aqui: a 1.0.5, enquanto o app usa a 1.0.9). São dois
+ * módulos nativos distintos: a imagem do JPEG é decodificada num canvas de um, a página é um canvas
+ * do outro, e `drawImage` de um canvas "estrangeiro" **não desenha nada e não avisa**. O resultado
+ * é a página digitalizada — uma imagem só — saindo toda em branco, e a visão recebendo um recorte
+ * vazio. Página vetorial não tem imagem para desenhar, e por isso nunca mostrou o defeito.
+ */
+function createCanvasFactory(canvas: typeof NapiCanvas) {
+  return class AppCanvasFactory {
+    create(width: number, height: number) {
+      if (width <= 0 || height <= 0) throw new Error("Invalid canvas size");
+      const surface = canvas.createCanvas(width, height);
+      return { canvas: surface, context: surface.getContext("2d") };
+    }
+
+    reset({ canvas: surface }: { canvas: { width: number; height: number } | null }, width: number, height: number) {
+      if (!surface) throw new Error("Canvas is not specified");
+      if (width <= 0 || height <= 0) throw new Error("Invalid canvas size");
+      surface.width = width;
+      surface.height = height;
+    }
+
+    destroy(entry: { canvas: { width: number; height: number } | null; context: unknown }) {
+      if (!entry.canvas) throw new Error("Canvas is not specified");
+      entry.canvas.width = entry.canvas.height = 0;
+      entry.canvas = null;
+      entry.context = null;
+    }
   };
 }
 
@@ -123,7 +170,7 @@ export class PdfjsDocumentReader implements PdfDocumentOpener {
     const data = new Uint8Array(bytes);
     const task = pdfjs.getDocument({
       data,
-      ...assetDirs(),
+      ...(await nodeOptions()),
       disableFontFace: true,
       useSystemFonts: false,
       verbosity: 0,
@@ -208,6 +255,9 @@ export class PdfjsDocumentReader implements PdfDocumentOpener {
       }).promise;
       page.cleanup();
 
+      // Antes das máscaras: elas pintam de branco de propósito, e o que se confere é a renderização.
+      if (isBlankRegion(context.getImageData(0, 0, w, h).data)) throw new BlankRegionError(pageNumber, box);
+
       // As figuras que são itens próprios: em branco, para o modelo não as transcrever como texto.
       context.fillStyle = "#ffffff";
       for (const mask of masks) {
@@ -220,11 +270,11 @@ export class PdfjsDocumentReader implements PdfDocumentOpener {
     /*
       A página como pixels, para o perfil que lê cor.
 
-      A página digitalizada é **uma imagem só**, e é a imagem que interessa. O pdf.js decodifica o JPEG
-      (com perfil ICC, como o da *Aritmética* de Baldor) e entrega os bytes em `page.objs`, mas ao
-      pintá-la no canvas do Node a página sai em branco — o mesmo desenho, sem a imagem. Por isso
-      os pixels vêm da imagem decodificada, reduzidos ao `dpi` pedido; só a página sem imagem de
-      página inteira (PDF nascido digital) passa pela renderização.
+      A página digitalizada é **uma imagem só**, e é a imagem que interessa. Os pixels vêm dela
+      decodificada pelo pdf.js (`page.objs`), reduzidos ao `dpi` pedido — a conta é exata e não
+      redesenha nada; só a página sem imagem de página inteira (PDF nascido digital) passa pela
+      renderização. (Antes da `CanvasFactory` própria, pintar essa imagem no canvas saía em branco;
+      ver `createCanvasFactory`.)
     */
     const readPixels = async (pageNumber: number, dpi: number): Promise<PagePixels> => {
       const page = await doc.getPage(pageNumber);

@@ -1,4 +1,4 @@
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, rgb } from "pdf-lib";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { correctSubquestions } from "@modules/questions/application/correct-subquestions";
@@ -190,7 +190,8 @@ describe("o emparelhamento, ponta a ponta no banco", () => {
 describe("VisionFigureMatcher", () => {
   async function pdf(): Promise<Uint8Array> {
     const doc = await PDFDocument.create();
-    doc.addPage([600, 800]);
+    // Cinza em vez de página em branco: um recorte em branco nunca vai à IA (`BlankRegionError`).
+    doc.addPage([600, 800]).drawRectangle({ x: 0, y: 0, width: 600, height: 800, color: rgb(0.6, 0.6, 0.6) });
     return new Uint8Array(await doc.save());
   }
 

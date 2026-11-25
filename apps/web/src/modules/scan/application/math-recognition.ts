@@ -18,7 +18,7 @@ import type { MathResult, ScanItem } from "@modules/scan/domain/scan-item";
 
 import type { NormalizedBox } from "@/shared/geometry/normalized-box";
 
-import type { OpenedPdf } from "./pdf-document";
+import { BlankRegionError, type OpenedPdf } from "./pdf-document";
 import type { MathPass } from "./run-scan";
 
 /**
@@ -235,8 +235,9 @@ export function createMathPass(recognizer: MathRecognitionProvider, model: strin
           const reviewState = item.reviewState === "AUTO_ACCEPTABLE" ? "NEEDS_REVIEW" : item.reviewState;
           await save({ upserts: [{ ...item, mathResult, reviewState, diagnostic: diagnosticAfter(item, mathResult.latex) }], deletedIds: [] });
         } catch (error) {
-          if (!(error instanceof MathRecognitionError)) throw error;
-          calls += 1;
+          if (!(error instanceof MathRecognitionError || error instanceof BlankRegionError)) throw error;
+          // Recorte em branco: a IA nem foi chamada.
+          if (!(error instanceof BlankRegionError)) calls += 1;
           // Um item que o modelo não leu não para o lote: fica sem LaTeX, com o motivo no relatório.
           warnings.push(`${item.originalLabel ?? item.kind} (p. ${item.pageNumber}): ${error.message}`);
         }
