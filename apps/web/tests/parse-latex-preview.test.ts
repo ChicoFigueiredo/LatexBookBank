@@ -317,3 +317,33 @@ describe("origem no LaTeX", () => {
     expect(cut(source, inner!)).toBe("O texto da nota.");
   });
 });
+
+describe("ambientes dentro de matemática", () => {
+  const cases = "$f(x) = \\begin{cases}\nx^{-1} & \\text{se } x \\geq 2 \\\\\n|x| & \\text{se } x < 0\n\\end{cases}$";
+
+  it("math inline multilinha com cases é uma fórmula só", () => {
+    const blocks = parseLatexPreview(`Esboce:\n\n${cases}`);
+    expect(blocks).toHaveLength(2);
+    const para = blocks[1];
+    expect(para?.kind).toBe("paragraph");
+    if (para?.kind !== "paragraph") return;
+    expect(para.inlines).toHaveLength(1);
+    expect(para.inlines[0]).toMatchObject({ kind: "math" });
+    expect((para.inlines[0] as { latex: string }).latex).toContain("\\begin{cases}");
+  });
+
+  it("math inline numa linha, vmatrix e display com pmatrix", () => {
+    const one = parseLatexPreview("$f(x) = \\begin{cases} x + 1 & \\text{se } x \\geq 0 \\\\ -x & x < 0 \\end{cases}$");
+    expect(one.map((b) => b.kind)).toEqual(["paragraph"]);
+    const v = parseLatexPreview("$\\begin{vmatrix} a & b \\\\ c & d \\end{vmatrix} = ad - bc$");
+    expect(JSON.stringify(v)).toContain("vmatrix");
+    expect(v[0]?.kind).toBe("paragraph");
+    const d = parseLatexPreview("\\[ \\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix} \\]");
+    expect(d).toEqual([expect.objectContaining({ kind: "displayMath" })]);
+  });
+
+  it("figure depois do texto continua virando bloco de imagem", () => {
+    const blocks = parseLatexPreview(`Veja $x$:\n\\begin{figure}[H]\n\\includegraphics{a}\n\\end{figure}`);
+    expect(blocks.map((b) => b.kind)).toEqual(["paragraph", "image"]);
+  });
+});

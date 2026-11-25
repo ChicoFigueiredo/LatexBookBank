@@ -206,6 +206,20 @@ function readEnvironment(source: string, index: number): EnvironmentMatch | null
   return { name, body: source.slice(bodyStart), bodyStart, next: source.length };
 }
 
+/** Índice logo depois da matemática inline que abre em `index` (`$...$` ou `\\(...\\)`); `null` se não fechar. */
+function readInlineMath(text: string, index: number): number | null {
+  const dollar = text[index] === "$";
+  const closer = dollar ? "$" : "\\)";
+  for (let i = index + (dollar ? 1 : 2); i < text.length; i += 1) {
+    if (text[i] === "\\" && !text.startsWith(closer, i)) {
+      i += 1;
+      continue;
+    }
+    if (text.startsWith(closer, i)) return i + closer.length;
+  }
+  return null;
+}
+
 /** Um item de lista e onde ele começa no corpo — `exact` é falso quando o rótulo foi costurado. */
 interface SplitItem {
   readonly text: string;
@@ -523,6 +537,18 @@ function parseBlocks(text: string, base: number, at: Locate): readonly PreviewBl
           ),
         );
         i = group.next;
+        continue;
+      }
+    }
+
+    // Matemática inline é uma unidade: `$f(x) = \\begin{cases} ... \\end{cases}$` tem `\\begin` por
+    // dentro, e sem isto o ambiente era desembrulhado como se estivesse solto no texto — o `$`
+    // ficava como texto cru e o KaTeX nunca via a fórmula.
+    if (text[i] === "$" || text.startsWith("\\(", i)) {
+      const span = readInlineMath(text, i);
+      if (span !== null) {
+        buffer += text.slice(i, span);
+        i = span;
         continue;
       }
     }

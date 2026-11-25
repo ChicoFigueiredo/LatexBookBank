@@ -16,4 +16,13 @@ describe("statementExcerpt: a linha da subquestão na árvore", () => {
   it("o resto do LaTeX continua sumindo", () => {
     expect(statementExcerpt("$\\mathbb{R}$ e \\textbf{texto}")).toBe("R e texto");
   });
+
+  it("cases vira chave com linhas separadas por ponto e vírgula", () => {
+    const one = "$f(x) = \\begin{cases} x + 1 & \\text{se } x \\geq 0 \\\\ -x & \\text{se } x < 0 \\end{cases}$";
+    expect(statementExcerpt(one)).toBe("f(x) = { x + 1 se x ≥ 0; -x se x < 0");
+  });
+
+  it("outros ambientes somem sem deixar o nome", () => {
+    expect(statementExcerpt("$\\begin{vmatrix} a & b \\\\ c & d \\end{vmatrix}$")).toBe("a b; c d");
+  });
 });
