@@ -72,6 +72,23 @@ Uma opção de resposta de uma questão objetiva. A letra (A, B, C) é projeçã
 identidade: reordenar muda a letra, não a alternativa.
 _Avoid_: item, opção, letra
 
+**Subquestão**:
+Uma parte de uma questão que se comenta à parte — o "a) 3 > 1 e 4 > 2" de um "classifique em V ou
+F", ou a afirmação "I." que as alternativas citam. A questão que tem subquestões é a
+**questão-pai**: guarda o enunciado comum; cada subquestão tem o seu texto, a sua resposta e a
+sua resolução, que pode ser tão longa quanto a de qualquer questão, e pode ter subquestões suas.
+A ordem é a da letra ou do numeral do livro (a, b, c; I, II, III), não a da leitura da página; a
+letra é projeção da ordem, como na alternativa, e a do livro fica como rótulo original.
+
+- **Subquestão livre**: a que se responde sozinha (as letras de uma discursiva). Numa avaliação
+  pode ficar de fora, e se embaralha quando a questão-pai diz que pode.
+- **Subquestão presa**: a que as alternativas citam ("só I", "I e II"). Entra sempre, na ordem
+  do livro.
+
+Lista de dados sem pergunta ("Considere: I. A = {1, 2}; II. B = …") não é subquestão: é
+enunciado. Diferente da alternativa: na múltipla escolha a resposta é uma alternativa só.
+_Avoid_: item, subitem, alternativa (quando a parte se comenta à parte)
+
 **Gabarito**:
 O conjunto das alternativas corretas de uma questão, ou, numa avaliação, a versão do documento
 que traz só as respostas.
