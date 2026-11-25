@@ -304,6 +304,16 @@ describe("exportar um acervo e restaurá-lo noutro banco", () => {
     });
   });
 
+  it("os pontos do item da prova atravessam o .lbb, e a ausência volta como null", () => {
+    const points = (workspace: PortableWorkspace) =>
+      workspace.assessments.flatMap((assessment) =>
+        assessment.sections.flatMap((section) => section.items.map((item) => item.points)),
+      );
+
+    expect(points(exported).some((value) => value !== null)).toBe(true);
+    expect(points(restored)).toEqual(points(exported));
+  });
+
   it("a prova guarda as exceções de subquestão e a ordem impressa delas", () => {
     const refOf = (legacyId: number) =>
       restored.publications[0]!.nodes.find((node) => node.legacyId === legacyId)!.question!.ref;

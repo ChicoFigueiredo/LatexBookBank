@@ -73,3 +73,20 @@ export function assessmentContentOf(
       : {}),
   };
 }
+
+/**
+ * As alternativas próprias de uma subquestão de múltipla escolha, **perguntadas ao plugin do
+ * tipo** como as da questão: o tipo sem alternativas (a discursiva que já teve algumas) não as
+ * imprime. Vazio quando a subquestão não tem.
+ */
+export function subquestionOptionsOf(
+  question: Pick<StoredQuestion, "type" | "options">,
+): Pick<SubquestionContent, "options" | "correctOptionIds"> | Record<string, never> {
+  const options = isQuestionType(question.type) ? visibleOptions(question.type, question.options) : [];
+  if (options.length === 0) return {};
+
+  return {
+    options: Object.fromEntries(options.map((option) => [option.id, option.statementLatex])),
+    correctOptionIds: options.filter((option) => option.isCorrect).map((option) => option.id),
+  };
+}

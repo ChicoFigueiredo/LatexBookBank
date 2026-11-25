@@ -233,3 +233,37 @@ describe("a chave da variante", () => {
     expect(screen.getByText(/Nenhuma questão da prova deixa/)).toBeTruthy();
   });
 });
+
+describe("a ordem impressa das variantes gravadas", () => {
+  it("ao abrir uma variante mostra, por questão, o rótulo impresso e o do livro (só leitura)", async () => {
+    const payload = {
+      ...detail(),
+      variants: [
+        {
+          label: "B",
+          seed: 9,
+          shuffleSubquestions: true,
+          questions: [
+            {
+              questionId: "q1",
+              position: 1,
+              subquestions: [
+                { subquestionId: "s3", depth: 0, displayedLabel: "a)", bookLabel: "c)", excerpt: "Texto c)", moved: true },
+                { subquestionId: "s1", depth: 0, displayedLabel: "c)", bookLabel: "a)", excerpt: "Texto a)", moved: true },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    await abrir(payload);
+
+    const panel = screen.getByTestId("variantes-gravadas");
+    expect(within(panel).queryByText(/do livro/)).toBeNull();
+    fireEvent.click(within(panel).getByRole("button", { name: /B · seed 9/ }));
+
+    expect(within(panel).getByText("a) ← c) do livro")).toBeTruthy();
+    expect(within(panel).getByText("c) ← a) do livro")).toBeTruthy();
+    expect(within(panel).queryByRole("textbox")).toBeNull();
+  });
+});

@@ -4,6 +4,7 @@ import { createPrng, shuffle, type Prng } from "./prng";
 import {
   indexExceptions,
   planSubquestionOrder,
+  type SubquestionContent,
   type SubquestionException,
   type SubquestionOrderEntry,
   type SubquestionParent,
@@ -40,6 +41,12 @@ export interface VariantQuestionInput {
   };
 }
 
+/** A ordem das alternativas de uma subquestão de múltipla escolha, como saiu impressa. */
+export interface SubquestionOptionOrder {
+  readonly optionIds: readonly string[];
+  readonly labelByOptionId: Readonly<Record<string, string>>;
+}
+
 export interface VariantQuestion {
   readonly questionId: string;
   /** Ordem final das alternativas, por id. */
@@ -51,6 +58,11 @@ export interface VariantQuestion {
    * questão não tem subquestões na prova.
    */
   readonly subquestions: readonly SubquestionOrderEntry[];
+  /**
+   * As alternativas das subquestões que têm as suas, por id da subquestão. Só as que entram na
+   * prova. Vazio quando nenhuma subquestão é de múltipla escolha.
+   */
+  readonly subquestionOptions: Readonly<Record<string, SubquestionOptionOrder>>;
 }
 
 export interface Variant {
@@ -101,21 +113,70 @@ export function buildVariant(input: BuildVariantInput): Variant {
     };
   });
 
-  return { label: input.label, seed: input.seed, questions: withSubquestions };
+  // As alternativas das subquestões, numa terceira passada e na ordem impressa: a seed de quem não
+  // tem subquestão de múltipla escolha não gasta nenhum número a mais, e a variante antiga não muda.
+  const withSubquestionOptions = withSubquestions.map((question, index) => {
+    const source = questions[index] as VariantQuestionInput;
+    if (source.subquestions === undefined || question.subquestions.length === 0) return question;
+
+    const contentById = new Map<string, SubquestionContent>();
+    const collect = (nodes: readonly SubquestionContent[]): void => {
+      for (const node of nodes) {
+        contentById.set(node.id, node);
+        collect(node.subquestions);
+      }
+    };
+    collect(source.subquestions.parent.subquestions);
+
+    const subquestionOptions: Record<string, SubquestionOptionOrder> = {};
+    for (const entry of question.subquestions) {
+      const ids = Object.keys(contentById.get(entry.subquestionId)?.options ?? {});
+      if (ids.length === 0) continue;
+      subquestionOptions[entry.subquestionId] = orderOptions(
+        ids,
+        [],
+        source.shuffleOptions,
+        prng,
+      );
+    }
+    return { ...question, subquestionOptions };
+  });
+
+  return { label: input.label, seed: input.seed, questions: withSubquestionOptions };
 }
 
 function buildQuestion(question: VariantQuestionInput, prng: Prng): VariantQuestion {
-  const pinned = new Set(question.pinnedLastOptionIds ?? []);
+  const { optionIds, labelByOptionId } = orderOptions(
+    question.optionIds,
+    question.pinnedLastOptionIds ?? [],
+    question.shuffleOptions,
+    prng,
+  );
 
-  const movable = question.optionIds.filter((id) => !pinned.has(id));
+  return {
+    questionId: question.questionId,
+    optionIds,
+    labelByOptionId,
+    subquestions: [],
+    subquestionOptions: {},
+  };
+}
+
+function orderOptions(
+  optionIds: readonly string[],
+  pinnedLast: readonly string[],
+  shuffleOptions: boolean | undefined,
+  prng: Prng,
+): SubquestionOptionOrder {
+  const pinned = new Set(pinnedLast);
+
+  const movable = optionIds.filter((id) => !pinned.has(id));
   // Presas ficam no fim, na ordem original: "nenhuma das anteriores" antes de uma alternativa
   // comum não é embaralhamento, é erro de prova.
-  const fixed = question.optionIds.filter((id) => pinned.has(id));
+  const fixed = optionIds.filter((id) => pinned.has(id));
 
   const ordered =
-    question.shuffleOptions === false
-      ? [...movable, ...fixed]
-      : [...shuffle(movable, prng), ...fixed];
+    shuffleOptions === false ? [...movable, ...fixed] : [...shuffle(movable, prng), ...fixed];
 
   const labelByOptionId: Record<string, string> = {};
   for (const [index, id] of ordered.entries()) {
@@ -123,7 +184,7 @@ function buildQuestion(question: VariantQuestionInput, prng: Prng): VariantQuest
     labelByOptionId[id] = optionLabelAt(index);
   }
 
-  return { questionId: question.questionId, optionIds: ordered, labelByOptionId, subquestions: [] };
+  return { optionIds: ordered, labelByOptionId };
 }
 
 /**
@@ -179,6 +240,16 @@ export function fingerprint(variant: Variant): string {
       labels: Object.keys(question.labelByOptionId)
         .sort()
         .map((id) => `${id}=${question.labelByOptionId[id]}`),
+      ...(Object.keys(question.subquestionOptions).length > 0
+        ? {
+            subquestionOptions: Object.keys(question.subquestionOptions)
+              .sort()
+              .map((id) => {
+                const order = question.subquestionOptions[id] as SubquestionOptionOrder;
+                return `${id}:${order.optionIds.map((o) => `${o}=${order.labelByOptionId[o]}`).join(",")}`;
+              }),
+          }
+        : {}),
       // Só quando há: a variante sem subquestões tem a impressão digital de sempre.
       ...(question.subquestions.length > 0
         ? {

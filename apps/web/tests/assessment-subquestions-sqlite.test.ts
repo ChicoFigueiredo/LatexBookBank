@@ -327,6 +327,61 @@ describe("a variante guarda a ordem das subquestões", () => {
     expect(mudou).toBe(true);
   });
 
+  it("a tela lê a ordem gravada: rótulo impresso e o do livro; e a subquestão de alternativas as imprime", async () => {
+    const library = await seedLibrary("sub-variante-leitura");
+    const { parent, a, c } = await pai(library);
+    // A `a)` vira múltipla escolha, com alternativas próprias.
+    await library.prisma.question.update({
+      where: { id: a.questionId },
+      data: { type: "MULTIPLE_CHOICE" },
+    });
+    await library.prisma.questionOption.createMany({
+      data: ["A1", "A2", "A3"].map((text, index) => ({
+        questionId: a.questionId,
+        sortKey: `a${index}`,
+        statementLatex: text,
+        isCorrect: index === 1,
+      })),
+    });
+    const assessmentId = await novaProva(library.workspace.id);
+    await acrescentar(assessmentId, parent.questionId);
+
+    let shuffled: { label: string; first: string } | null = null;
+    for (let seed = 1; seed <= 20 && shuffled === null; seed += 1) {
+      const body = (await (
+        await sortear(assessmentId, { label: `V${seed}`, seed, shuffleSubquestions: true })
+      ).json()) as { latex: { STUDENT: string; TEACHER: string; ANSWER_KEY: string } };
+      const first = await library.prisma.assessmentVariantSubquestionMap.findFirstOrThrow({
+        where: { variantQuestion: { variant: { assessmentId, label: `V${seed}` } }, position: 1, parentQuestionId: parent.questionId },
+      });
+      if (first.subquestionId === c.questionId) shuffled = { label: `V${seed}`, first: first.subquestionId };
+
+      for (const text of ["A1", "A2", "A3"]) expect(body.latex.STUDENT).toContain(`\\item ${text}`);
+      expect(body.latex.TEACHER).toContain("\\textbf{[X]} A2");
+    }
+    expect(shuffled).not.toBeNull();
+
+    // As alternativas da subquestão ficam no mapa de alternativas da variante (letra gravada).
+    const maps = await library.prisma.assessmentVariantOptionMap.findMany({
+      where: { variantQuestion: { variant: { assessmentId, label: shuffled!.label } } },
+    });
+    expect(maps).toHaveLength(3);
+
+    const { detail } = await routes();
+    const read = (await (
+      await detail.GET(jsonRequest("GET"), paramsOf({ assessmentId }))
+    ).json()) as {
+      variants: {
+        label: string;
+        questions: { subquestions: { displayedLabel: string; bookLabel: string | null; moved: boolean; depth: number }[] }[];
+      }[];
+    };
+    const variant = read.variants.find((entry) => entry.label === shuffled!.label)!;
+    const rows = variant.questions[0]!.subquestions;
+    expect(rows[0]).toMatchObject({ displayedLabel: "a)", bookLabel: "c)", moved: true, depth: 0 });
+    expect(rows.some((row) => row.depth === 1)).toBe(true);
+  });
+
   it("o pai que não permite não embaralha, mesmo com a chave da variante", async () => {
     const library = await seedLibrary("sub-variante-pai-nao");
     const { parent, a } = await pai(library, false);

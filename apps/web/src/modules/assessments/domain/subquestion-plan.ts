@@ -30,6 +30,13 @@ export interface SubquestionContent {
   readonly statementLatex: string;
   readonly solutionLatex: string;
   readonly answerLatex: string;
+  /**
+   * As alternativas próprias da subquestão de múltipla escolha, por id, na ordem do banco. Ausente
+   * ou vazio: ela não tem (só enunciado e resposta).
+   */
+  readonly options?: Readonly<Record<string, string>>;
+  /** As corretas das alternativas dela, por `optionId`. */
+  readonly correctOptionIds?: readonly string[];
   /** As filhas, na ordem dos nós. */
   readonly subquestions: readonly SubquestionContent[];
 }

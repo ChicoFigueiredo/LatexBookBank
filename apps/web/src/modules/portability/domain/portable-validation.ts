@@ -145,7 +145,8 @@ const assessment = z.object({
         z.object({
           question: text,
           sortKey: text,
-          points: z.number().nullable(),
+          // Entrou com default na leitura (sem subir a versão): o item sem pontos é `null`.
+          points: z.number().nullable().default(null),
           pinnedLastOptions: z.array(text),
           subquestions: z
             .array(z.object({ question: text, included: z.boolean(), points: z.number().nullable() }))

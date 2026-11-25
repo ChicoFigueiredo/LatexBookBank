@@ -121,3 +121,98 @@ function row(
     points: included && !underExcluded ? (byId[child.id] ?? null) : null,
   };
 }
+
+// ---------------------------------------------------------------------------------------------
+// A ordem impressa de uma variante já gravada
+// ---------------------------------------------------------------------------------------------
+
+/** O que o mapa de uma variante guarda de uma subquestão (`assessment_variant_subquestion_maps`). */
+export interface StoredSubquestionOrder {
+  readonly parentQuestionId: string;
+  readonly subquestionId: string;
+  readonly displayedLabel: string;
+  readonly position: number;
+}
+
+export interface StoredVariant {
+  readonly label: string;
+  readonly seed: number;
+  readonly shuffleSubquestions: boolean;
+  readonly questions: readonly {
+    readonly questionId: string;
+    readonly position: number;
+    readonly subquestions: readonly StoredSubquestionOrder[];
+  }[];
+}
+
+export interface VariantSubquestionRow {
+  readonly subquestionId: string;
+  /** 0 para filha do pai; 1 para neta. */
+  readonly depth: number;
+  /** O rótulo que saiu impresso na prova (`a)`). */
+  readonly displayedLabel: string;
+  /** O rótulo que o livro daria a ela hoje (`c)`); `null` se a subquestão já não está na árvore. */
+  readonly bookLabel: string | null;
+  readonly excerpt: string;
+  /** Saiu impressa num lugar diferente do livro. */
+  readonly moved: boolean;
+}
+
+export interface VariantDescription {
+  readonly label: string;
+  readonly seed: number;
+  readonly shuffleSubquestions: boolean;
+  /** Só as questões que têm subquestões na variante, na ordem impressa da prova. */
+  readonly questions: readonly {
+    readonly questionId: string;
+    readonly position: number;
+    readonly subquestions: readonly VariantSubquestionRow[];
+  }[];
+}
+
+/**
+ * A ordem das subquestões de uma variante gravada, por questão, com o rótulo impresso e o do livro
+ * (`a) ← c) do livro`). Só leitura: sai do mapa gravado, e não de um novo sorteio — o rótulo do
+ * livro é o de hoje, e a tela não o confunde com o que foi impresso.
+ */
+export function describeVariant(
+  variant: StoredVariant,
+  itemsByQuestion: ReadonlyMap<string, ItemDescription>,
+): VariantDescription {
+  const questions = [...variant.questions]
+    .sort((a, b) => a.position - b.position)
+    .flatMap((question) => {
+      if (question.subquestions.length === 0) return [];
+      const described = itemsByQuestion.get(question.questionId);
+      const book = new Map((described?.subquestions ?? []).map((row) => [row.id, row]));
+
+      const rows: VariantSubquestionRow[] = [];
+      const visit = (parentId: string, depth: number): void => {
+        const children = question.subquestions
+          .filter((entry) => entry.parentQuestionId === parentId)
+          .sort((a, b) => a.position - b.position);
+        for (const entry of children) {
+          const source = book.get(entry.subquestionId);
+          rows.push({
+            subquestionId: entry.subquestionId,
+            depth,
+            displayedLabel: entry.displayedLabel,
+            bookLabel: source?.label ?? null,
+            excerpt: source?.excerpt ?? "",
+            moved: source !== undefined && source.label !== entry.displayedLabel,
+          });
+          visit(entry.subquestionId, depth + 1);
+        }
+      };
+      visit(question.questionId, 0);
+
+      return [{ questionId: question.questionId, position: question.position, subquestions: rows }];
+    });
+
+  return {
+    label: variant.label,
+    seed: variant.seed,
+    shuffleSubquestions: variant.shuffleSubquestions,
+    questions,
+  };
+}

@@ -4,11 +4,12 @@ import { prisma } from "@infrastructure/database/sqlite/client";
 import { generateKeyBetween } from "@/shared/ordering/fractional-index";
 
 import { candidatesWhere } from "./prisma-candidate-where";
-import { assessmentContentOf } from "@modules/assessments/domain/question-content";
+import { assessmentContentOf, subquestionOptionsOf } from "@modules/assessments/domain/question-content";
 import type { AssessmentQuestionContent } from "@modules/assessments/domain/assessment-template";
 import type { Variant } from "@modules/assessments/domain/variant";
 import type { AssessmentRecord } from "@modules/assessments/application/compose-assessment";
 import type { AssessmentStore } from "@modules/assessments/application/manage-assessments";
+import type { StoredVariant } from "@modules/assessments/application/describe-assessment";
 import type { QuestionStanding } from "@modules/assessments/domain/admission";
 import type {
   SubquestionContent,
@@ -287,6 +288,20 @@ export async function saveVariant(
         })),
       });
 
+      // As alternativas das subquestões de múltipla escolha, no mesmo mapa das da questão: o id
+      // da alternativa é único, e a letra impressa é a posição dela na ordem da subquestão.
+      for (const order of Object.values(question.subquestionOptions)) {
+        const position = new Map(order.optionIds.map((id, index) => [id, index + 1]));
+        await tx.assessmentVariantOptionMap.createMany({
+          data: order.optionIds.map((optionId) => ({
+            variantQuestionId: variantQuestion.id,
+            optionId,
+            displayedLabel: order.labelByOptionId[optionId] ?? "",
+            position: position.get(optionId) ?? 0,
+          })),
+        });
+      }
+
       // A ordem impressa das subquestões, com o rótulo que saiu: como o mapa de alternativas, é
       // o gabarito de uma prova que pode já ter ido para a sala — a seed só a reproduz enquanto
       // a questão tiver as mesmas subquestões.
@@ -305,6 +320,37 @@ export async function saveVariant(
 
     return created;
   });
+}
+
+/** As variantes gravadas com a ordem impressa das subquestões — para a tela, só leitura. */
+export async function storedVariantsOf(
+  assessmentId: string,
+): Promise<readonly StoredVariant[]> {
+  const rows = await prisma.assessmentVariant.findMany({
+    where: { assessmentId },
+    orderBy: { label: "asc" },
+    select: {
+      label: true,
+      seed: true,
+      shuffleSubquestions: true,
+      questions: {
+        orderBy: { position: "asc" },
+        select: {
+          questionId: true,
+          position: true,
+          subquestions: {
+            select: {
+              parentQuestionId: true,
+              subquestionId: true,
+              displayedLabel: true,
+              position: true,
+            },
+          },
+        },
+      },
+    },
+  });
+  return rows;
 }
 
 /**
@@ -423,9 +469,14 @@ async function loadSubquestions(
             statementLatex: true,
             solutionLatex: true,
             answerLatex: true,
+            type: true,
             instructionsLatex: true,
             shuffleSubquestions: true,
             boundToParent: true,
+            options: {
+              orderBy: [{ sortKey: "asc" }, { id: "asc" }],
+              select: { id: true, statementLatex: true, isCorrect: true },
+            },
           },
         },
       },
@@ -445,6 +496,7 @@ async function loadSubquestions(
         statementLatex: row.question.statementLatex,
         solutionLatex: row.question.solutionLatex,
         answerLatex: row.question.answerLatex,
+        ...subquestionOptionsOf(row.question),
         subquestions: [] as SubquestionContent[],
       };
       contentByNode.set(row.id, content);

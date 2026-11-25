@@ -3,7 +3,7 @@ import { optionLabelAt } from "@modules/questions/domain/question-type";
 import { cutAtSubquestionsMark } from "@modules/questions/domain/subquestion-position";
 
 import type { SubquestionContent, SubquestionOrderEntry } from "./subquestion-plan";
-import type { Variant } from "./variant";
+import type { SubquestionOptionOrder, Variant, VariantQuestion } from "./variant";
 
 /**
  * As três versões de uma prova, **do mesmo sorteio**.
@@ -184,7 +184,7 @@ function questionsBody(
         ? ` \\hfill {\\small (${formatPoints(item.points)} pt)}`
         : "";
 
-    const subquestions = subquestionTree(item, question.subquestions);
+    const subquestions = subquestionTree(item, question);
     // A lista das subquestões entra no lugar da marca `% [subquestoes]` do enunciado, quando há: o
     // que vem depois dela (o fechamento) sai depois da lista e antes das alternativas. Sem marca, ou
     // sem subquestões na prova, o enunciado sai inteiro de uma vez, como sempre.
@@ -276,7 +276,7 @@ function answerKeyBody(
     if (answer !== "") anyAnswer = true;
 
     const cell = answer !== "" ? answer : letters.length === 0 ? "---" : letters.join(", ");
-    const children = subquestionTree(item, question.subquestions);
+    const children = subquestionTree(item, question);
     // O pai discursivo que só tem as filhas a responder não ganha uma linha de traço sozinha.
     if (children.length === 0 || cell !== "---") rows.push(`${index + 1} & ${cell} \\\\`);
 
@@ -321,6 +321,8 @@ const formatPoints = (points: number): string =>
 interface PrintedSubquestion {
   readonly content: SubquestionContent;
   readonly label: string;
+  /** As alternativas próprias, na ordem e com as letras da variante; ausente: não tem. */
+  readonly options?: SubquestionOptionOrder;
   readonly children: readonly PrintedSubquestion[];
 }
 
@@ -331,8 +333,9 @@ interface PrintedSubquestion {
  */
 function subquestionTree(
   item: AssessmentQuestionContent,
-  entries: readonly SubquestionOrderEntry[],
+  question: VariantQuestion,
 ): readonly PrintedSubquestion[] {
+  const entries: readonly SubquestionOrderEntry[] = question.subquestions;
   if (entries.length === 0) return [];
 
   const contentById = new Map<string, SubquestionContent>();
@@ -354,7 +357,13 @@ function subquestionTree(
         if (content === undefined) {
           throw new Error(`Sem conteúdo para a subquestão \`${entry.subquestionId}\`.`);
         }
-        return { content, label: entry.displayedLabel, children: childrenOf(entry.subquestionId) };
+        const options = question.subquestionOptions[entry.subquestionId];
+        return {
+          content,
+          label: entry.displayedLabel,
+          ...(options === undefined ? {} : { options }),
+          children: childrenOf(entry.subquestionId),
+        };
       });
 
   return childrenOf(item.questionId);
@@ -385,9 +394,21 @@ function subquestionList(input: {
     // O rótulo entre chaves: `\item[a)]` fecha no primeiro `]`, e o estilo do livro pode ter um (`[a]`).
     lines.push(`${indent}  \\item[{${node.label}}] ${node.content.statementLatex}${shown}`);
 
+    if (node.options !== undefined) {
+      lines.push(`${indent}    \\begin{enumerate}[label=\\alph*), itemsep=2pt, topsep=4pt]`);
+      for (const optionId of node.options.optionIds) {
+        const mark =
+          audience === "TEACHER" && node.content.correctOptionIds?.includes(optionId) === true
+            ? "\\textbf{[X]} "
+            : "";
+        lines.push(`${indent}      \\item ${mark}${node.content.options?.[optionId] ?? ""}`);
+      }
+      lines.push(`${indent}    \\end{enumerate}`);
+    }
+
     if (node.children.length > 0) {
       lines.push(...subquestionList({ ...input, nodes: node.children, indent: `${indent}    ` }));
-    } else if (audience === "STUDENT" && (options.answerSpaceCm ?? 0) > 0) {
+    } else if (node.options === undefined && audience === "STUDENT" && (options.answerSpaceCm ?? 0) > 0) {
       lines.push(`${indent}    \\vspace{${(options.answerSpaceCm ?? 0).toFixed(1)}cm}`);
     }
   }
@@ -422,7 +443,19 @@ function subquestionAnswerRows(
 ): { readonly path: readonly string[]; readonly answer: string }[] {
   return nodes.flatMap((node) => {
     const here = [...path, node.label];
-    const answer = node.content.answerLatex.trim();
+    const letters =
+      node.options === undefined
+        ? []
+        : [...(node.content.correctOptionIds ?? [])]
+            .sort(
+              (a, b) =>
+                positionIn(node.options?.optionIds ?? [], a) -
+                positionIn(node.options?.optionIds ?? [], b),
+            )
+            .map((optionId) => node.options?.labelByOptionId[optionId] ?? "?");
+    // A resposta escrita vale mais; sem ela, a subquestão de alternativas responde com as letras.
+    const written = node.content.answerLatex.trim();
+    const answer = written !== "" ? written : letters.join(", ");
     const nested = subquestionAnswerRows(node.children, here, parentHasOptions);
     const own =
       answer === "" && (parentHasOptions || nested.length > 0) ? [] : [{ path: here, answer }];

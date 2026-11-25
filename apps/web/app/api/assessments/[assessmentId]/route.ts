@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 
-import { describeItem } from "@modules/assessments/application/describe-assessment";
+import { describeItem, describeVariant } from "@modules/assessments/application/describe-assessment";
 import { deleteAssessment } from "@modules/assessments/application/manage-assessments";
 import {
   contentFor,
   findAssessment,
   PrismaAssessmentStore,
+  storedVariantsOf,
 } from "@modules/assessments/infrastructure/prisma-assessment-repository";
 
 import { toErrorResponse } from "../../http";
@@ -40,11 +41,22 @@ export async function GET(
 
     const content = await contentFor(assessment.items.map((item) => item.questionId));
 
+    const items = assessment.items.map((item) => ({
+      item,
+      description: describeItem(item, content[item.questionId]),
+    }));
+    const byQuestion = new Map(items.map((entry) => [entry.item.questionId, entry.description]));
+    // A ordem impressa das subquestões de cada variante já sorteada (só leitura).
+    const variants = (await storedVariantsOf(assessmentId)).map((variant) =>
+      describeVariant(variant, byQuestion),
+    );
+
     return NextResponse.json({
       id: assessment.id,
       title: assessment.title,
       subtitle: assessment.subtitle,
       notes: assessment.notes,
+      variants,
       items: assessment.items.map((item) => {
         const question = content[item.questionId];
 

@@ -3,9 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { Badge, Banner, Button, Checkbox, Field, Input, injectCss } from "@/design-system";
-import type { ItemDescription } from "@modules/assessments/application/describe-assessment";
+import type {
+  ItemDescription,
+  VariantDescription,
+} from "@modules/assessments/application/describe-assessment";
 import type { TemplateAudience } from "@modules/assessments/domain/assessment-template";
 
+import { VariantOrderPanel } from "./VariantOrderPanel";
 import { SubquestionPanel, type SubquestionExceptionInput } from "./SubquestionPanel";
 
 /**
@@ -51,6 +55,8 @@ interface Detail {
   readonly id: string;
   readonly title: string;
   readonly items: readonly ItemRow[];
+  /** As variantes já gravadas, com a ordem impressa das subquestões. */
+  readonly variants?: readonly VariantDescription[];
 }
 
 interface Composed {
@@ -136,6 +142,8 @@ export function AssessmentBuilder({ assessmentId, candidates = [] }: AssessmentB
       }
       setError(null);
       setComposed(payload);
+      // A variante acabou de ser gravada: a lista das gravadas a mostra.
+      setGeneration((current) => current + 1);
     } catch {
       setError("Não deu para falar com o servidor.");
     } finally {
@@ -248,6 +256,8 @@ export function AssessmentBuilder({ assessmentId, candidates = [] }: AssessmentB
           </div>
         </section>
       )}
+
+      <VariantOrderPanel variants={detail?.variants ?? []} />
 
       <section className="lbb-asm-row">
         <Field label="Variante" hint="O nome impresso no cabeçalho.">
