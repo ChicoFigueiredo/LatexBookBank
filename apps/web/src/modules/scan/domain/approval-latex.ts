@@ -1034,17 +1034,41 @@ export function withLatexSymbols(latex: string): string {
  * não há marca, e o chamador diz isso (a questão vai para "Com problema"), em vez de inventar a resposta.
  */
 const WRAPPED_MARK = /\$\s*\\(?:textbf|mathbf|mathrm|text)\s*\{\s*R\s*\.?\s*\}\s*\$|\\(?:textbf|mathbf|mathrm|text)\s*\{\s*R\s*\.?\s*\}/g;
-const BOOK_MARK = /(?:^|[\s—–-])(R\s?\.)(?=\s|[\p{N}$¿(−-]|\\|\p{L}|$)|(?:^|[\s—–-])(R)(?=\s?[\p{N}$<>=])/u;
+/**
+ * O "R." que a visão escreve **dentro** da matemática, na frente da resposta: "$R. \frac{1}{2}$" ou
+ * "$\mathbf{R.}\,2\frac{3}{40}$". A fração e o número misto da resposta puxam o "R." para dentro do
+ * `$…$`, e a busca fora da matemática não o via: a resposta ficava no enunciado. Ele sai da fórmula, e a
+ * resposta fica, entre `$`, depois dele. (Só com algo depois do "R." na fórmula: "$x = R.$" não muda.)
+ */
+const MARK_WORD = String.raw`(?:R\s*\.|\\(?:textbf|mathbf|mathrm|text)\s*\{\s*R\s*\.?\s*\})`;
+const MARK_SPACING = String.raw`(?:\s*\\[,;:! ]|~)*`;
+const MARK_STARTS_MATH = new RegExp(String.raw`^\s*${MARK_WORD}${MARK_SPACING}\s*(\S[\s\S]*)$`);
+const MARK_IN_MATH = new RegExp(String.raw`^([\s\S]*?[\s}])${MARK_WORD}${MARK_SPACING}\s*(\S[\s\S]*)$`);
+
+/** Tira o "R." de dentro de cada `$…$` que o traz, deixando a resposta entre `$` depois dele. */
+function markOutOfMath(source: string): string {
+  return source.replace(MATH, (span) => {
+    if (!span.startsWith("$") || span.startsWith("$$")) return span;
+    const inner = span.slice(1, -1);
+    const first = MARK_STARTS_MATH.exec(inner);
+    if (first) return ` R. $${first[1]!.trim()}$`;
+    const middle = MARK_IN_MATH.exec(inner);
+    return middle ? `$${middle[1]!.trim()}$ R. $${middle[2]!.trim()}$` : span;
+  });
+}
+// Depois do "R.", o que a resposta pode começar: espaço, til, chave, colchete, %, dígito, $, ¿, (, sinal, comando, letra.
+const BOOK_MARK = /(?:^|[\s—–~}-])(R\s?\.)(?=[\s~{[%\p{N}$¿(−\\-]|\p{L}|$)|(?:^|[\s—–-])(R)(?=\s?[\p{N}$<>=])/u;
 
 export function splitBookAnswer(source: string): { readonly statement: string; readonly answer: string } | null {
-  const plain = source.replace(WRAPPED_MARK, " R. ");
+  const plain = markOutOfMath(source).replace(WRAPPED_MARK, " R. ");
   const masked = outsideMath(plain);
   const match = BOOK_MARK.exec(masked);
   if (!match) return null;
   const mark = match[1] ?? match[2] ?? "R";
   const start = match.index + match[0].length - mark.length;
   const statement = plain.slice(0, start).replace(/[\s—–-]+$/, "").trim();
-  const answer = plain.slice(start + mark.length).trim();
+  // O til e o espaço fino que a visão põe entre o "R." e a resposta ("R.~$\frac{3}{8}$") não são resposta.
+  const answer = plain.slice(start + mark.length).replace(/^(?:\s|~|\\[,;:! ])+/, "").trim();
   return answer === "" || statement === "" ? null : { statement, answer };
 }
 

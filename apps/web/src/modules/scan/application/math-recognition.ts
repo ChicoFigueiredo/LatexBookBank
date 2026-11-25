@@ -20,6 +20,7 @@ import type { MathResult, ScanItem } from "@modules/scan/domain/scan-item";
 import type { NormalizedBox } from "@/shared/geometry/normalized-box";
 
 import { BlankRegionError, type OpenedPdf } from "./pdf-document";
+import { visionPromptFor } from "../domain/vision-prompts";
 import type { MathPass } from "./run-scan";
 
 /**
@@ -157,7 +158,9 @@ export async function recognizeItem(
   now: () => Date = () => new Date(),
   figures: readonly Pick<ScanItem, "regions">[] = [],
   linesFor: LinesOf = (pageNumber) => linesOf(pdf, pageNumber),
+  prompt?: string,
 ): Promise<MathResult> {
+  if (prompt !== undefined) return recognizeWhole(recognizer, pdf, item, now, prompt);
   const parts: MathResult[] = [];
   const pageLines = new Map<number, ChunkLine[]>();
 
@@ -227,6 +230,46 @@ export async function recognizeItem(
     durationMs: parts.reduce((sum, part) => sum + part.durationMs, 0),
     recognizedAt: now().toISOString(),
   };
+}
+
+/**
+ * O item inteiro, num recorte só, com o prompt que o perfil pediu (`metadata.visionPrompt`).
+ *
+ * Sem pedaços e sem a conferência com a camada de texto: o prompt é de item inteiro ("comece pelo
+ * número", "mantenha o R."), e um segundo pedaço sem o número faria o modelo inventá-lo; e a
+ * camada, num livro digitalizado, é o OCR que estraga justamente a fração — trocar a leitura por
+ * ela devolvia o lixo. Quem julga a leitura é a trava da aprovação (capture-guard), que compara com
+ * o OCR sem trocá-la.
+ */
+async function recognizeWhole(
+  recognizer: MathRecognitionProvider,
+  pdf: OpenedPdf,
+  item: Pick<ScanItem, "regions">,
+  now: () => Date,
+  prompt: string,
+): Promise<MathResult> {
+  const parts: MathResult[] = [];
+  for (const region of item.regions) {
+    const image = await pdf.renderRegion(region.pageNumber, region.box, DPI);
+    const result = await recognizer.recognize({ image, mimeType: "image/png", mode: "mixed", prompt });
+    parts.push({ ...result, latex: result.latex.trim(), recognizedAt: now().toISOString() });
+  }
+  const confidences = parts.map((part) => part.confidence).filter((c): c is number => c !== null);
+  const first = parts[0];
+  return {
+    latex: parts.map((part) => part.latex).filter((piece) => piece !== "").join("\n\n"),
+    confidence: confidences.length > 0 ? Math.min(...confidences) : null,
+    alternatives: parts.length === 1 ? (first?.alternatives ?? []) : [],
+    providerId: first?.providerId ?? recognizer.id,
+    model: first?.model ?? "",
+    durationMs: parts.reduce((sum, part) => sum + part.durationMs, 0),
+    recognizedAt: now().toISOString(),
+  };
+}
+
+/** O prompt que o perfil pediu para o item, se pediu (`metadata.visionPrompt`, ver vision-prompts.ts). */
+export function visionPromptOf(item: Pick<ScanItem, "metadata" | "number">): string | undefined {
+  return visionPromptFor(item.metadata["visionPrompt"], item.number ?? null);
 }
 
 /** O recorte de cada faixa que o perfil entregou à visão (`metadata.visionBoxes`: "página|x|y|largura|altura"). */
@@ -332,7 +375,15 @@ export function createMathPass(recognizer: MathRecognitionProvider, model: strin
           const mathResult =
             segments.length > 0
               ? await recognizeSegments(recognizer, pdf, item, undefined, figuresAround(item, known), linesFor)
-              : await recognizeItem(recognizer, pdf, item, undefined, figuresAround(item, known), linesFor);
+              : await recognizeItem(
+                  recognizer,
+                  pdf,
+                  item,
+                  undefined,
+                  figuresAround(item, known),
+                  linesFor,
+                  visionPromptOf(item),
+                );
           calls += segments.length > 0 ? segments.length : item.regions.length;
           // A saída do modelo é candidata, não conteúdo (CONTEXT.md, *Reconhecimento*): o item
           // sugerido volta a pedir revisão, a mesma regra do reprocessar à mão (#250, SPG-07).

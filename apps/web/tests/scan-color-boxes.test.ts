@@ -180,15 +180,18 @@ describe("o perfil com a cor da página", () => {
       [analyzed, graphic("color-box", 130, 300, 1130, 800), graphic("color-tab", 1030, 300, 1130, 530)],
     );
     const questions = buildProposal([grade], profile).items.filter((item) => item.kind === "QUESTION");
-    expect(questions.map((item) => item.number)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8"]);
+    // O 8 não tem texto nenhum do OCR na faixa da coluna da direita: a última coluna só tem as linhas
+    // em que o OCR leu algo (ela pode ser mais curta que as outras), e a linha sem nada não vira item.
+    expect(questions.map((item) => item.number)).toEqual(["1", "2", "3", "4", "5", "6", "7"]);
     const tres = questions.find((item) => item.number === "3")!;
     expect(tres.needsMath).toBe(true);
     expect(tres.evidence.join(" ")).toContain("pela posição na grade");
-    // A célula do item 3 fica na coluna da esquerda, na terceira linha, e a do 8, na da direita.
+    // A célula do item 3 fica na coluna da esquerda, na terceira linha, e a do 7, na da direita, na mesma linha.
     expect(tres.regions[0]!.box.x).toBeLessThan(0.2);
-    const oito = questions.find((item) => item.number === "8")!;
-    expect(oito.regions[0]!.box.x).toBeGreaterThan(0.4);
-    expect(oito.regions[0]!.box.y).toBeGreaterThan(tres.regions[0]!.box.y);
+    const sete = questions.find((item) => item.number === "7")!;
+    expect(sete.regions[0]!.box.x).toBeGreaterThan(0.4);
+    expect(sete.regions[0]!.box.y).toBeCloseTo(tres.regions[0]!.box.y, 2);
+    expect(tres.regions[0]!.box.y).toBeGreaterThan(questions.find((item) => item.number === "2")!.regions[0]!.box.y);
   });
 
   it("a caixa com aba em que o OCR não leu linha nenhuma ainda é um Ejercicio na contagem", () => {

@@ -28,6 +28,11 @@ export interface MathRecognitionRequest {
    * resto da linha, e a questão sai do PDF pela metade sem erro nenhum (#193).
    */
   readonly mode: "display" | "inline" | "mixed" | "text";
+  /**
+   * Um prompt próprio no lugar do do modo, quando o perfil sabe o que o recorte é (o item de
+   * exercício da Aritmética de Baldor: "só o item k, com o número e o R."). Ausente, vale o do modo.
+   */
+  readonly prompt?: string;
   readonly signal?: AbortSignal;
 }
 

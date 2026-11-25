@@ -500,6 +500,27 @@ export function mathSignals(text: string, orphans: number): readonly string[] {
   if (compact.length >= 5 && operators >= 2 && mathChars / compact.length >= 0.6) {
     reasons.push("expressão numérica: o OCR confunde ÷, × e − sem avisar");
   }
+
+  // Qualquer sinal de conta no enunciado ou na resposta: o OCR lê prosa bem e conta mal, e a conta que
+  // ele lê "certo" costuma estar sem a barra da fração, o expoente ou o sinal.
+  const answer = mark === null ? "" : flat.slice(mark.end).trim();
+  const body = `${prose} ${answer}`;
+  if (/\d\s*[+×÷*^=]\s*[\d(]|[\d)]\s*[-−–—]\s*[\d(]|\d\s*[x×]\s*\d|\)\s*[+×÷*^]|[+×÷]\s*\(/u.test(body)) reasons.push("dígitos com operador: conta que o OCR pode ter lido errado");
+  if (/\d\s*\/|\/\s*\d|\p{L}\s\/\s\p{L}/u.test(body)) reasons.push('barra "/": fração lida em linha');
+  if (/%|[º°]\s*\/\s*[oO0]/u.test(body)) reasons.push("percentual: o sinal % e o número ao lado se perdem no OCR");
+  if (/(?:^|\s)\d{1,3}\s+\d{1,3}\s*\/\s*\d|(?:^|[\s(])\d{1,2}\s\d{1,2}\s\d{1,2}(?:[\s.,;?)]|$)/u.test(body)) reasons.push("número misto ou fração com os termos soltos");
+  if (/\d\s?[°º'’′″"”]\s?\d|\d\s?[°º]/u.test(body) || /\b\d+\s?(?:h|min|s)\s?\d/u.test(body)) reasons.push("sexagesimal ou grau com minutos e segundos");
+  if (/\b(?:km|hm|dam|dm|cm|mm|m)\s?[?*"”³²]|\d\s?(?:km|hm|dam|dm|cm|mm|m)\s?[?*]/u.test(body)) reasons.push("unidade com expoente lido como símbolo");
+  if (/(?:^|[.?]\s+)\d{1,3}\s+(?:de|del)\s+\p{L}/u.test(prose)) reasons.push("número solto antes de \"de\": fração com um dos termos perdidos");
+  // O item que é só o número e a resposta ("19. R.257"): a conta era uma fração empilhada que o OCR não leu.
+  if (prose.replace(/[\s.,;:|—–-]/g, "").length < 3) reasons.push("enunciado vazio: a conta (fração empilhada) não foi lida pelo OCR");
+  if (mark !== null) {
+    // O "R." sem nada depois, ou com lixo: a resposta era fração ou número misto e o OCR não a leu.
+    const letters = (answer.match(/[\p{L}\p{N}$]/gu) ?? []).length;
+    if (answer === "" || letters === 0 || (answer.length <= 2 && !/\d/.test(answer)) || letters / Math.max(1, answer.replace(/\s/g, "").length) < 0.55) {
+      reasons.push('"R." sem resposta legível: fração ou número misto que o OCR não leu');
+    }
+  }
   return reasons;
 }
 
@@ -544,6 +565,8 @@ interface GroupDraft {
   numberFrom: "ocr" | "sequência" | "cor" | "desconhecido";
   pageNumber: number;
   instruction: string;
+  /** Por que a instrução não foi copiada ou foi limpa: vira `captureReview` nas questões do bloco. */
+  instructionIssue?: string | null;
   fromTab: boolean;
   items: ItemDraft[];
   slices: Map<number, Extent>;
@@ -562,6 +585,9 @@ interface PageGeometry {
   readonly pageNumber: number;
   readonly width: number;
   readonly height: number;
+  /** As caixas amarelas da página (`null` sem análise de cor) e a entrelinha: o recorte nunca sai delas. */
+  readonly boxes?: readonly ColorBox[] | null;
+  readonly step?: number;
 }
 
 /** O retângulo com uma folga, preso à página: a visão precisa da borda do que lê. */
@@ -571,6 +597,32 @@ function padded(extent: Extent, page: PageGeometry): Rect {
   return { x0: extent.x0 - padX, x1: extent.x1 + padX, y0: extent.y0 - padY, y1: extent.y1 + padY };
 }
 
+/**
+ * O recorte preso à caixa amarela em que ele cai, e nunca mais baixo que uma linha.
+ *
+ * A caixa é o que o exercício é: o que passa dela é a faixa lateral, o rodapé ou o texto de baixo, e a
+ * visão que lê região vazia ou alheia responde vazio ou inventa. A caixa é a que mais se sobrepõe ao
+ * recorte (a mais próxima, se nenhuma o toca). Sem caixas (página que não passou pela cor), fica como veio.
+ */
+export function clampToBox(rect: Rect, page: PageGeometry): Rect {
+  const boxes = page.boxes ?? [];
+  if (boxes.length === 0) return rect;
+  const overlap = (box: ColorBox): number =>
+    Math.max(0, Math.min(rect.x1, box.x1) - Math.max(rect.x0, box.x0)) * Math.max(0, Math.min(rect.y1, box.y1) - Math.max(rect.y0, box.y0));
+  const middle = (rect.y0 + rect.y1) / 2;
+  const distance = (box: ColorBox): number => (middle < box.y0 ? box.y0 - middle : middle > box.y1 ? middle - box.y1 : 0);
+  const box = [...boxes].sort((a, b) => overlap(b) - overlap(a) || distance(a) - distance(b))[0]!;
+  let [x0, x1] = [Math.max(rect.x0, box.x0), Math.min(rect.x1, box.x1)];
+  let [y0, y1] = [Math.max(rect.y0, box.y0), Math.min(rect.y1, box.y1)];
+  if (x1 - x0 < page.width * 0.02) [x0, x1] = [box.x0, box.x1];
+  const minimum = Math.min((page.step ?? 30) * 0.9, box.y1 - box.y0);
+  if (y1 - y0 < minimum) {
+    const center = Math.min(Math.max((y0 + y1) / 2 || middle, box.y0 + minimum / 2), box.y1 - minimum / 2);
+    [y0, y1] = [center - minimum / 2, center + minimum / 2];
+  }
+  return { x0, x1, y0, y1 };
+}
+
 const regionsOf = (slices: ReadonlyMap<number, Extent>, geometry: ReadonlyMap<number, PageGeometry>): ProposedRegion[] =>
   [...slices.keys()]
     .sort((a, b) => a - b)
@@ -578,9 +630,29 @@ const regionsOf = (slices: ReadonlyMap<number, Extent>, geometry: ReadonlyMap<nu
       const page = geometry.get(pageNumber);
       const extent = slices.get(pageNumber);
       return page && extent
-        ? [{ pageNumber, box: toNormalizedBox(padded(extent, page), page), role: index === 0 ? ("PRIMARY" as const) : ("CONTINUATION" as const) }]
+        ? [{ pageNumber, box: toNormalizedBox(clampToBox(padded(extent, page), page), page), role: index === 0 ? ("PRIMARY" as const) : ("CONTINUATION" as const) }]
         : [];
     });
+
+/**
+ * Os recortes de itens vizinhos na mesma coluna não se sobrepõem: o item acaba onde o seguinte começa.
+ * O numerador de uma fração do item k fica acima da linha do número, e o laço o põe no item aberto
+ * (o k−1): sem o corte, o recorte do k−1 trazia o começo do k, e a visão juntava os dois.
+ */
+export function separateItems(items: readonly ItemDraft[], pageNumber: number): void {
+  const onPage = items.flatMap((item) => {
+    const extent = item.slices.get(pageNumber);
+    return extent ? [extent] : [];
+  });
+  for (const above of onPage) {
+    for (const below of onPage) {
+      if (above === below || below.y0 <= above.y0) continue;
+      const shared = Math.min(above.x1, below.x1) - Math.max(above.x0, below.x0);
+      if (shared < Math.min(above.x1 - above.x0, below.x1 - below.x0) * 0.5) continue;
+      if (above.y1 > below.y0) above.y1 = Math.max(above.y0 + 1, below.y0);
+    }
+  }
+}
 
 function grow(target: Map<number, Extent>, pageNumber: number, rect: Extent): void {
   const current = target.get(pageNumber);
@@ -703,7 +775,7 @@ function exerciseNumber(state: WalkState, ocr: number | null, byColor = false): 
  * linha acaba em dois pontos, que é como o livro anuncia ("Efectuar:") — sem isso, a última linha
  * da teoria viraria instrução.
  */
-function instructionOf(pending: readonly OcrLine[], anchorY: number, step: number, hasTab: boolean): string {
+function instructionOf(pending: readonly OcrLine[], anchorY: number, step: number, hasTab: boolean): Instruction {
   const picked: OcrLine[] = [];
   let below = anchorY;
   for (const line of [...pending].reverse()) {
@@ -719,8 +791,41 @@ function instructionOf(pending: readonly OcrLine[], anchorY: number, step: numbe
     .replace(/\s+/g, " ")
     .trim();
   // Um enunciado com a resposta colada ("…uniformidad? Rm-p=n-q") é um item sem número, não instrução.
-  if (text === "" || /\?\s*$/.test(text) || /[?.]\s*R\S/.test(text)) return "";
-  return hasTab || /:\s*$/.test(text) ? text : "";
+  if (text === "" || /\?\s*$/.test(text) || /[?.]\s*R\S/.test(text)) return { text: "", issue: null };
+  if (!(hasTab || /:\s*$/.test(text))) return { text: "", issue: null };
+  return cleanInstruction(text);
+}
+
+interface Instruction {
+  readonly text: string;
+  /** Por que a instrução não foi copiada, ou foi limpa: a revisão vê. */
+  readonly issue: string | null;
+}
+
+/** Uma palavra de frase: letras (com acento), apóstrofo, ponto de sigla ("m.c.d.") e a pontuação do fim. */
+const SENTENCE_WORD = /^[¿¡("“']?\p{L}[\p{L}'’.-]*[)"”.,:;!?%]*$/u;
+/** O que um trecho de frase pode ter: letras, dígitos e os sinais de conta e de pontuação. */
+const SENTENCE_CHARS = /^[\p{L}\p{N}.,()%°º²³'’:;?!¿¡"“”/+\-−–—×÷=<>√π∞≤≥±∪∩]+$/u;
+
+/**
+ * A instrução que parece frase, ou nada. O OCR deixa na frente dela o lixo dos enfeites ("—[——Uola _
+ * Averiguar sí son…"): o que vem **depois do último trecho de lixo** — o que tem símbolo fora do
+ * repertório da frase, ou só sinais soltos — é a frase. O que não passa de "parece frase" (palavras de
+ * verdade, quase tudo em letra, começando em maiúscula) não é copiado, e o item diz por quê.
+ */
+export function cleanInstruction(raw: string): Instruction {
+  let tokens = raw.split(/\s+/).filter((token) => token !== "");
+  const isJunk = (token: string): boolean => !SENTENCE_CHARS.test(token) || (!/[\p{L}\p{N}]/u.test(token) && !/^[+=×÷−<>/:%-]$/u.test(token));
+  const lastJunk = tokens.reduce((found, token, index) => (isJunk(token) ? index : found), -1);
+  const cleaned = lastJunk >= 0;
+  if (cleaned) tokens = tokens.slice(lastJunk + 1);
+  const words = tokens.filter((token) => SENTENCE_WORD.test(token) && token.replace(/[^\p{L}]/gu, "").length >= 2);
+  const joined = tokens.join("");
+  const letters = joined.replace(/[^\p{L}]/gu, "").length;
+  const enough = words.length >= 2 || (words.length === 1 && /:$/.test(tokens.at(-1) ?? ""));
+  const looksLikeSentence = enough && words.length >= tokens.length * 0.5 && joined.length > 0 && letters / joined.length >= 0.6 && /^[¿¡("“']?\p{Lu}/u.test(tokens[0] ?? "");
+  if (!looksLikeSentence) return { text: "", issue: `a instrução do bloco veio com lixo do OCR e não foi copiada ("${raw.slice(0, 60)}")` };
+  return { text: tokens.join(" "), issue: cleaned ? "a instrução do bloco foi limpa de lixo do OCR: confira" : null };
 }
 
 /** O título em versal e as linhas em versal logo abaixo dele ("MANERA DE HALLAR EL CUBO…" / "SE CONOCE…"). */
@@ -811,89 +916,184 @@ function opensGroup(rows: readonly (readonly Cell[])[], at: number, anchor: Anch
 
 /**
  * A grade de itens que o OCR não sustenta: dois, três ou quatro itens por linha, numerados por
- * coluna ("1 a 10" na primeira, "11 a 20" na segunda), cada um uma fração empilhada. O OCR lê o
- * número de alguns e perde o resto — mas a grade é regular, e a posição dos que ele leu dá a dos que
- * perdeu.
+ * coluna ("1 a 7" na primeira, "8 a 14" na segunda), cada um uma fração empilhada. O OCR lê o número
+ * de alguns, lê errado o de outros ("14" vira "44") e perde o resto — mas a grade é regular, e a
+ * geometria do que ele leu dá a do que perdeu.
  *
- * O que se mede, só dos itens que têm âncora na mesma página: as linhas por coluna `R` (a diferença
- * entre os números de dois itens na mesma altura, em colunas vizinhas), a altura de cada linha e o
- * começo de cada coluna. Cada número que falta de 1 ao maior ganha um item com a célula da grade como
- * região — e os que o OCR achou também passam a ter a célula, e não só a linha de texto, porque a
- * fração empilhada ocupa mais que a linha. Só dispara com ao menos duas colunas e três linhas
- * medidas: uma lista de uma coluna não tem grade.
+ * As células vêm só do que o OCR leu **dentro da caixa amarela**, nunca de uma conta que sai dela:
+ * - as colunas são os x de início das âncoras ("k.") lidas, agrupados; as linhas, os y delas, com o
+ *   passo da grade (a menor distância entre duas linhas) para as que ninguém leu;
+ * - a posição (coluna, linha) é que dá o número: o da coluna é a base que a maioria dos lidos dela
+ *   confirma (`k − linha`), e a coluna que o OCR leu errado herda a da vizinha mais a altura da grade;
+ *   o "44" lido na 3ª linha da 2ª coluna é o 10;
+ * - todas as colunas menos a última têm todas as linhas; a última tem até a linha do último item lido;
+ * - a célula (coluna × entrelinha) é presa à caixa pelo recorte (`clampToBox`), e a coluna da direita
+ *   acaba na margem do texto.
+ *
+ * Só dispara com ao menos duas colunas e duas linhas em que dois itens dividem a altura: uma lista de
+ * uma coluna não tem grade.
  */
-export function fillLattice(group: GroupDraft, page: { readonly pageNumber: number; readonly width: number; readonly height: number }): void {
-  // Número acima de 120 em bloco de grade é leitura errada do OCR, e não entra na medida.
-  const placed = group.items.filter((item) => item.anchorX !== undefined && item.anchorY !== undefined && item.pageNumber === page.pageNumber && !item.notSegmented && item.number <= 120);
-  if (placed.length < 4) return;
-  const sameRow = page.height * 0.012;
-  const apart = page.width * 0.1;
+export function fillLattice(
+  group: GroupDraft,
+  page: { readonly pageNumber: number; readonly width: number; readonly height: number; readonly boxes?: readonly ColorBox[] | null; readonly right?: number; readonly lines?: readonly OcrLine[] },
+): void {
+  const placed = group.items.filter(
+    (item) => item.anchorX !== undefined && item.anchorY !== undefined && item.pageNumber === page.pageNumber && !item.notSegmented && !item.fromLattice,
+  );
+  if (placed.length < 3) return;
+  const W = page.width;
+  const H = page.height;
 
+  // As colunas: o x de início das âncoras.
+  const byX = [...placed].sort((a, b) => a.anchorX! - b.anchorX!);
+  const clusters: ItemDraft[][] = [[byX[0]!]];
+  for (const item of byX.slice(1)) {
+    const last = clusters.at(-1)!;
+    if (item.anchorX! - last[last.length - 1]!.anchorX! > W * 0.06) clusters.push([item]);
+    else last.push(item);
+  }
+  if (clusters.length < 2 || clusters.length > 6) return;
+  const colX = clusters.map((column) => median(column.map((item) => item.anchorX!)));
+  const colOfItem = (item: ItemDraft): number => clusters.findIndex((column) => column.includes(item));
+
+  // As linhas: o passo é a mediana de (Δy / Δnúmero) dos pares da mesma coluna — a de uma coluna em
+  // que o OCR leu os números —, e cada âncora cai na linha mais próxima da reta.
   const steps: number[] = [];
-  for (const a of placed) {
-    for (const b of placed) {
-      if (b.number <= a.number || Math.abs(a.anchorY! - b.anchorY!) > sameRow || b.anchorX! - a.anchorX! < apart) continue;
-      steps.push(b.number - a.number);
-    }
+  for (const column of clusters) {
+    const sorted = [...column].sort((a, b) => a.anchorY! - b.anchorY!);
+    sorted.slice(1).forEach((item, i) => {
+      const dn = item.number - sorted[i]!.number;
+      if (dn >= 1) steps.push((item.anchorY! - sorted[i]!.anchorY!) / dn);
+    });
   }
-  if (steps.length < 2) return;
-  const counts = new Map<number, number>();
-  for (const step of steps) counts.set(step, (counts.get(step) ?? 0) + 1);
-  const [rows, support] = [...counts.entries()].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0]!;
-  if (rows < 3 || rows > 25 || support < 2) return;
-
-  // As colunas e as linhas medidas.
-  const colOf = (n: number) => Math.floor((n - 1) / rows);
-  const rowOf = (n: number) => (n - 1) % rows;
-  const colX = new Map<number, number[]>();
-  const rowY = new Map<number, number[]>();
-  for (const item of placed) {
-    (colX.get(colOf(item.number)) ?? colX.set(colOf(item.number), []).get(colOf(item.number))!).push(item.anchorX!);
-    (rowY.get(rowOf(item.number)) ?? rowY.set(rowOf(item.number), []).get(rowOf(item.number))!).push(item.anchorY!);
-  }
-  const mean = (values: readonly number[]) => values.reduce((sum, v) => sum + v, 0) / values.length;
-  const knownRows = [...rowY.keys()].sort((a, b) => a - b);
-  const knownCols = [...colX.keys()].sort((a, b) => a - b);
-  if (knownRows.length < 3 || knownCols.length < 2) return;
-  const pitchOf = (known: readonly number[], at: (k: number) => number) => {
-    const per = known.slice(1).map((k, i) => (at(k) - at(known[i]!)) / (k - known[i]!));
-    return per.length > 0 ? median(per) : 0;
+  const top = Math.min(...placed.map((item) => item.anchorY!));
+  const ys = placed.map((item) => item.anchorY!);
+  /** O quanto as âncoras fogem das linhas de um passo, em fração do passo: a média e o pior caso. */
+  const misfit = (step: number): { mean: number; worst: number } => {
+    const errors = ys.map((y) => Math.abs((y - top) / step - Math.round((y - top) / step)));
+    return { mean: errors.reduce((sum, e) => sum + e, 0) / errors.length, worst: Math.max(...errors) };
   };
-  const rowPitch = pitchOf(knownRows, (r) => mean(rowY.get(r)!));
-  const colPitch = pitchOf(knownCols, (c) => mean(colX.get(c)!));
-  if (rowPitch < page.height * 0.02 || colPitch < page.width * 0.1) return;
-  const yOf = (r: number) => (rowY.has(r) ? mean(rowY.get(r)!) : mean(rowY.get(knownRows[0]!)!) + (r - knownRows[0]!) * rowPitch);
-  const xOf = (c: number) => (colX.has(c) ? mean(colX.get(c)!) : mean(colX.get(knownCols[0]!)!) + (c - knownCols[0]!) * colPitch);
+  const fits = (step: number): boolean => step >= H * 0.02 && step <= H * 0.2 && misfit(step).mean <= 0.12 && misfit(step).worst <= 0.3;
+  // O passo pela numeração, quando serve; senão o maior passo que as linhas lidas confirmam.
+  const byNumbers = steps.length > 0 ? median(steps) : 0;
+  const candidates = ys
+    .flatMap((a) => ys.map((b) => Math.abs(a - b)))
+    .flatMap((distance) => [distance, distance / 2, distance / 3])
+    .filter((step) => step >= H * 0.02 && step <= H * 0.2)
+    .sort((a, b) => b - a);
+  const pitch = fits(byNumbers) ? byNumbers : (candidates.find(fits) ?? 0);
+  if (pitch === 0) return;
+  const rowOfY = (y: number): number => Math.round((y - top) / pitch);
+  const rowCount = Math.max(...placed.map((item) => rowOfY(item.anchorY!))) + 1;
+  if (rowCount < 2) return;
+  const yOfRow = (row: number): number => {
+    // A linha que alguém leu vale pelo y lido; a que ninguém leu, pela reta da grade.
+    const seen = placed.filter((item) => rowOfY(item.anchorY!) === row).map((item) => item.anchorY!);
+    return seen.length > 0 ? median(seen) : top + row * pitch;
+  };
+  const rowY = [yOfRow(0)];
 
-  // A última coluna completa a grade quando o OCR leu ao menos dois dos itens dela: o último pode ser
-  // o que se perdeu (a fração do canto). Parcial de verdade, a revisão apaga o que sobrar.
-  // Uma grade tem no máximo cinco colunas: o que passa disso é número lido errado.
-  const limit = rows * 5;
-  const known = group.items.filter((item) => item.number <= limit);
-  const lastCol = colOf(Math.max(...known.map((item) => item.number)));
-  const inLast = known.filter((item) => colOf(item.number) === lastCol && item.anchorX !== undefined).length;
-  const maxNumber = inLast >= 2 ? (lastCol + 1) * rows : Math.max(...known.map((item) => item.number));
-  const cell = (n: number): Extent => ({
-    x0: xOf(colOf(n)) - page.width * 0.015,
-    x1: xOf(colOf(n)) + colPitch - page.width * 0.03,
-    y0: yOf(rowOf(n)) - rowPitch * 0.55,
-    y1: yOf(rowOf(n)) + rowPitch * 0.45,
+  const cellOf = new Map<ItemDraft, { column: number; row: number }>();
+  for (const item of placed) cellOf.set(item, { column: colOfItem(item), row: rowOfY(item.anchorY!) });
+
+  // Duas colunas com item na mesma linha: é o que faz da lista uma grade.
+  const rowsWithTwo = new Set<number>();
+  for (let row = 0; row < rowCount; row++) {
+    if (new Set(placed.filter((item) => cellOf.get(item)!.row === row).map((item) => cellOf.get(item)!.column)).size >= 2) rowsWithTwo.add(row);
+  }
+  if (rowsWithTwo.size < 2) return;
+
+  // A base de cada coluna (o número da primeira linha), pelo voto dos números lidos.
+  const bases = clusters.map((column): number | null => {
+    const votes = new Map<number, number>();
+    for (const item of column) {
+      const base = item.number - cellOf.get(item)!.row;
+      votes.set(base, (votes.get(base) ?? 0) + 1);
+    }
+    const [best, count] = [...votes.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0] ?? [null, 0];
+    return best !== null && best >= 1 && count >= 2 && count * 10 >= column.length * 6 ? best : null;
   });
-  const have = new Map(group.items.map((item) => [item.number, item]));
-  for (let n = 1; n <= maxNumber; n++) {
-    const found = have.get(n);
-    const extent = cell(n);
-    if (found) {
-      // O item do OCR passa a ter a célula como região: a fração empilhada cabe nela.
-      if (found.pageNumber === page.pageNumber) {
-        const next = new Map(found.slices);
-        next.set(page.pageNumber, extent);
-        found.slices = next;
+  // A última coluna pode ter menos linhas que as outras: tem até a última linha em que há texto do OCR
+  // (o "R." e a fração da resposta) na faixa dela, e ao menos a do último número lido.
+  const lastColumn = clusters.length - 1;
+  const lastRows = ((): number => {
+    const seen = Math.max(...clusters[lastColumn]!.map((item) => cellOf.get(item)!.row)) + 1;
+    const edge = colX[lastColumn]! - W * 0.015;
+    const inText = (page.lines ?? []).flatMap((line) => line.pieces).filter((piece) => piece.x0 >= edge && piece.y > top - pitch * 0.5 && piece.text.trim() !== "");
+    const rows = inText.map((piece) => rowOfY(piece.y)).filter((row) => row >= 0 && row < rowCount);
+    return Math.max(seen, ...rows.map((row) => row + 1));
+  })();
+  const rowsIn = (c: number): number => (c === lastColumn ? lastRows : rowCount);
+  const resolved: (number | null)[] = [...bases];
+  // A coluna que o OCR leu errado herda a da vizinha, somando a altura da grade; a do meio, a da esquerda.
+  for (let c = 0; c < clusters.length; c++) {
+    if (resolved[c] !== null) continue;
+    const left = bases.reduce<number>((found, value, i) => (i < c && value !== null ? i : found), -1);
+    const right = bases.findIndex((value, i) => i > c && value !== null);
+    if (left >= 0) resolved[c] = bases[left]! + (c - left) * rowCount;
+    else if (right >= 0) resolved[c] = bases[right]! - (right - c) * rowCount;
+  }
+  if (resolved.some((value) => value === null || value < 1)) return;
+  // A coluna com um só número lido que a vizinha não confirma: o número pode ser o certo, e a grade
+  // vista na página, curta. Sem mais de uma leitura que discorde entre si, a herança não vale.
+  for (let c = 0; c < clusters.length; c++) {
+    const only = clusters[c]!.length === 1 ? clusters[c]![0]! : null;
+    if (bases[c] === null && only !== null && only.number - cellOf.get(only)!.row !== resolved[c]) return;
+  }
+  // A numeração é por coluna e contínua: a coluna seguinte começa onde a anterior acaba. O que não fecha
+  // essa conta (a lista de uma coluna com o recuo mudando, duas leituras que discordam) não é a grade.
+  for (let c = 0; c + 1 < clusters.length; c++) if (resolved[c + 1] !== resolved[c]! + rowCount) return;
+  // Os números lidos têm de concordar com a grade, ao menos metade deles: senão não é a grade que se pensou.
+  const agree = placed.filter((item) => item.number === resolved[cellOf.get(item)!.column]! + cellOf.get(item)!.row).length;
+  if (agree * 2 < placed.length) return;
+
+  const box = (page.boxes ?? []).find((candidate) => rowY[0]! >= candidate.y0 && rowY[0]! <= candidate.y1 + pitch * 0.5);
+  const textRight = Math.min(box?.x1 ?? W, (page.right ?? W) + W * 0.012);
+  const cell = (column: number, row: number): Extent => {
+    const next = colX[column + 1];
+    const y = yOfRow(row);
+    return {
+      x0: colX[column]! - W * 0.015,
+      x1: next !== undefined ? next - W * 0.015 : Math.max(textRight, colX[column]! + W * 0.15),
+      y0: y - pitch * 0.5,
+      y1: y + pitch * 0.5,
+    };
+  };
+
+  // Cada item lido vai para a sua célula, com o número que a posição dá; a célula vazia vira item da grade.
+  const target = new Map<number, ItemDraft | null>();
+  for (let c = 0; c < clusters.length; c++) {
+    for (let row = 0; row < rowsIn(c); row++) target.set(resolved[c]! + row, null);
+  }
+  for (const item of placed) {
+    const at = cellOf.get(item)!;
+    if (at.row >= rowsIn(at.column)) return;
+    const n = resolved[at.column]! + at.row;
+    if (target.get(n) !== null && target.get(n) !== undefined) return;
+    target.set(n, item);
+  }
+  // Os itens de outras páginas, ou de fora da grade, mantêm o número: a grade não pode repeti-lo.
+  const others = new Set(group.items.filter((item) => !placed.includes(item)).map((item) => item.number));
+  if ([...target.keys()].some((n) => others.has(n))) return;
+
+  for (const [n, item] of [...target.entries()].sort((a, b) => a[0] - b[0])) {
+    const column = clusters.findIndex((_, c) => n >= resolved[c]! && n < resolved[c]! + rowsIn(c));
+    const row = n - resolved[column]!;
+    const extent = cell(column, row);
+    if (item) {
+      if (item.number !== n) {
+        item.texts = item.texts.map((text, i) => (i === 0 ? text.replace(/^\s*\d{1,3}\s*[.,]/, `${n}.`) : text));
+        item.number = n;
+        item.repaired = true;
       }
+      item.column = column;
+      const next = new Map(item.slices);
+      next.set(page.pageNumber, extent);
+      item.slices = next;
       continue;
     }
     const slices = new Map<number, Extent>([[page.pageNumber, extent]]);
-    group.items.push({ number: n, column: colOf(n), pageNumber: page.pageNumber, texts: [], slices, orphans: 0, hasAnswer: false, repaired: true, fromLattice: true });
+    group.items.push({ number: n, column, pageNumber: page.pageNumber, texts: [], slices, orphans: 0, hasAnswer: false, repaired: true, fromLattice: true });
     grow(group.slices, page.pageNumber, extent);
   }
 }
@@ -1022,7 +1222,7 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
 
   for (const page of pages) {
     const read = readPage(page);
-    geometry.set(read.pageNumber, { pageNumber: read.pageNumber, width: read.width, height: read.height });
+    geometry.set(read.pageNumber, { pageNumber: read.pageNumber, width: read.width, height: read.height, boxes: read.boxes, step: read.step });
     const W = read.width;
 
     if (read.opening) openChapter(read, read.opening.chapter, read.opening.title, read.opening.rect, "abertura de capítulo: rótulo grande e título em versal");
@@ -1162,8 +1362,9 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
             for (let i = rowIndex; i < rows.length && read.lines[i]!.y <= shape.y1 + read.step * 0.5; i++) inBox.push(i);
             const firstItem = inBox.find((i) => rows[i]!.some((cell) => cell.anchor !== null));
             const before = (firstItem === undefined ? [] : inBox.filter((i) => i < firstItem)).map((i) => read.lines[i]!);
-            const instruction = firstItem === undefined ? "" : instructionOf(before, read.lines[firstItem]!.y, read.step, true);
-            if (instruction !== "") before.forEach((_, k) => consumed.add(inBox[k]!));
+            const found = firstItem === undefined ? { text: "", issue: null } : instructionOf(before, read.lines[firstItem]!.y, read.step, true);
+            const instruction = found.text;
+            if (instruction !== "" || found.issue !== null) before.forEach((_, k) => consumed.add(inBox[k]!));
             const ocr = read.tabs.find((tab) => tab.kind === "exercise" && Math.abs(tab.y - shape.y0) < read.height * 0.2)?.number ?? null;
             const number = exerciseNumber(state, ocr, true);
             const group: GroupDraft = {
@@ -1173,6 +1374,7 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
               ocrNumber: ocr,
               pageNumber: read.pageNumber,
               instruction,
+              instructionIssue: found.issue,
               fromTab: true,
               items: [],
               slices: new Map(),
@@ -1219,13 +1421,15 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
         }
       } else if (!state.group) {
         if (first && opensGroup(rows, rowIndex, first, tab !== undefined)) {
+          const instruction = instructionOf(pending, line.y, read.step, tab !== undefined);
           const number = exerciseNumber(state, tab?.number ?? null);
           const group: GroupDraft = {
             key: uniqueKey(`EXERCISE_GROUP:${read.pageNumber}:${number.value ?? "?"}`),
             number: number.value,
             numberFrom: number.from,
             pageNumber: read.pageNumber,
-            instruction: instructionOf(pending, line.y, read.step, tab !== undefined),
+            instruction: instruction.text,
+            instructionIssue: instruction.issue,
             fromTab: tab !== undefined,
             items: [],
             slices: new Map(),
@@ -1335,7 +1539,11 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
       previous = line;
     }
     // A grade que o OCR não sustentou inteira: os itens que faltam saem pela posição dos que ele leu.
-    for (const node of nodes) if (node.type === "group" && node.group.items.some((item) => item.pageNumber === read.pageNumber)) fillLattice(node.group, read);
+    for (const node of nodes) {
+      if (node.type !== "group" || !node.group.items.some((item) => item.slices.has(read.pageNumber))) continue;
+      if (node.group.items.some((item) => item.pageNumber === read.pageNumber)) fillLattice(node.group, read);
+      separateItems(node.group.items, read.pageNumber);
+    }
     // Pela cor, o bloco só passa para a página seguinte se a caixa vai até o pé desta.
     const lastBox = read.boxes?.at(-1);
     if (read.boxes !== null && state.group && !(lastBox && lastBox.y1 >= read.height * 0.9)) state.group = null;
@@ -1402,10 +1610,14 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
       lines: [],
     });
 
+    const answered = group.items.filter((candidate) => candidate.hasAnswer).length;
+    const groupAnswers = answered >= 2 && answered >= group.items.length * 0.5;
     for (const item of [...group.items].sort((a, b) => a.number - b.number)) {
       const text = item.texts.join("\n");
-      const reasons = item.fromLattice ? ["item pela grade: o OCR não o leu, e o recorte da célula é o que importa"] : item.notSegmented ? ["caixa inteira como um item: o OCR não sustentou os itens (grade?), e o recorte é o que importa"] : mathSignals(text, item.orphans);
+      const reasons: string[] = item.fromLattice ? ["item pela grade: o OCR não o leu, e o recorte da célula é o que importa"] : item.notSegmented ? ["caixa inteira como um item: o OCR não sustentou os itens (grade?), e o recorte é o que importa"] : [...mathSignals(text, item.orphans)];
       const mark = item.hasAnswer;
+      if (!mark && groupAnswers && !item.fromLattice && !item.notSegmented) reasons.push('sem "R.": os outros itens do bloco têm resposta e a deste se perdeu no OCR');
+      const review = [group.instructionIssue ?? null, item.notSegmented ? "a caixa inteira é um item: o OCR não sustentou a numeração" : null].filter((part): part is string => part !== null);
       drafts.push({
         key: uniqueKey(`QUESTION:${item.pageNumber}:${group.key}:${item.number}`),
         parentKey: group.key,
@@ -1440,6 +1652,15 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
           ...(group.number === null ? {} : { exercise: String(group.number) }),
           ...(group.instruction === "" ? {} : { instruction: group.instruction }),
           ...(mark ? { answerMark: "R." } : {}),
+          // A saída da visão deste item passa pelas travas da captura (`capture-guard.ts`) na aprovação.
+          captureGuard: 1,
+          // A visão lê o item inteiro com o prompt de item (vision-prompts.ts), sem pedaços.
+          visionPrompt: "aritmetica-item",
+          // O bloco que não imprime respostas: um "R." na saída da visão é invenção.
+          ...(groupAnswers ? {} : { answerless: 1 }),
+          // O item sem texto do OCR (célula da grade, caixa inteira): sem a visão, não há o que aprovar.
+          ...(item.fromLattice || item.notSegmented ? { captureNeedsVision: 1 } : {}),
+          ...(review.length > 0 ? { captureReview: review.join("; ") } : {}),
         },
         lines: [],
       });
@@ -1462,7 +1683,7 @@ const CONTAINS: Readonly<Record<string, readonly ScanKind[]>> = {
 
 export const bookBaldorAritmeticaV1: CaptureProfile = {
   id: "book-baldor-aritmetica-v1",
-  version: 1,
+  version: 2,
   label: "Baldor — Aritmética",
   documentKind: "BOOK",
   description:

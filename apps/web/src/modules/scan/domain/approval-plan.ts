@@ -22,6 +22,7 @@ import {
   type QuestionLatex,
 } from "./approval-latex";
 import { boxRect } from "@/shared/geometry/normalized-box";
+import { captureMarks, guardCapture } from "./capture-guard";
 import { intersectionOverUnion } from "./geometry";
 import { kindsWhere, SCAN_KIND_TRAITS, SCAN_KINDS, type ProposedRegion, type ScanKind } from "./proposal";
 import type { ScanItem } from "./scan-item";
@@ -490,12 +491,16 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
     const fromZone = typeof stamped === "string" && isQuestionType(stamped) && pluginFor(stamped) !== null;
     const wanted = fromZone ? stamped : profile.defaultQuestionType;
     const withOptions = optionsOf(wanted) !== null;
-    const tentativa = questionLatex(item, children, withOptions);
+    // O livro de itens curtos (Aritmética): a saída da visão passa pelas travas da captura, e a que
+    // não passa cede o lugar ao texto do OCR, com o motivo na questão ("Com problema" + `captura-revisar`).
+    const capture = guardCapture(item);
+    const source = capture.item;
+    const tentativa = questionLatex(source, children, withOptions);
     const rebaixa = fromZone && withOptions && tentativa.options.length < MIN_ALTERNATIVES;
     const type: QuestionType = rebaixa ? "DISCURSIVE" : wanted;
     // A instrução comum do bloco entra na frente do enunciado, e a resposta do "R." sai dele (livro
     // que traz as duas no próprio item): só quando o perfil as marcou em `metadata`.
-    const book = withBookParts(item, rebaixa ? questionLatex(item, children, false) : tentativa);
+    const book = withBookParts(source, rebaixa ? questionLatex(source, children, false) : tentativa);
     const latex: QuestionLatex = book.latex;
 
     const answerItems = items.filter(
@@ -605,6 +610,14 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
           marks,
         };
       }
+    }
+
+    if (capture.problems.length > 0) {
+      question = {
+        ...question,
+        flagged: [question.flagged, `captura: ${capture.problems.join("; ")}`].filter((part): part is string => part !== null).join("; "),
+        marks: captureMarks(capture.problems, question.marks),
+      };
     }
 
     const built: QuestionPlan = {

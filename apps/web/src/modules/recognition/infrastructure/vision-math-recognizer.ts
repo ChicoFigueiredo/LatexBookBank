@@ -79,7 +79,7 @@ export class VisionMathRecognizer implements MathRecognitionProvider {
         messages: [
           {
             role: "user",
-            content: PROMPTS[request.mode],
+            content: request.prompt ?? PROMPTS[request.mode],
             images: [{ mimeType: request.mimeType, data: request.image }],
           },
         ],
