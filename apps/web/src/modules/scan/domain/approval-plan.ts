@@ -22,7 +22,7 @@ import {
   type QuestionLatex,
 } from "./approval-latex";
 import { boxRect } from "@/shared/geometry/normalized-box";
-import { captureMarks, guardCapture } from "./capture-guard";
+import { blockReadings, captureMarks, guardCapture, type BlockReading } from "./capture-guard";
 import { intersectionOverUnion } from "./geometry";
 import { kindsWhere, SCAN_KIND_TRAITS, SCAN_KINDS, type ProposedRegion, type ScanKind } from "./proposal";
 import type { ScanItem } from "./scan-item";
@@ -482,6 +482,10 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
     do exercício entra na conta, porque "determine x nos casos: a) b)" só tem texto nas figuras.
   */
   const questionPlans = new Map<string, QuestionPlan>();
+  // O que a visão leu em cada bloco (quantos itens têm "R."): a trava do "R." num bloco sem respostas olha o conjunto.
+  let readings: ReadonlyMap<string, BlockReading> | null = null;
+  const blockOf = (item: ScanItem): BlockReading | null =>
+    item.parentKey === null ? null : ((readings ??= blockReadings(items)).get(item.parentKey) ?? null);
   const questionPlan = (item: ScanItem): QuestionPlan => {
     const known = questionPlans.get(item.key);
     if (known) return known;
@@ -493,7 +497,7 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
     const withOptions = optionsOf(wanted) !== null;
     // O livro de itens curtos (Aritmética): a saída da visão passa pelas travas da captura, e a que
     // não passa cede o lugar ao texto do OCR, com o motivo na questão ("Com problema" + `captura-revisar`).
-    const capture = guardCapture(item);
+    const capture = guardCapture(item, blockOf(item));
     const source = capture.item;
     const tentativa = questionLatex(source, children, withOptions);
     const rebaixa = fromZone && withOptions && tentativa.options.length < MIN_ALTERNATIVES;
@@ -612,11 +616,15 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
       }
     }
 
-    if (capture.problems.length > 0) {
+    // O enunciado vazio (ou só o número) nunca é aprovado calado: vai à revisão, com o motivo.
+    const captureProblems = book.emptyStatement
+      ? [...capture.problems, "o enunciado ficou vazio (só o número do item): o recorte não trouxe o texto, confira"]
+      : capture.problems;
+    if (captureProblems.length > 0) {
       question = {
         ...question,
-        flagged: [question.flagged, `captura: ${capture.problems.join("; ")}`].filter((part): part is string => part !== null).join("; "),
-        marks: captureMarks(capture.problems, question.marks),
+        flagged: [question.flagged, `captura: ${captureProblems.join("; ")}`].filter((part): part is string => part !== null).join("; "),
+        marks: captureMarks(captureProblems, question.marks),
       };
     }
 

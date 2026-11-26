@@ -1059,7 +1059,7 @@ function markOutOfMath(source: string): string {
 // Depois do "R.", o que a resposta pode começar: espaço, til, chave, colchete, %, dígito, $, ¿, (, sinal, comando, letra.
 const BOOK_MARK = /(?:^|[\s—–~}-])(R\s?\.)(?=[\s~{[%\p{N}$¿(−\\-]|\p{L}|$)|(?:^|[\s—–-])(R)(?=\s?[\p{N}$<>=])/u;
 
-export function splitBookAnswer(source: string): { readonly statement: string; readonly answer: string } | null {
+function locateBookAnswer(source: string): { readonly statement: string; readonly answer: string } | null {
   const plain = markOutOfMath(source).replace(WRAPPED_MARK, " R. ");
   const masked = outsideMath(plain);
   const match = BOOK_MARK.exec(masked);
@@ -1069,7 +1069,12 @@ export function splitBookAnswer(source: string): { readonly statement: string; r
   const statement = plain.slice(0, start).replace(/[\s—–-]+$/, "").trim();
   // O til e o espaço fino que a visão põe entre o "R." e a resposta ("R.~$\frac{3}{8}$") não são resposta.
   const answer = plain.slice(start + mark.length).replace(/^(?:\s|~|\\[,;:! ])+/, "").trim();
-  return answer === "" || statement === "" ? null : { statement, answer };
+  return { statement, answer };
+}
+
+export function splitBookAnswer(source: string): { readonly statement: string; readonly answer: string } | null {
+  const found = locateBookAnswer(source);
+  return found === null || found.answer === "" || found.statement === "" ? null : found;
 }
 
 /**
@@ -1086,21 +1091,36 @@ export function splitBookAnswer(source: string): { readonly statement: string; r
 export function withBookParts(
   item: ScanItem,
   latex: QuestionLatex,
-): { readonly latex: QuestionLatex; readonly answerLatex: string; readonly flag: string | null } {
+): { readonly latex: QuestionLatex; readonly answerLatex: string; readonly flag: string | null; readonly emptyStatement: boolean } {
   const instruction = typeof item.metadata["instruction"] === "string" ? item.metadata["instruction"].trim() : "";
   const wantsAnswer = typeof item.metadata["answerMark"] === "string";
-  if (instruction === "" && !wantsAnswer) return { latex, answerLatex: "", flag: null };
+  // Só o item que as travas da captura vigiam: o enunciado que sobra sem o "R." não pode ser vazio.
+  const guarded = item.metadata["captureGuard"] !== undefined;
+  // O bloco que o perfil deu como sem respostas, mas em que a visão (que passou nas travas) leu um "R.":
+  // a resposta é separada do mesmo jeito, e o item sem "R." fica como está, sem aviso.
+  const lenient = guarded && !wantsAnswer && item.mathResult !== null;
+  if (instruction === "" && !wantsAnswer && !lenient) return { latex, answerLatex: "", flag: null, emptyStatement: guarded && isEmptyStatement(latex.statementLatex) };
 
   let statement = latex.statementLatex;
   let answerLatex = "";
   let flag: string | null = null;
-  if (wantsAnswer) {
+  if (wantsAnswer || lenient) {
     const split = splitBookAnswer(statement);
     if (split) {
       statement = split.statement;
       answerLatex = split.answer;
-    } else flag = 'o item tem "R." mas a resposta não pôde ser separada do enunciado: confira';
+    } else if (wantsAnswer) flag = 'o item tem "R." mas a resposta não pôde ser separada do enunciado: confira';
   }
+  // Sem enunciado antes do "R.": o texto é só a resposta (o número já saiu), e não há o que aprovar.
+  const emptyStatement = guarded && (isEmptyStatement(statement) || (!answerLatex && (locateBookAnswer(statement)?.statement ?? "x") === ""));
   if (instruction !== "") statement = `${escapeLatexText(instruction)} ${statement}`.trim();
-  return { latex: { ...latex, statementLatex: statement }, answerLatex, flag };
+  return { latex: { ...latex, statementLatex: statement }, answerLatex, flag, emptyStatement };
+}
+
+/**
+ * O enunciado vazio, ou só o número do item ("4.", "$19.$"): o recorte não trouxe o texto, ou a visão
+ * pôs tudo dentro do "R.". A figura do exercício não conta aqui: ela entra depois, e este é o texto.
+ */
+export function isEmptyStatement(statement: string): boolean {
+  return /^(?:\d{1,3}[.)])?$/.test(statement.replace(/\\(?:textbf|mathbf|mathrm|text)|[\s${}]/g, ""));
 }

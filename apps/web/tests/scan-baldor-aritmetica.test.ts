@@ -318,7 +318,7 @@ describe("a aprovação: instrução na frente e resposta na Resposta", () => {
   it("um perfil sem a marca não muda: o enunciado fica como veio", () => {
     const base = items.find((item) => item.kind === "QUESTION")!;
     const latex = questionLatex({ ...base, metadata: {} }, [], false);
-    expect(withBookParts({ ...base, metadata: {} }, latex)).toEqual({ latex, answerLatex: "", flag: null });
+    expect(withBookParts({ ...base, metadata: {} }, latex)).toEqual({ latex, answerLatex: "", flag: null, emptyStatement: false });
   });
 });
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { splitBookAnswer } from "@modules/scan/domain/approval-latex";
 import { planApproval } from "@modules/scan/domain/approval-plan";
-import { CAPTURE_REVIEW_TAG, captureProblem, guardCapture } from "@modules/scan/domain/capture-guard";
+import { blockReadings, CAPTURE_REVIEW_TAG, captureProblem, guardCapture, ocrDamage, type BlockReading } from "@modules/scan/domain/capture-guard";
 import { buildLines, type Graphic, type PageModel, type RawPage, type RawSpan } from "@modules/scan/domain/page";
 import { captureProfile } from "@modules/scan/domain/profiles";
 import { aritmeticaItemPrompt } from "@modules/scan/domain/profiles/aritmetica-item-prompt";
@@ -275,9 +275,38 @@ describe("as travas da saída da visão", () => {
     expect(captureProblem("1. $1 + \\frac{1}{2}$ R. $\\frac{3}{2}$ $2 + 1$ R. $3$", "1. 1 + 1/2 R. 3/2 2 + 1 R. 3", "1")).toContain("respostas");
   });
 
-  it("o R. num bloco sem respostas impressas é invenção", () => {
-    expect(captureProblem("3. $169$ R. $169$", "3. 169", "3", true)).toContain("não tem respostas");
+  it("o R. que a visão copia do enunciado é invenção, no bloco com ou sem respostas (s27 p385 i4)", () => {
+    expect(captureProblem("4. $1,268$ R. $1,268$", "4.\n1,268 ”", "4", true)).toContain("repete");
+    expect(captureProblem("4. $1,268$ R. $1,268$", "4.\n1,268 ”", "4", false)).toContain("repete o enunciado inteiro");
+    expect(captureProblem("3. $169$ R. $169$", "3. 169", "3", true)).toContain("repete");
     expect(captureProblem("3. $169$", "3. 169", "3", true)).toBeNull();
+    // Resposta que só se parece com o enunciado, mas é outra coisa, passa.
+    expect(captureProblem("23. $(c + d) - (m + n)$ R. $c + d - m - n$", "23. (c+d)-(m+n) R. c+d-m-n", "23")).toBeNull();
+  });
+
+  it("no bloco answerless, só o R. que repete um pedaço do enunciado é invenção; a visão certa passa (s07 p157 i23, s28 p364 i4)", () => {
+    const todos: BlockReading = { read: 6, withAnswer: 6 };
+    expect(captureProblem("23. $(3^5 \\cdot 3^6 \\cdot 3^{15}) \\div (3^9 \\cdot 3^{14})$ R. $27$", '23. (3? - 35-35) — (3*- 3")', "23", true, todos)).toBeNull();
+    expect(captureProblem("4. $\\sqrt{162}$ R. $9\\sqrt{2}$", "4. [100 RR 9%", "4", true, todos)).toBeNull();
+    expect(captureProblem("4. $\\sqrt{162}$ R. $9\\sqrt{2}$", "4. [100 RR 9%", "4", true)).toBeNull();
+    expect(captureProblem("3. Hallar $169$ y $25$ R. $169$", "3. Hallar 169 y 25", "3", true, todos)).toContain("pedaço do enunciado");
+  });
+
+  it("no bloco answerless em que a maioria dos itens lidos pela visão não tem R., o R. é invenção", () => {
+    const poucos: BlockReading = { read: 5, withAnswer: 1 };
+    expect(captureProblem("4. $\\sqrt{162}$ R. $9\\sqrt{2}$", "4. [100 RR 9%", "4", true, poucos)).toContain("o bloco não imprime respostas");
+    expect(captureProblem("4. $\\sqrt{162}$", "4. [100 RR 9%", "4", true, poucos)).toBeNull();
+    // Metade ou mais com R.: o bloco imprime respostas.
+    expect(captureProblem("4. $\\sqrt{162}$ R. $9\\sqrt{2}$", "4. [100 RR 9%", "4", true, { read: 4, withAnswer: 2 })).toBeNull();
+    // Fora do bloco answerless a contagem não vale.
+    expect(captureProblem("4. $\\sqrt{162}$ R. $9\\sqrt{2}$", "4. [100 RR 9%", "4", false, poucos)).toBeNull();
+  });
+
+  it("blockReadings conta os itens lidos pela visão e os que têm R., por bloco", () => {
+    const um = approved("1", "1. 3", "1. $\\sqrt{9}$ R. $3$");
+    const dois = approved("2", "2. 4", "2. $\\sqrt{16}$");
+    const itens = [um[0]!, um[1]!, { ...dois[1]!, key: "Q2", id: "q2" }];
+    expect(blockReadings(itens).get("G")).toEqual({ read: 2, withAnswer: 1 });
   });
 });
 
@@ -376,5 +405,73 @@ describe("a aprovação com as travas", () => {
     const question = questionOf(approved("1", "1. 3 R. 2", null, { captureReview: "a caixa inteira é um item: o OCR não sustentou a numeração" }));
     expect(question?.flagged).toContain("caixa inteira");
     expect(question?.marks?.tags).toContain(CAPTURE_REVIEW_TAG);
+  });
+
+  it("o bloco answerless em que a visão leu o R. certo: a visão entra e a resposta sai do enunciado (s07 p157 i23)", () => {
+    const items = approved("23", '23. (3? - 35-35) — (3*- 3")', "23. $(3^5 \\cdot 3^6 \\cdot 3^{15}) \\div (3^9 \\cdot 3^{14})$ R. $27$", { answerless: 1, answerMark: undefined as never });
+    const question = questionOf(items);
+    expect(question?.flagged).toBeNull();
+    expect(question?.statementLatex).toContain("3^{14}");
+    expect(question?.statementLatex).not.toContain("R.");
+  });
+
+  it("enunciado vazio ou só o número vai a captura-revisar com o motivo (s26 p546 i4, s02 p266 i19)", () => {
+    for (const items of [
+      approved("4", "4. RS. 20%: A, 40%: a., 23%: 5. 10%", "4. $R. S. 26\\frac{2}{3}\\%; A., 40\\%; a., 23\\frac{1}{3}\\%; s., 10\\%$"),
+      approved("19", "19.\nR.257", "19. $R. 44\\frac{1}{5}$"),
+      approved("19", "19.\nR.257", null),
+      approved("4", "4.", null),
+    ]) {
+      const question = questionOf(items);
+      expect(question?.flagged).toContain("enunciado ficou vazio");
+      expect(question?.marks?.tags).toContain(CAPTURE_REVIEW_TAG);
+      expect(question?.marks?.invalid).toBe(true);
+    }
+  });
+
+  it("o enunciado que é só um número (169) não é vazio (s14 p200 i3)", () => {
+    expect(questionOf(approved("3", "3. 169", null, { answerless: 1, answerMark: undefined as never }))?.flagged).toBeNull();
+  });
+
+  it("o OCR sem visão com fração estragada vai a captura-revisar (s21 p594 i78, s22 p482 i6, s24 p66 i8)", () => {
+    for (const [number, ocr] of [
+      ["78", "78. en partes invers. proporc. a AL slyel R. 317"],
+      ["6", "6. De 5 T restar la suma de 2 T 1 qq 3 E 18 libras con 2 Y» 10 libras 14 onzas 7 adarmes.\nR2T170giae21bioaYad"],
+      ["8", "8. M+n+p+0g=p+g+m+n=m+q9+p+npor.. R. La ley conmutativa."],
+    ] as const) {
+      const question = questionOf(approved(number, ocr, null));
+      expect(question?.flagged).toContain("sinais de fração ou símbolo estragado");
+      expect(question?.marks?.tags).toContain(CAPTURE_REVIEW_TAG);
+    }
+  });
+
+  it("a visão barrada que deixa só o OCR estragado diz os dois motivos (s10 p311 i3)", () => {
+    const question = questionOf(approved("3", "3. 0+ a RITZ\n1310 4+ 145 9 23 124\n241 1+ a\n3 Tel\nEee —- 2.7.9.16.41 3 — R.3.7.24.103. 127, 738\n3+ \" 1347 18 e 1 12 7' 30 37215", "3. $0 + \\frac{1}{1} + \\frac{1}{2} + \\frac{1}{3}$ R. $\\frac{1'2'7}{1'3'10}$"));
+    expect(question?.flagged).toContain("números");
+    expect(question?.flagged).toContain("sinais de fração ou símbolo estragado");
+  });
+
+});
+
+describe("os sinais de OCR estragado", () => {
+  it("pega a fração e o símbolo estragados, com os textos reais", () => {
+    expect(ocrDamage("78. en partes invers. proporc. a AL slyel R. 317", "78")).toContain("sigla solta");
+    expect(ocrDamage("6. De 5 T restar la suma de 2 T 1 qq 3 E 18 libras\nR2T170giae21bioaYad", "6")).toContain('"R." vazia ou com lixo');
+    expect(ocrDamage("8. M+n+p+0g=p+g+m+n=m+q9+p+npor.. R. La ley conmutativa.", "8")).toContain("colados numa expressão");
+    expect(ocrDamage("7. 47 de los : de 33 R.117", "7")).toContain("entre artigos");
+    expect(ocrDamage("7. Un hombre vende los í de su finca", "7")).toContain("entre artigos");
+    expect(ocrDamage("9. El 1“ recibe $50 y el 2” $30", "9")).toContain("dígito colado");
+    expect(ocrDamage("5. ¿Qué parte es 5 317 de 800? R.", "5")).toContain("número partido");
+    expect(ocrDamage("1. 3 por 4 R.", "1")).toContain("vazia ou com lixo");
+  });
+
+  it("deixa passar o texto bom do OCR", () => {
+    expect(ocrDamage("21. Una persona nació el 17 de junio de 1950 y al morir tenía 56 años 5 meses y 14 días de edad. Hallar\nla fecha de su muerte. R. 1 de diciembre de 2006", "21")).toBeNull();
+    expect(ocrDamage("5. ¿Por qué cierto número de lápices es igual a cierto número de naranjas?\nR. Porque ambos conjuntos son coordinables.", "5")).toBeNull();
+    expect(ocrDamage("72. Un padre plantea 12 problemas a su hijo. ¿Cuántos resolvió?\nR. Resolvió 9; no resolvió 3", "72")).toBeNull();
+    expect(ocrDamage("4. ¿En qué sistema no se emplea subíndice? en el de base 10 de A y B R. Resolvió 9", "4")).toBeNull();
+    expect(ocrDamage("9. Un CD de $33 vale los 3 de 40 R. 24", "9")).toBeNull();
+    expect(ocrDamage("3. 169", "3")).toBeNull();
+    expect(ocrDamage("", "3")).toBeNull();
   });
 });
