@@ -6,6 +6,12 @@ import { MAX_ARCHIVE_BYTES } from "./src/modules/portability/domain/archive-size
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   typedRoutes: true,
+  // Acesso remoto (infra/remote): o dev server é publicado em https://lbr.chicofigueiredo.com.br por
+  // um túnel SSH e um Caddy na VPS. Em dev o Next recusa recursos internos (`/_next/*`, o HMR) cujo
+  // `Origin`/`Referer` não seja `localhost`; o Caddy já reescreve o `Origin` para o local, e isto é a
+  // segunda garantia, para o caso de o cabeçalho chegar com o nome público. Só vale em `next dev`;
+  // `next build`/`start` ignoram, e nada muda para quem abre em `localhost`.
+  allowedDevOrigins: ["lbr.chicofigueiredo.com.br"],
   // O scan lê o PDF no servidor (D49): o pdf.js carrega o próprio worker e as fontes padrão por
   // caminho, e o canvas é binário nativo — os dois ficam fora do bundle, resolvidos no runtime.
   serverExternalPackages: ["pdfjs-dist", "@napi-rs/canvas"],

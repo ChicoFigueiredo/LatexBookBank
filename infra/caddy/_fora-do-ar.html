@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>LatexBookBank fora do ar</title>
+    <style>
+      :root {
+        --fundo: #f6f3ee;
+        --texto: #2b2620;
+        --suave: #6f665b;
+        --linha: #ddd5c8;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --fundo: #1c1a17;
+          --texto: #ece6dc;
+          --suave: #a59b8e;
+          --linha: #3a352e;
+        }
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--fundo);
+        color: var(--texto);
+      }
+      body {
+        display: grid;
+        place-items: center;
+        font:
+          17px/1.55 Georgia,
+          "Times New Roman",
+          serif;
+        padding: 0 16px;
+      }
+      main {
+        max-width: 32rem;
+        border-top: 1px solid var(--linha);
+        padding-top: 1.5rem;
+      }
+      h1 {
+        font-size: 1.5rem;
+        font-weight: normal;
+        margin: 0 0 0.75rem;
+      }
+      p {
+        margin: 0 0 0.75rem;
+        color: var(--suave);
+      }
+      code {
+        font:
+          14px ui-monospace,
+          monospace;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>O LatexBookBank está fora do ar</h1>
+      <p>
+        O LatexBookBank roda no PC de casa, e ele não respondeu: o computador deve estar desligado
+        ou suspenso, ou o aplicativo está parado ou reiniciando (isso leva alguns segundos).
+      </p>
+      <p>
+        Tente de novo em instantes. Se continuar, em casa rode
+        <code>infra/remote/verificar.sh</code>.
+      </p>
+    </main>
+  </body>
+</html>
