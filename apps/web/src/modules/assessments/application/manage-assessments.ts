@@ -71,6 +71,18 @@ export interface AssessmentStore {
   ): Promise<boolean>;
 }
 
+/**
+ * A ordem das questões da prova. Porta à parte: só quem reordena (o servidor MCP, ADR 0015) precisa
+ * dela, e acrescentá-la a `AssessmentStore` obrigaria todo dublê da prova a implementá-la.
+ */
+export interface AssessmentItemOrdering {
+  /**
+   * Põe a questão na posição `toIndex` (a partir de 0) entre as da prova, e devolve a posição em
+   * que ela ficou. `null` quando a questão não está na prova.
+   */
+  moveItem(assessmentId: string, questionId: string, toIndex: number): Promise<number | null>;
+}
+
 export interface NewAssessment {
   readonly workspaceId: string;
   readonly title: string;
@@ -149,6 +161,21 @@ export function removeQuestionFromAssessment(
   questionId: string,
 ): Promise<void> {
   return store.removeItem(assessmentId, questionId);
+}
+
+/** Reordena: a questão vai para a posição `toIndex`; o resto mantém a ordem relativa. */
+export async function moveQuestionInAssessment(
+  store: AssessmentStore & AssessmentItemOrdering,
+  assessmentId: string,
+  questionId: string,
+  toIndex: number,
+): Promise<number> {
+  const assessment = await store.find(assessmentId);
+  if (assessment === null) throw new AssessmentNotFoundError(assessmentId);
+
+  const settled = await store.moveItem(assessmentId, questionId, toIndex);
+  if (settled === null) throw new ItemNotFoundError(questionId);
+  return settled;
 }
 
 /**

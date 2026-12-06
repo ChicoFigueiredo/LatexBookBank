@@ -8,7 +8,10 @@ import { assessmentContentOf, subquestionOptionsOf } from "@modules/assessments/
 import type { AssessmentQuestionContent } from "@modules/assessments/domain/assessment-template";
 import type { Variant } from "@modules/assessments/domain/variant";
 import type { AssessmentRecord } from "@modules/assessments/application/compose-assessment";
-import type { AssessmentStore } from "@modules/assessments/application/manage-assessments";
+import type {
+  AssessmentItemOrdering,
+  AssessmentStore,
+} from "@modules/assessments/application/manage-assessments";
 import type { StoredVariant } from "@modules/assessments/application/describe-assessment";
 import type { QuestionStanding } from "@modules/assessments/domain/admission";
 import type {
@@ -209,6 +212,37 @@ export async function appendItem(
   });
 
   return "added";
+}
+
+/**
+ * Põe o item na posição `toIndex` da sua seção. Só a chave do item muda — fractional index entre os
+ * vizinhos que ficam —, e a prova não é reescrita.
+ */
+export async function moveItem(
+  assessmentId: string,
+  questionId: string,
+  toIndex: number,
+): Promise<number | null> {
+  const item = await prisma.assessmentItem.findFirst({
+    where: { questionId, section: { assessmentId } },
+    select: { id: true, sectionId: true },
+  });
+  if (item === null) return null;
+
+  const others = await prisma.assessmentItem.findMany({
+    where: { sectionId: item.sectionId, NOT: { id: item.id } },
+    orderBy: { sortKey: "asc" },
+    select: { sortKey: true },
+  });
+
+  const index = Math.max(0, Math.min(Math.trunc(toIndex), others.length));
+  await prisma.assessmentItem.update({
+    where: { id: item.id },
+    data: {
+      sortKey: generateKeyBetween(others[index - 1]?.sortKey ?? null, others[index]?.sortKey ?? null),
+    },
+  });
+  return index;
 }
 
 export async function removeItem(assessmentId: string, questionId: string): Promise<void> {
@@ -545,7 +579,7 @@ export async function listCandidateQuestions(
 }
 
 /** O acervo das avaliações, na forma que os casos de uso de `manage-assessments` pedem. */
-export class PrismaAssessmentStore implements AssessmentStore {
+export class PrismaAssessmentStore implements AssessmentStore, AssessmentItemOrdering {
   create = createAssessment;
   find = findAssessment;
   standingOf = standingOf;
@@ -556,4 +590,5 @@ export class PrismaAssessmentStore implements AssessmentStore {
   contentFor = contentFor;
   saveVariant = saveVariant;
   saveItemSettings = saveItemSettings;
+  moveItem = moveItem;
 }

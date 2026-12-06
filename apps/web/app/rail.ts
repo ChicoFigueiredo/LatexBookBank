@@ -60,6 +60,7 @@ export const RAIL_MODULES: readonly WorkbenchModule[] = [
   { id: "avaliacoes", label: "Avaliações", icon: "clipboard-list", group: "Produção" },
   { id: "importar", label: "Importar / exportar", icon: "download-cloud", group: "Sistema" },
   { id: "lixeira", label: "Lixeira", icon: "archive", group: "Sistema" },
+  { id: "conexoes-ia", label: "Conexões de IA", icon: "sparkles", group: "Sistema" },
   { id: "diagnostico", label: "Diagnóstico do app", icon: "activity", group: "Sistema" },
 ];
 
@@ -92,6 +93,8 @@ export function railHref(id: string, publicationId?: string | null): string {
       return "/importar";
     case "lixeira":
       return "/lixeira";
+    case "conexoes-ia":
+      return "/conexoes-ia";
     case "diagnostico":
       return "/diagnostico";
     default:

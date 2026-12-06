@@ -36,6 +36,18 @@ export function buildWhere(query: SearchQuery): Record<string, unknown> {
    */
   const and: Record<string, unknown>[] = [{ node: { is: { deletedAt: null } } }];
 
+  // O escopo do servidor MCP: biblioteca, livro e o conjunto de nós de um capítulo.
+  const { scope } = query;
+  if (scope?.workspaceId !== undefined) {
+    and.push({ node: { is: { publication: { workspaceId: scope.workspaceId } } } });
+  }
+  if (scope?.publicationId !== undefined) {
+    and.push({ node: { is: { publicationId: scope.publicationId } } });
+  }
+  if (scope?.nodeIds !== undefined) {
+    and.push({ node: { is: { id: { in: [...scope.nodeIds] } } } });
+  }
+
   if (query.text !== "") {
     // Título, apelido e enunciado na mesma busca: quem procura "juros" não sabe nem se lembra em
     // qual campo a palavra está, e obrigá-lo a escolher transformaria uma busca em três.
