@@ -467,6 +467,8 @@ export function buildItems(pages: readonly PageModel[]): DraftItem[] {
 
   let chapterKey: string | null = null;
   let sectionKey: string | null = null;
+  /** Quantos trechos a seção já tem: o primeiro não pode começar no meio da frase. */
+  let blocksInSection = 0;
   let groupCount = 0;
   let sectionCount = 0;
   let contentCount = 0;
@@ -501,10 +503,18 @@ export function buildItems(pages: readonly PageModel[]): DraftItem[] {
     if (!open) return;
     const text = open.lines.map((line) => line.text.trim()).join("\n");
     if ((text.match(/\p{L}/gu) ?? []).length < 3 && !open.lost) return;
+    // Letras soltas da marca d'água ("ye / TE. / A / RL"): sem uma palavra de 3 letras, sem dígito e sem sinal, não há texto nem fórmula.
+    if (!open.lost && !/\p{L}{3}/u.test(text) && !/[\d=+<>]/.test(text)) return;
     let expected = 0;
     for (const [pageNumber, extent] of open.slices) expected += (extent.y1 - extent.y0) / (open.steps.get(pageNumber) ?? 4);
+    // O primeiro trecho da seção que começa em minúscula, em travessão ou em vírgula: a frase perdeu o começo (o enunciado em negrito, que o OCR lê mal).
+    const startsMidSentence = blocksInSection === 0 && open.kind === "prose" && open.part === null && /^[^\p{Lu}\d¿¡(“"'[]/u.test(text.trim());
+    blocksInSection++;
     const reasons = [
       ...open.reasons,
+      ...(startsMidSentence ? ["o trecho começa no meio da frase: o começo o OCR não leu"] : []),
+      // "Hipótesis", "Tesis"... sozinhos: o subtítulo foi lido e a fórmula embaixo, não. Só a visão a lê.
+      ...((open.part === "hipotesis" || open.part === "tesis" || open.part === "construccion" || open.part === "demostracion") && open.lines.length <= 1 && text.length < 40 ? ["parte do teorema só com o subtítulo: o corpo (a fórmula) o OCR não leu"] : []),
       ...theorySignals(text),
       ...geometrySignals(text),
       ...brokenSignals(open.lines, { vocabulary, expectedLines: expected, prose: open.kind === "prose" && open.part !== "hipotesis" && open.part !== "tesis" && open.part !== "demostracion" }),
@@ -688,6 +698,7 @@ export function buildItems(pages: readonly PageModel[]): DraftItem[] {
       guideChapter = uniqueKey(`CHAPTER:${read.pageNumber}:E`);
       chapterKey = guideChapter;
       sectionKey = null;
+      blocksInSection = 0;
       heading(read, { x0: 0, y0: 0, x1: read.width, y1: read.height * 0.07 }, {
         key: guideChapter,
         parentKey: null,
@@ -771,6 +782,7 @@ export function buildItems(pages: readonly PageModel[]): DraftItem[] {
     const plan = planByPage.get(read.pageNumber);
     if (plan) {
       sectionKey = null;
+      blocksInSection = 0;
       group = null;
       boxOpenAtBottom = false;
       const roman = toRoman(plan.number);
@@ -861,6 +873,7 @@ export function buildItems(pages: readonly PageModel[]): DraftItem[] {
       } else notes.push(REVIEW_TITLE_NOTE);
       const key = uniqueKey(`SECTION:${read.pageNumber}:${++sectionCount}`);
       sectionKey = key;
+      blocksInSection = 0;
       const rect: Rect = start.consumed.length > 0
         ? { x0: read.left, x1: read.right, y0: Math.min(...start.consumed.map((l) => l.y)) - read.step * 0.8, y1: Math.max(...start.consumed.map((l) => l.y)) + read.step * 0.5 }
         : { x0: read.left, x1: read.right, y0: start.y, y1: start.y + read.step * 2 };

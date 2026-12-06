@@ -405,7 +405,15 @@ describe("a trava da visão (geometria-vision-guard)", () => {
   it("descarta a frase de meta e a resposta vazia", () => {
     expect(guardVision({ ...base, vision: "La imagen no contiene texto legible." }).use).toBe("ocr");
     expect(guardVision({ ...base, vision: "I'm sorry, I cannot read this." }).use).toBe("ocr");
+    expect(guardVision({ ...base, vision: "Los ángulos adyacentes suman dos rectos. R. No hay respuesta impresa." }).use).toBe("ocr");
     expect(guardVision({ ...base, vision: "  " }).reasons[0]).toMatch(/nada/);
+  });
+
+  it("descarta a leitura que só trouxe o número e a linha Respuesta, e o R. do item sem resposta", () => {
+    expect(guardVision({ ...base, vision: "1. Respuesta:" }).use).toBe("ocr");
+    const circles = "1. Circunferencias tangentes interiormente\nR. 3";
+    expect(guardVision({ ...base, ocr: "", pageText: "Circunferencias tangentes interiormente", vision: circles }).use).toBe("vision");
+    expect(guardVision({ ...base, ocr: "", pageText: "Circunferencias tangentes interiormente", vision: circles, answerless: true }).use).toBe("ocr");
   });
 
   it("descarta a visão com o dobro das palavras que o recorte comporta", () => {

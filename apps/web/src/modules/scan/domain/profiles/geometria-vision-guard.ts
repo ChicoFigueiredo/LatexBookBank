@@ -38,6 +38,8 @@ export interface VisionGuardInput {
   readonly vocabulary: Vocabulary;
   /** Quantas palavras o recorte comporta, pela área (linhas × palavras por linha): evita descartar a leitura boa de um OCR quebrado. */
   readonly expectedWords?: number;
+  /** O item da ficha do guia não tem resposta impressa (só a linha "Respuesta: ____"): um "R." na leitura é invenção. */
+  readonly answerless?: boolean;
 }
 
 export interface VisionVerdict {
@@ -49,7 +51,7 @@ export interface VisionVerdict {
 }
 
 /** O que a visão diz quando não leu: do prompt para o usuário, em português, inglês ou espanhol. */
-const META = /\b(?:a imagem|esta imagem|na imagem|imagem (?:est[aá]|n[aã]o)|transcri(?:[cç][aã]o|ba|ção)|n[aã]o h[aá]|vazia|em branco|the image|this image|no text|i(?:'m| am) sorry|i cannot|i can't|la imagen|no hay texto)\b/i;
+const META = /\b(?:a imagem|esta imagem|na imagem|imagem (?:est[aá]|n[aã]o)|transcri(?:[cç][aã]o|ba|ção)|n[aã]o h[aá]|vazia|em branco|the image|this image|no text|i(?:'m| am) sorry|i cannot|i can't|la imagen|no hay texto|no hay respuesta|sin respuesta|respuesta impresa)\b/i;
 
 /** As palavras de 4 letras ou mais de um texto, sem a matemática e sem os comandos do LaTeX. */
 export function plainWords(text: string): string[] {
@@ -70,6 +72,11 @@ export function guardVision(input: VisionGuardInput): VisionVerdict {
   const visionWords = plainWords(vision);
 
   if (META.test(vision)) reasons.push("a visão respondeu com uma frase de meta (sobre a imagem), não com o texto");
+
+  // Só o número do item e a linha "Respuesta:": o recorte não tinha texto (a ficha só de figuras), e a visão leu o que sobrou.
+  const content = vision.replace(/respuesta\s*:?/gi, "").replace(/^\s*\d+[.)]\s*/gm, "").trim();
+  if (content === "") reasons.push("a visão só trouxe o número do item ou a linha Respuesta: não há texto no recorte");
+  if (input.answerless && /(?:^|\n)\s*R\.\s*\S/.test(vision)) reasons.push("o item não tem resposta impressa e a visão trouxe um R.");
 
   const known = new Set<string>([...ocrWords, ...plainWords(input.pageText)]);
   const added = visionWords.filter((word) => !known.has(word) && (input.vocabulary.get(word) ?? 0) < 2);
