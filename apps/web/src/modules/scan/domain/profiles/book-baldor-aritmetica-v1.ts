@@ -730,6 +730,11 @@ export function theorySignals(text: string): readonly string[] {
   // A fração que o OCR leu como traço solto: "la fracción - Vamos…", "la raíz enésima de -" e a barra
   // que virou "——" no meio da frase.
   if (/[—–]{2,}|-{3,}|\s[—–-]\s*$|\s[—–-]\s+(?=[A-ZÁÉÍÓÚÑ])|\s[—–-]\s*\n/u.test(text)) reasons.push("traço solto onde havia fração ou fórmula: confira no recorte");
+  // A linha de tabela ou de símbolos que a camada leu como palavras ("ke he das £ de [94 m£", o cabeçalho de kℓ hℓ daℓ):
+  // quatro trechos ou mais e nenhuma palavra de cinco letras ou mais.
+  const tokens = text.split(/\s+/).filter((token) => token !== "");
+  const longest = Math.max(0, ...tokens.map((token) => token.replace(/[^\p{L}]/gu, "").length));
+  if (tokens.length >= 4 && longest <= 4 && !/\n/.test(text)) reasons.push("linha sem palavra de verdade (tabela ou símbolos lidos como letras): confira no recorte");
   return reasons;
 }
 

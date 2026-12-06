@@ -125,6 +125,8 @@ describe("a fórmula que a camada de texto não leu", () => {
     expect(theorySignals("Sea la fracción - Vamos a demostrar que").join(" ")).toContain("traço solto");
     expect(theorySignals("la raíz enésima de -").join(" ")).toContain("traço solto");
     expect(theorySignals("Base media o paralela media de —-figura47|.———").join(" ")).toContain("traço solto");
+    // A linha de tabela lida como letras ("kℓ hℓ daℓ ℓ dℓ cℓ mℓ"): quatro trechos e nenhuma palavra de verdade.
+    expect(theorySignals("ke he das £ de [94 m£").join(" ")).toContain("linha sem palavra de verdade");
     expect(theorySignals("El orden de los sumandos no altera la suma.")).toEqual([]);
     expect(theorySignals("Las leyes de la suma son cinco - uniformidad, conmutativa.")).toEqual([]);
   });
