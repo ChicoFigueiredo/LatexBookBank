@@ -561,6 +561,11 @@ export function renderBand(band: Band, pieces: readonly Graphic[], broken: reado
     const half = /(\p{L}{2,})-?$/u.exec(lastSpan.text.trimEnd())?.[1];
     if (half) broken = [...broken, half.toLowerCase()];
   }
+  // A ligadura "fi"/"fl" que a camada de texto parte em duas palavras ("Simplifi car", "fi gura"): o espaço sobra.
+  spans = spans.map((x) => {
+    const fixed = x.text.replace(/(?<=\p{L}f[il]|(?:^|\s)f[il])[ \u00a0](?=\p{Ll})/gu, "");
+    return fixed === x.text ? x : { ...x, text: fixed };
+  });
   const plainRaw = plainOf(spans);
   if (spans.length === 0) return { plain: "R.", latex: "R.", onlyMath: false, failed: false, result: true };
   // O sinal de "idem" (”): é uma palavra do enunciado, que a conta não sabe ler.
