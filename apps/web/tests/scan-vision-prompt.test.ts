@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { recognizeItem, visionPromptOf } from "@modules/scan/application/math-recognition";
+import { recognizeItem, visionDpiOf, visionPromptOf } from "@modules/scan/application/math-recognition";
 import type { OpenedPdf } from "@modules/scan/application/pdf-document";
 import type { MathRecognitionProvider, MathRecognitionRequest } from "@/shared/ports/math-recognition";
 
@@ -50,5 +50,31 @@ describe("prompt de visão pedido pelo perfil", () => {
     expect(seen[0]?.prompt).toBe("PROMPT DE ITEM");
     expect(boxes).toEqual([box]);
     expect(result.latex).toBe("14. Compro los $\\frac{3}{8}$ R. $800");
+  });
+
+  it("a resolução da visão é a que o perfil declarou; sem declarar, 200 dpi como sempre", async () => {
+    expect(visionDpiOf({ metadata: {} })).toBe(200);
+    expect(visionDpiOf({ metadata: { visionDpi: 600 } })).toBe(600);
+    // Valor fora do que faz sentido é erro do perfil: vale a resolução de sempre.
+    expect(visionDpiOf({ metadata: { visionDpi: 0 } })).toBe(200);
+    expect(visionDpiOf({ metadata: { visionDpi: 99999 } })).toBe(200);
+    expect(visionDpiOf({ metadata: { visionDpi: "600" } })).toBe(200);
+
+    const dpis: number[] = [];
+    const recognizer = {
+      id: "fake",
+      recognize: async () => ({ latex: "1. a", confidence: 0.9, alternatives: [], providerId: "fake", model: "m", durationMs: 5, recognizedAt: "" }),
+    } as unknown as MathRecognitionProvider;
+    const pdf = {
+      renderRegion: async (_page: number, _box: unknown, dpi: number) => {
+        dpis.push(dpi);
+        return new Uint8Array([1]);
+      },
+    } as unknown as OpenedPdf;
+    const item = { regions: [{ pageNumber: 5, box: { x: 0, y: 0, width: 1, height: 0.2 }, role: "PRIMARY" }] } as never;
+    const lines = async () => [];
+    await recognizeItem(recognizer, pdf, item, undefined, [], lines, "P");
+    await recognizeItem(recognizer, pdf, item, undefined, [], lines, "P", 600);
+    expect(dpis).toEqual([200, 600]);
   });
 });

@@ -1,7 +1,8 @@
 import type { SubquestionMarks } from "@modules/questions/domain/subquestion-marks";
 
-import { guardDigital, modelLatex, splitBookAnswer, withLatexSymbols } from "./approval-latex";
+import { guardDigital, guardGeometria, modelLatex, splitBookAnswer, withLatexSymbols } from "./approval-latex";
 import { isDigitalBook } from "./digital-capture-guard";
+import { isGeometriaBook } from "./geometria-capture-guard";
 import { latexProblem } from "./latex-guard";
 import type { ScanItem } from "./scan-item";
 
@@ -220,6 +221,8 @@ export function ocrDamage(text: string, number: string | null): string | null {
  * muda — e o texto do OCR entra no lugar. `block` é o que a visão leu no bloco do item (`blockReadings`).
  */
 export function guardCapture(item: ScanItem, block: BlockReading | null = null): GuardedCapture {
+  // A Geometría (escaneado, OCR de lixo) corta o que a visão inventou além do recorte, em vez de descartar a leitura.
+  if (isGeometriaBook(item.metadata)) return guardGeometria(item);
   // O livro digital (Álgebra) tem a trava própria, que compara a leitura com o texto de verdade do PDF.
   if (isDigitalBook(item.metadata)) return guardDigital(item);
   if (item.metadata["captureGuard"] === undefined) return { item, problems: [] };

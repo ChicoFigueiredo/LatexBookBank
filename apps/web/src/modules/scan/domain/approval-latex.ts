@@ -6,6 +6,7 @@ import {
   UNREADABLE_CHAR,
 } from "@modules/latex/domain/latex-escape";
 
+import { isGeometriaBook, readingProblem, trimAnswer, trimInvention, type ReadingContext } from "./geometria-capture-guard";
 import { contentReadingProblem, digitalLatexProblem, isDigitalBook, questionReadingProblem, unsupportedChar, withoutUnsupported } from "./digital-capture-guard";
 import { withoutInventedTail } from "./recognition-drift";
 import type { ScanItem } from "./scan-item";
@@ -351,6 +352,67 @@ export function guardDigital(item: ScanItem): DigitalGuarded {
   return { item: current, problems };
 }
 
+/**
+ * As travas da leitura por visão da *Geometría* (`geometria-capture-guard.ts`) aplicadas ao item: o que a pessoa revisou
+ * fica como ela deixou; o que a visão escreveu além do recorte é **cortado** (o resto da leitura fica), e a leitura que
+ * não compila, veio vazia ou é outro texto cai — **só aqui**, o item guardado não muda —, entrando o texto do OCR
+ * escapado, que compila. Cada corte e cada queda diz o motivo: a questão ganha a tag `captura-revisar`, e o trecho de
+ * teoria, a linha `% captura: <motivo> (p. N)`.
+ */
+export function guardGeometria(item: ScanItem): DigitalGuarded {
+  if (!isGeometriaBook(item.metadata) || item.reviewedLatex !== null || item.reviewedText !== null) return { item, problems: [] };
+  const question = item.kind === "QUESTION";
+  const problems: string[] = [];
+  let current = item;
+
+  const review = item.metadata["captureReview"];
+  if (question && typeof review === "string" && review !== "") problems.push(review);
+
+  if (item.mathResult !== null) {
+    const lines = item.metadata["visionLines"];
+    const part = item.metadata["theoremPart"];
+    const ctx: ReadingContext = {
+      kind: question ? "question" : "content",
+      ocr: item.text,
+      part: typeof part === "string" ? part : null,
+      lines: typeof lines === "number" ? lines : null,
+      answerless: item.metadata["answerless"] === 1,
+      number: question ? item.number : null,
+    };
+    const ready = withLatexSymbols(modelLatex(item.mathResult.latex)).trim();
+    const cut = trimInvention(ready, ctx);
+    const answer = question ? trimAnswer(cut.text, ctx) : { text: cut.text, problems: [] as string[] };
+    problems.push(...cut.problems, ...answer.problems);
+    const problem = readingProblem(answer.text, ctx);
+    if (problem !== null && !problem.soft) {
+      problems.push(`${problem.message}; entrou o texto do OCR`);
+      current = { ...current, mathResult: null };
+    } else {
+      if (problem !== null) problems.push(problem.message);
+      if (answer.text !== ready) current = { ...current, mathResult: { ...item.mathResult, latex: answer.text } };
+    }
+  } else if (item.needsMath || item.metadata["boxRead"] !== undefined || item.metadata["captureNeedsVision"] !== undefined) {
+    problems.push(
+      question
+        ? "o item não tem a leitura da visão: entrou o texto do OCR, que perde as fórmulas e os símbolos, confira"
+        : "trecho que só a visão lê (o OCR perde as fórmulas e os símbolos) e a visão não o leu: entrou o texto do OCR, confira",
+    );
+  }
+
+  // O que entra agora (sem a leitura que caiu) tem de compilar: o texto do OCR escapado.
+  if (current.mathResult === null) {
+    const form = digitalLatexProblem(escapeLatexText(current.text));
+    if (form !== null) {
+      problems.push(`o texto do OCR não compila (${form}); os símbolos que o PDF não deu entram como [?]`);
+      current = { ...current, text: withoutUnsupported(current.text) };
+    }
+  }
+  return { item: current, problems };
+}
+
+/** As travas do livro do item: a da Geometría (OCR de um escaneado) ou a da Álgebra (PDF digital). */
+const guardBook = (item: ScanItem): DigitalGuarded => (isGeometriaBook(item.metadata) ? guardGeometria(item) : guardDigital(item));
+
 /** A linha de comentário que marca o trecho de teoria cuja captura precisa de revisão (teoria não tem tag). */
 export const captureNote = (problems: readonly string[], page: number): string =>
   `% captura: ${problems.join("; ").replace(/\s+/g, " ")} (p. ${page})`;
@@ -363,7 +425,7 @@ export const captureNote = (problems: readonly string[], page: number): string =
  * O LaTeX que a pessoa revisou fica como ela deixou.
  */
 export function contentLatex(source: ScanItem): string {
-  const { item } = guardDigital(source);
+  const { item } = guardBook(source);
   if (item.reviewedLatex !== null) return withLatexSymbols(item.reviewedLatex).trim();
   const leadLabel =
     typeof item.metadata["leadLabel"] === "string" ? item.metadata["leadLabel"] : null;
@@ -776,7 +838,7 @@ function recognizedTable(latex: string | null): string[][] | null {
  */
 export function bodyPieceLatex(item: ScanItem): string {
   if (item.kind === "FIGURE") return figureLatex(item);
-  const { problems } = guardDigital(item);
+  const { problems } = guardBook(item);
   // A teoria não tem tag: o motivo vai numa linha de comentário no LaTeX do nó, que só o editor mostra.
   return problems.length === 0 ? contentLatex(item) : `${captureNote(problems, item.pageNumber)}\n${contentLatex(item)}`;
 }
@@ -1200,7 +1262,7 @@ export function withBookParts(
   // Só o item que as travas da captura vigiam: o enunciado que sobra sem o "R." não pode ser vazio.
   const guarded = item.metadata["captureGuard"] !== undefined;
   // O livro digital (Álgebra) também não aprova o enunciado vazio, mas não separa o "R.": ele não o imprime.
-  const watched = guarded || isDigitalBook(item.metadata);
+  const watched = guarded || isDigitalBook(item.metadata) || isGeometriaBook(item.metadata);
   // O bloco que o perfil deu como sem respostas, mas em que a visão (que passou nas travas) leu um "R.":
   // a resposta é separada do mesmo jeito, e o item sem "R." fica como está, sem aviso.
   const lenient = guarded && !wantsAnswer && item.mathResult !== null;

@@ -396,6 +396,10 @@ interface GroupDraft {
   slices: Map<number, Extent>;
   evidence: string;
   lessonPages?: string;
+  /** As linhas que o OCR leu na caixa, por página (y): onde o bloco da visão pode ser cortado sem partir um item. */
+  ys: Map<number, number[]>;
+  /** A ficha do guia: a faixa da página que vai à visão (do "Ejercicios adicionales" ao "Calificación"). */
+  sheet?: Map<number, { y0: number; y1: number }>;
   /** Na ficha do guia: onde acaba a lista de pontos importantes (página, y), para a caixa inteira virar um item quando o OCR não leu nenhum. */
   floor?: { page: number; y: number; width: { x0: number; x1: number } };
 }
@@ -432,6 +436,57 @@ export function columnRegions(slices: ReadonlyMap<number, Extent>, geometry: Rea
       const rect: Rect = { x0: Math.min(extent.x0, page.left) - COLUMN_PAD, x1: Math.max(extent.x1, page.right) + COLUMN_PAD, y0, y1 };
       return [{ pageNumber, box: toNormalizedBox(rect, page), role: index === 0 ? ("PRIMARY" as const) : ("CONTINUATION" as const) }];
     });
+}
+
+/**
+ * Onde cortar a faixa de uma caixa que não cabe numa leitura só: nos vãos entre as linhas que o OCR leu, para não
+ * partir um item ao meio. Cada bloco tem no máximo `maxHeight` (a visão lê melhor um recorte de poucos itens);
+ * o corte é o meio do maior vão que cai na parte final do bloco, e, sem linha nenhuma ali, a 90% do máximo.
+ */
+export function splitBlocks(y0: number, y1: number, ys: readonly number[], maxHeight: number): [number, number][] {
+  const sorted = [...ys].sort((a, b) => a - b);
+  const out: [number, number][] = [];
+  let start = y0;
+  while (y1 - start > maxHeight * 1.2) {
+    const lo = start + maxHeight * 0.55;
+    const hi = start + maxHeight;
+    let best: number | null = null;
+    let bestGap = 0;
+    const lines = sorted.filter((y) => y >= start);
+    for (let i = 0; i + 1 < lines.length; i++) {
+      const a = lines[i]!;
+      const b = lines[i + 1]!;
+      const mid = (a + b) / 2;
+      if (mid >= lo && mid <= hi && b - a > bestGap) {
+        best = mid;
+        bestGap = b - a;
+      }
+    }
+    const cut = best ?? start + maxHeight * 0.9;
+    out.push([start, cut]);
+    start = cut;
+  }
+  out.push([start, y1]);
+  return out;
+}
+
+/**
+ * Os recortes da visão de uma caixa de exercícios: a faixa de cada página, em blocos de no máximo `maxFraction` da
+ * altura da página. O primeiro bloco é o principal; os outros, continuação.
+ */
+export function blockRegions(extents: ReadonlyMap<number, Extent>, ys: ReadonlyMap<number, readonly number[]>, geometry: ReadonlyMap<number, GeoGeometry>, maxFraction: number): ProposedRegion[] {
+  const regions: ProposedRegion[] = [];
+  for (const pageNumber of [...extents.keys()].sort((a, b) => a - b)) {
+    const page = geometry.get(pageNumber);
+    const extent = extents.get(pageNumber);
+    if (!page || !extent) continue;
+    const x0 = Math.min(extent.x0, page.left) - COLUMN_PAD;
+    const x1 = Math.max(extent.x1, page.right) + COLUMN_PAD;
+    for (const [y0, y1] of splitBlocks(extent.y0, extent.y1, ys.get(pageNumber) ?? [], page.height * maxFraction)) {
+      regions.push({ pageNumber, box: toNormalizedBox({ x0, x1, y0, y1 }, page), role: regions.length === 0 ? "PRIMARY" : "CONTINUATION" });
+    }
+  }
+  return regions;
 }
 
 interface GeoGeometry extends PageGeometry {
@@ -548,6 +603,9 @@ export function buildItems(pages: readonly PageModel[]): DraftItem[] {
           visionPrompt: "geometria-teoria",
           // A visão precisa da página na resolução nativa (600 dpi → ~900 px de largura): a 200 dpi, a página de 108 pt tem 300 px.
           visionDpi: 600,
+          // A trava corta o que a visão escreve além do recorte: quantas linhas ele comporta, e o que o OCR dele tem.
+          geoGuard: 1,
+          visionLines: Math.max(1, Math.round(expected)),
           ...(open.part ? { theoremPart: open.part } : {}),
           ...(open.kind === "example" ? { box: "ejemplo" } : {}),
         },
@@ -629,6 +687,7 @@ export function buildItems(pages: readonly PageModel[]): DraftItem[] {
       items: [],
       slices: new Map(),
       evidence: fromTab ? "caixa amarela com a aba \"Ejercicios\", lida pela cor da página" : "caixa amarela sem aba: o bloco não continua o da página anterior",
+      ys: new Map(),
     };
     group = draft;
     nodes.push({ type: "group", group: draft });
@@ -639,6 +698,7 @@ export function buildItems(pages: readonly PageModel[]): DraftItem[] {
   const addItemLine = (read: GeoPage, g: GroupDraft, line: OcrLine, box: Rect, column: { x0: number; x1: number }): void => {
     const text = line.text.trim();
     if (text === "" || isCaption(text) || !/[\p{L}\p{N}]/u.test(text)) return;
+    g.ys.set(read.pageNumber, [...(g.ys.get(read.pageNumber) ?? []), line.y]);
     const number = itemAnchor(text);
     const last = g.items.at(-1);
     const expected = (last?.number ?? 0) + 1;
@@ -713,11 +773,15 @@ export function buildItems(pages: readonly PageModel[]): DraftItem[] {
     }
     const column = { x0: read.left, x1: read.right };
     const page: Rect = { x0: read.left, x1: read.right, y0: 0, y1: read.height };
+    // A ficha que passa para esta página: a página inteira, até a nota; a lição nova, abaixo, tira esta faixa.
+    const continued = group !== null && guideMode === "items" ? group : null;
+    continued?.sheet?.set(read.pageNumber, { y0: read.height * 0.07, y1: read.height * 0.965 });
     for (const line of read.lines) {
       const text = line.text.trim();
       if (text === "") continue;
       const lesson = LESSON.exec(text);
       if (lesson) {
+        continued?.sheet?.delete(read.pageNumber);
         const label = `Ejercicios adicionales (pp. ${lesson[1]}-${lesson[2]})`;
         group = {
           key: uniqueKey(`EXERCISE_GROUP:${read.pageNumber}:${++groupCount}`),
@@ -732,6 +796,8 @@ export function buildItems(pages: readonly PageModel[]): DraftItem[] {
           slices: new Map(),
           evidence: 'ficha da lição, pelo "(pp. a-b)" do cabeçalho do guia',
           lessonPages: `${lesson[1]}-${lesson[2]}`,
+          ys: new Map(),
+          sheet: new Map(),
         };
         nodes.push({ type: "group", group });
         guideMode = "pre";
@@ -739,6 +805,8 @@ export function buildItems(pages: readonly PageModel[]): DraftItem[] {
       }
       if (group === null) continue;
       if (/^Calificaci/i.test(fold(text))) {
+        const span = group.sheet?.get(read.pageNumber);
+        if (span) span.y1 = Math.max(span.y0 + read.step, line.y - read.step * 0.3);
         guideMode = "after";
         continue;
       }
@@ -747,8 +815,13 @@ export function buildItems(pages: readonly PageModel[]): DraftItem[] {
           group.floor = { page: read.pageNumber, y: line.y + read.step * 0.6, width: column };
         }
         const heading = (/^Ejercicios?\b/i.test(fold(text)) || /adicional/i.test(fold(text))) && text.length < 32;
-        if (heading) guideMode = "items";
-        else if (itemAnchor(text) === 1 && line.x0 - read.left < read.width * 0.06 && text.length > 14 && !/^\d\s*[.,]?\s*[a-z]\)/i.test(text)) guideMode = "items";
+        if (heading) {
+          guideMode = "items";
+          group.sheet?.set(read.pageNumber, { y0: Math.max(read.height * 0.07, line.y - read.step * 1.2), y1: read.height * 0.965 });
+        } else if (itemAnchor(text) === 1 && line.x0 - read.left < read.width * 0.06 && text.length > 14 && !/^\d\s*[.,]?\s*[a-z]\)/i.test(text)) {
+          guideMode = "items";
+          group.sheet?.set(read.pageNumber, { y0: Math.max(read.height * 0.07, line.y - read.step * 1.2), y1: read.height * 0.965 });
+        }
         if (!heading && guideMode === "items") addItemLine(read, group, line, page, column);
         continue;
       }
@@ -1002,6 +1075,13 @@ export function buildItems(pages: readonly PageModel[]): DraftItem[] {
     }
     if (g.items.length === 0 || g.slices.size === 0) continue;
     const instruction = g.instruction.trim() === "" ? { text: "", issue: null } : cleanInstruction(g.instruction.trim());
+    // A caixa vai inteira à visão (em blocos, se for grande): a faixa da ficha do guia, ou a da caixa amarela.
+    const sheetExtents = new Map<number, Extent>();
+    for (const [pageNumber, span] of g.sheet ?? []) {
+      const page = geometry.get(pageNumber);
+      if (page) sheetExtents.set(pageNumber, { x0: page.left, x1: page.right, y0: span.y0, y1: span.y1 });
+    }
+    const boxRegions = blockRegions(sheetExtents.size > 0 ? sheetExtents : g.slices, g.ys, geometry, g.lessonPages !== undefined ? 0.5 : 0.3);
     // Os números que a sequência mostra e o OCR não leu: a questão existe no livro e não existe na captura. Fica dito, em vez de sumir.
     const seen = new Set(g.items.map((item) => item.number));
     const missing = Array.from({ length: Math.max(0, ...seen) }, (_, i) => i + 1).filter((n) => !seen.has(n));
@@ -1012,12 +1092,13 @@ export function buildItems(pages: readonly PageModel[]): DraftItem[] {
       originalLabel: g.label,
       number: g.number === null ? null : String(g.number),
       title: g.label,
-      pageNumber: Math.min(...g.slices.keys()),
+      pageNumber: Math.min(...(sheetExtents.size > 0 ? sheetExtents : g.slices).keys()),
       printedPage: null,
-      regions: columnRegions(g.slices, geometry, 1),
+      regions: boxRegions.length > 0 ? boxRegions : columnRegions(g.slices, geometry, 1),
       text: [g.label, instruction.text].filter((part) => part !== "").join("\n"),
       latex: null,
-      needsMath: false,
+      // A visão lê a caixa inteira, e os itens saem da leitura (`box-reading.ts`).
+      needsMath: boxRegions.length > 0,
       confidence: 0,
       confidenceParts: { pattern: g.fromTab || g.lessonPages !== undefined ? 0.9 : 0.7, continuity: 0.85 },
       evidence: [
@@ -1027,6 +1108,15 @@ export function buildItems(pages: readonly PageModel[]): DraftItem[] {
       ],
       metadata: {
         ...(instruction.text === "" ? {} : { instruction: instruction.text }),
+        ...(boxRegions.length > 0
+          ? {
+              boxRead: 1,
+              visionPrompt: g.lessonPages !== undefined ? "geometria-ficha" : "geometria-caja",
+              visionDpi: 600,
+              geoGuard: 1,
+              ...(g.lessonPages !== undefined ? { answerless: 1 } : {}),
+            }
+          : {}),
         ...(missing.length > 0 ? { missingItems: missing.join(","), captureReview: `faltam os itens ${missing.join(", ")}: o OCR não leu o número nem o texto` } : {}),
       },
       lines: [],
@@ -1065,7 +1155,8 @@ export function buildItems(pages: readonly PageModel[]): DraftItem[] {
         regions: columnRegions(item.slices, geometry, 2.5),
         text,
         latex: null,
-        needsMath: unique.length > 0,
+        // A caixa é lida inteira (o grupo); o item só vai sozinho à visão quando a caixa não foi lida.
+        needsMath: unique.length > 0 && boxRegions.length === 0,
         confidence: 0,
         confidenceParts: { pattern: item.repaired ? 0.7 : 0.9, layout: unique.length > 0 ? 0.5 : 0.9, continuity: item.repaired ? 0.6 : 0.95 },
         evidence: [
@@ -1077,8 +1168,10 @@ export function buildItems(pages: readonly PageModel[]): DraftItem[] {
           ...(instruction.text === "" ? {} : { instruction: instruction.text }),
           ...(mark ? { answerMark: "R." } : {}),
           captureGuard: 1,
+          geoGuard: 1,
           visionPrompt: "geometria-item",
           visionDpi: 600,
+          ...(item.notSegmented ? { notSegmented: 1 } : {}),
           ...(printsAnswers ? {} : { answerless: 1 }),
           ...(item.notSegmented ? { captureNeedsVision: 1 } : {}),
           ...(review.length > 0 ? { captureReview: review.join("; ") } : {}),
@@ -1103,7 +1196,7 @@ const CONTAINS: Readonly<Record<string, readonly ScanKind[]>> = {
 
 export const bookBaldorGeometriaV1: CaptureProfile = {
   id: "book-baldor-geometria-v1",
-  version: 1,
+  version: 2,
   label: "Baldor — Geometría y Trigonometría",
   documentKind: "BOOK",
   description:

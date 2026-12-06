@@ -1,4 +1,5 @@
 import { algebraItemPrompt, algebraRespuestaPrompt, algebraTeoriaPrompt } from "./profiles/algebra-prompts";
+import { geometriaCajaPrompt, geometriaFichaPrompt, geometriaItemPrompt, geometriaTeoriaPrompt } from "./profiles/geometria-prompts";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
 import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
 
@@ -16,6 +17,12 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "algebra-teoria": () => algebraTeoriaPrompt(),
   // As respostas do fim da Álgebra: um número de item e a resposta, curta, que a geometria não leu.
   "algebra-respuesta": algebraRespuestaPrompt,
+  // A Geometría: o trecho de teoria, o item solto (a leitura item a item, para reprocessar um só), a caixa de
+  // exercícios inteira — de onde os itens saem separados pelos números — e a ficha do guia, sem respostas.
+  "geometria-item": geometriaItemPrompt,
+  "geometria-teoria": () => geometriaTeoriaPrompt(),
+  "geometria-caja": geometriaCajaPrompt,
+  "geometria-ficha": geometriaFichaPrompt,
 };
 
 export function visionPromptFor(key: unknown, number: string | null): string | undefined {

@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import {
   MathRecognitionError,
   type MathRecognitionProvider,
@@ -14,6 +16,7 @@ import {
   recognitionDrift,
   withoutInventedTail,
 } from "@modules/scan/domain/recognition-drift";
+import { isBoxGroup, reconcileBoxReadings } from "@modules/scan/domain/box-reading";
 import { fillTemplate } from "@modules/scan/domain/resolution-latex";
 import type { MathResult, ScanItem } from "@modules/scan/domain/scan-item";
 
@@ -36,6 +39,21 @@ import type { MathPass, PassThermal } from "./run-scan";
 
 const RECOGNIZED_KINDS = kindsWhere((traits) => traits.recognizesMath);
 const DPI = 200;
+
+/** A resolução mínima e a máxima que o perfil pode pedir: fora disso é erro do perfil, e vale a de sempre. */
+const MIN_VISION_DPI = 72;
+const MAX_VISION_DPI = 1200;
+
+/**
+ * A resolução em que a visão lê o item: a que o perfil pediu (`metadata.visionDpi`), ou a de sempre (200).
+ *
+ * A *Geometría* é um escaneado de 108 × 160 pt: a 200 dpi a página tem 300 px de largura, abaixo do que o
+ * modelo lê; o perfil pede 600 (a resolução nativa), e só ele. Os outros perfis não declaram nada e ficam a 200.
+ */
+export function visionDpiOf(item: Pick<ScanItem, "metadata">): number {
+  const asked = item.metadata["visionDpi"];
+  return typeof asked === "number" && Number.isFinite(asked) && asked >= MIN_VISION_DPI && asked <= MAX_VISION_DPI ? Math.round(asked) : DPI;
+}
 
 /** A altura máxima de um pedaço, na fração da página: umas oito linhas do corpo do livro. */
 const MAX_CHUNK_HEIGHT = 0.12;
@@ -159,8 +177,9 @@ export async function recognizeItem(
   figures: readonly Pick<ScanItem, "regions">[] = [],
   linesFor: LinesOf = (pageNumber) => linesOf(pdf, pageNumber),
   prompt?: string,
+  dpi: number = DPI,
 ): Promise<MathResult> {
-  if (prompt !== undefined) return recognizeWhole(recognizer, pdf, item, now, prompt);
+  if (prompt !== undefined) return recognizeWhole(recognizer, pdf, item, now, prompt, dpi);
   const parts: MathResult[] = [];
   const pageLines = new Map<number, ChunkLine[]>();
 
@@ -178,7 +197,7 @@ export async function recognizeItem(
     const latex: string[] = [];
     let last: Awaited<ReturnType<MathRecognitionProvider["recognize"]>> | null = null;
     const recognizeChunk = async (chunk: NormalizedBox) => {
-      const image = await pdf.renderRegion(region.pageNumber, chunk, DPI, masks);
+      const image = await pdf.renderRegion(region.pageNumber, chunk, dpi, masks);
       last = await recognizer.recognize({ image, mimeType: "image/png", mode: "mixed" });
       return last.latex.trim();
     };
@@ -247,10 +266,11 @@ async function recognizeWhole(
   item: Pick<ScanItem, "regions">,
   now: () => Date,
   prompt: string,
+  dpi: number,
 ): Promise<MathResult> {
   const parts: MathResult[] = [];
   for (const region of item.regions) {
-    const image = await pdf.renderRegion(region.pageNumber, region.box, DPI);
+    const image = await pdf.renderRegion(region.pageNumber, region.box, dpi);
     const result = await recognizer.recognize({ image, mimeType: "image/png", mode: "mixed", prompt });
     parts.push({ ...result, latex: result.latex.trim(), recognizedAt: now().toISOString() });
   }
@@ -380,7 +400,8 @@ export function createMathPass(baseRecognizer: MathRecognitionProvider, model: s
       const known = figures ?? items;
       const targets = items.filter(
         (item) =>
-          (RECOGNIZED_KINDS.has(item.kind) || isTable(item)) &&
+          // A caixa de exercícios inteira (Geometría): a visão a lê, e os itens saem dessa leitura.
+          (RECOGNIZED_KINDS.has(item.kind) || isTable(item) || isBoxGroup(item)) &&
           // O título sem nome é só o rótulo: o parágrafo que emenda nele é reconhecido no texto (D76).
           !(SCAN_KIND_TRAITS[item.kind].heading && item.title === null) &&
           item.reviewState !== "REJECTED" &&
@@ -391,6 +412,8 @@ export function createMathPass(baseRecognizer: MathRecognitionProvider, model: s
 
       const warnings: string[] = [];
       let calls = 0;
+      // O que está gravado agora, item a item: a repartição das caixas lê o que esta passada acabou de ler.
+      const latest = new Map(items.map((item) => [item.id, item]));
 
       await progress?.(0, targets.length);
 
@@ -411,13 +434,18 @@ export function createMathPass(baseRecognizer: MathRecognitionProvider, model: s
                   figuresAround(item, known),
                   linesFor,
                   visionPromptOf(item),
+                  visionDpiOf(item),
                 );
           calls += segments.length > 0 ? segments.length : item.regions.length;
           // A saída do modelo é candidata, não conteúdo (CONTEXT.md, *Reconhecimento*): o item
           // sugerido volta a pedir revisão, a mesma regra do reprocessar à mão (#250, SPG-07).
           // Sem isto, "Aprovar com sugeridos" levava ao acervo LaTeX que ninguém abriu.
           const reviewState = item.reviewState === "AUTO_ACCEPTABLE" ? "NEEDS_REVIEW" : item.reviewState;
-          await save({ upserts: [{ ...item, mathResult, reviewState, diagnostic: diagnosticAfter(item, mathResult.latex) }], deletedIds: [] });
+          // Ler a caixa de novo desfaz a repartição anterior: a leitura nova é que será repartida.
+          const metadata = isBoxGroup(item) ? Object.fromEntries(Object.entries(item.metadata).filter(([key]) => key !== "boxReconciled")) : item.metadata;
+          const saved = { ...item, metadata, mathResult, reviewState, diagnostic: diagnosticAfter(item, mathResult.latex) };
+          latest.set(item.id, saved);
+          await save({ upserts: [saved], deletedIds: [] });
         } catch (error) {
           // Cancelado na pausa térmica: o item fica como estava (sem LaTeX, sem aviso) e a passada acaba.
           if (error instanceof ThermalWaitCancelled) break;
@@ -429,6 +457,17 @@ export function createMathPass(baseRecognizer: MathRecognitionProvider, model: s
         }
         // O contador vai ao banco a cada item: parar no meio da passada não pode zerá-lo.
         await tally?.(calls);
+      }
+
+      /*
+        As caixas lidas inteiras viram questões: a leitura é repartida pelos números, a trava corta o que passou
+        do recorte, e a questão que o OCR não segmentou é criada. Só na varredura (as figuras vêm dos itens): o
+        item reprocessado sozinho não traz os irmãos, e repartiria a caixa sem eles. Cancelado, fica para a
+        retomada — a leitura da caixa já está gravada, e a repartição não a refaz.
+      */
+      if (figures === undefined && !(await cancelled())) {
+        const changes = reconcileBoxReadings([...latest.values()], () => randomUUID());
+        if (changes.upserts.length > 0) await save({ upserts: changes.upserts, deletedIds: [...changes.deletedIds] });
       }
 
       await progress?.(targets.length, targets.length);
