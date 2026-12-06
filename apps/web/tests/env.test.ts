@@ -31,6 +31,28 @@ describe("configuração de ambiente", () => {
     expect(() => loadEnv({ ...base, LBB_INSTANCE: "e2 e" })).toThrow(/LBB_INSTANCE/);
   });
 
+  it("o endereço público é o local quando PUBLIC_BASE_URL não existe (ADR 0015)", () => {
+    const sem = loadEnv(base);
+    expect(sem.publicBaseUrl).toBe("http://127.0.0.1:28080");
+    expect(sem.publicBaseUrlConfigured).toBe(false);
+
+    const com = loadEnv({ ...base, PUBLIC_BASE_URL: "https://lbr.chicofigueiredo.com.br" });
+    expect(com.publicBaseUrl).toBe("https://lbr.chicofigueiredo.com.br");
+    expect(com.publicBaseUrlConfigured).toBe(true);
+  });
+
+  it("PUBLIC_BASE_URL é só a origem: caminho, barra no fim e lixo são recusados", () => {
+    for (const ruim of [
+      "https://lbr.chicofigueiredo.com.br/",
+      "https://lbr.chicofigueiredo.com.br/app",
+      "lbr.chicofigueiredo.com.br",
+      "ftp://lbr.chicofigueiredo.com.br",
+      "https://user:senha@lbr.chicofigueiredo.com.br",
+    ]) {
+      expect(() => loadEnv({ ...base, PUBLIC_BASE_URL: ruim }), ruim).toThrow(/PUBLIC_BASE_URL/);
+    }
+  });
+
   it("recusa DATABASE_URL ausente, e a mensagem diz o que fazer", () => {
     try {
       loadEnv({});

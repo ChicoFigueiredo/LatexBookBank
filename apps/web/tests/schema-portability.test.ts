@@ -84,7 +84,7 @@ const NO_TIMESTAMPS = new Set([
   "AssessmentVariantSubquestionMap",
 ]);
 
-describe("o schema tem os 31 modelos esperados", () => {
+describe("o schema tem os 34 modelos esperados", () => {
   it("nenhum foi perdido nem acrescentado sem passar por aqui", () => {
     expect(models.map((m) => m.name).sort()).toEqual([
       "AgentRun",
@@ -105,6 +105,9 @@ describe("o schema tem os 31 modelos esperados", () => {
       "LatexSnippet",
       "LatexSymbol",
       "LatexSymbolGroup",
+      "OAuthAuthorizationCode",
+      "OAuthClient",
+      "OAuthGrant",
       "Publication",
       "PublicationAuthor",
       "Question",

@@ -257,6 +257,10 @@ describe("isolamento por workspace", () => {
       "LatexSymbolGroup",
       "LatexIconMenu",
       "Revision",
+      // As conexões de IA (ADR 0015) são do app, não do acervo: quem as autoriza é o dono.
+      "OAuthClient",
+      "OAuthAuthorizationCode",
+      "OAuthGrant",
     ]);
 
     const orphans = models

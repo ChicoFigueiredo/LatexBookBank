@@ -79,7 +79,24 @@ export interface AppEnv {
   readonly backupIntervalHours: number;
   /** A versão do app, como o gerenciador de pacotes a expõe ao processo. */
   readonly appVersion: string;
+  /**
+   * O endereço **público** do app — a origem de onde os clientes de IA o alcançam
+   * (`https://lbr.chicofigueiredo.com.br`), sem barra no fim e sem caminho.
+   *
+   * Existe porque o Caddy reescreve o `Host` para `127.0.0.1:<porta>` (`proxy.ts`, SEC-01): o app
+   * não consegue saber, pelo pedido, em que endereço o mundo o conhece. O servidor MCP e o OAuth
+   * (ADR 0015) precisam dele para os metadados (`issuer`, `resource`), para o
+   * `WWW-Authenticate: Bearer resource_metadata=…` e para os links que devolvem ao dono. Sem a
+   * variável vale `http://127.0.0.1:28080`: serve ao Claude Code na mesma máquina e ao dev, e a
+   * tela "Conexões de IA" avisa que um cliente de fora não alcança esse endereço.
+   */
+  readonly publicBaseUrl: string;
+  /** `false` quando `PUBLIC_BASE_URL` não foi definida e `publicBaseUrl` é o padrão local. */
+  readonly publicBaseUrlConfigured: boolean;
 }
+
+/** O endereço local do dev server: o padrão de `publicBaseUrl` quando nada foi configurado. */
+export const LOCAL_BASE_URL = "http://127.0.0.1:28080";
 
 /**
  * A visão está disponível? O mesmo critério para a tela que oferece "Reconhecer matemática" e
@@ -142,6 +159,13 @@ export function loadEnv(source: EnvSource = process.env): AppEnv {
     problems.push("RENDERER_BASE_URL definido sem RENDERER_SECRET");
   }
 
+  const publicBaseUrl = get("PUBLIC_BASE_URL");
+  if (publicBaseUrl && !isOrigin(publicBaseUrl)) {
+    problems.push(
+      `PUBLIC_BASE_URL precisa ser só a origem (https://dominio, sem caminho nem barra no fim): ${publicBaseUrl}`,
+    );
+  }
+
   const instance = get("LBB_INSTANCE") ?? "local";
   if (!isInstance(instance)) {
     problems.push(`LBB_INSTANCE precisa ser ${INSTANCES.join(" ou ")}: ${instance}`);
@@ -168,12 +192,29 @@ export function loadEnv(source: EnvSource = process.env): AppEnv {
     // Valor inválido volta ao padrão, como sempre voltou: o intervalo só pinta o indicador.
     backupIntervalHours: Number(get("BACKUP_INTERVAL_HOURS") ?? "24") || 24,
     appVersion: get("npm_package_version") ?? "0.0.0",
+    publicBaseUrl: publicBaseUrl ?? LOCAL_BASE_URL,
+    publicBaseUrlConfigured: publicBaseUrl !== null,
   };
 }
 
 const positiveInteger = (value: string | null): number | null => {
   const parsed = Number(value);
   return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+};
+
+/** `https://host` ou `http://host:porta`: a origem e nada mais (sem caminho, consulta ou barra). */
+const isOrigin = (value: string): boolean => {
+  try {
+    const url = new URL(value);
+    return (
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      url.origin === value &&
+      url.username === "" &&
+      url.password === ""
+    );
+  } catch {
+    return false;
+  }
 };
 
 const isHttpUrl = (value: string): boolean => {
