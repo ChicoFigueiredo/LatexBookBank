@@ -1,3 +1,4 @@
+import { algebraItemPrompt, algebraTeoriaPrompt } from "./profiles/algebra-prompts";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
 import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
 
@@ -10,6 +11,9 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "aritmetica-item": aritmeticaItemPrompt,
   // A teoria da Aritmética: o parágrafo, sem número de item nem "R." (versão 3 do perfil).
   "aritmetica-teoria": () => aritmeticaTeoriaPrompt(),
+  // A Álgebra: o item de exercício e a fórmula de um trecho de teoria (recorte apertado nela).
+  "algebra-item": algebraItemPrompt,
+  "algebra-teoria": () => algebraTeoriaPrompt(),
 };
 
 export function visionPromptFor(key: unknown, number: string | null): string | undefined {

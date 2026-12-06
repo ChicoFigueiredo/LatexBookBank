@@ -56,6 +56,13 @@ export interface ComposeOptions {
    * — senão é o traço de complemento sobre a letra.
    */
   readonly lexicon?: boolean;
+  /**
+   * As palavras curtas da língua do livro, além das do português (`SHORT_WORDS`): o espanhol da *Álgebra*
+   * ("el", "la", "los", "con", "por"…). Só vale com `lexicon`.
+   */
+  readonly words?: readonly string[];
+  /** Letras soltas que são a conjunção do idioma do livro ("y", "u" no espanhol), além do "a", "e", "o" do português. */
+  readonly linking?: string;
 }
 
 export interface MathComposition {
@@ -504,6 +511,8 @@ function textRuns(tokens: readonly Token[]): ReadonlyMap<number, number> {
  * ---------------------------------------------------------------------------------------------- */
 
 /** As palavras curtas do português que aparecem entre as contas das resoluções. */
+let extraWords: ReadonlySet<string> = new Set();
+let extraLinking = "";
 const SHORT_WORDS = new Set([
   "de", "da", "do", "das", "dos", "em", "na", "no", "nas", "nos", "um", "uma", "que", "tal", "por", "com", "sem", "ou", "se",
   "ao", "aos", "as", "os", "seu", "sua", "são", "foi", "há", "ser", "tem", "mas", "pois", "logo", "para", "como", "isto", "isso", "é",
@@ -587,7 +596,7 @@ function lexiconRuns(tokens: readonly Token[]): ReadonlyMap<number, number> {
     const scripted = tokens.slice(i, to).some((t) => t.sup || t.sub);
     // A letra acentuada do português ("é", "daí") nunca é variável.
     const accented = /[\u00C0-\u00FF]/.test(word) && !/[×÷]/.test(word);
-    const text = !scripted && (accented || (word.length >= 4 ? /\p{Ll}/u.test(word) && !/^[A-Z]+$/.test(word) : SHORT_WORDS.has(lower) && word.length >= 2));
+    const text = !scripted && (accented || (word.length >= 4 ? /\p{Ll}/u.test(word) && !/^[A-Z]+$/.test(word) : (SHORT_WORDS.has(lower) || extraWords.has(lower)) && word.length >= 2));
     words.push({ from: i, to, text });
     i = to;
   }
@@ -598,7 +607,7 @@ function lexiconRuns(tokens: readonly Token[]): ReadonlyMap<number, number> {
     const word = words[w]!;
     if (word.text || word.to - word.from !== 1) continue;
     const letter = normalized((tokens[word.from] as { ch: string }).ch);
-    if (!LINKING_LETTERS.test(letter)) continue;
+    if (!LINKING_LETTERS.test(letter) && !(extraLinking !== "" && extraLinking.includes(letter.toLowerCase()))) continue;
     // A linha só com "e": a conjunção entre duas linhas de um sistema.
     if (tokens.filter((t) => !isSpaceToken(t)).length === 1 && letter === "e") {
       words[w] = { ...word, text: true };
@@ -610,7 +619,8 @@ function lexiconRuns(tokens: readonly Token[]): ReadonlyMap<number, number> {
       continue;
     }
     // O artigo que abre a frase ("O sistema formado por …").
-    if (word.from === 0 && words[w + 1]?.text === true && words[w + 1]!.from === word.to + 1 && isSpaceToken(tokens[word.to])) {
+    const opener = word.from > 0 && tokens[word.from - 1]!.kind === "g" && /^[¿¡«]$/.test((tokens[word.from - 1] as { ch: string }).ch);
+    if ((word.from === 0 || opener) && words[w + 1]?.text === true && words[w + 1]!.from === word.to + 1 && isSpaceToken(tokens[word.to])) {
       words[w] = { ...word, text: true };
       continue;
     }
@@ -655,10 +665,14 @@ function lexiconRuns(tokens: readonly Token[]): ReadonlyMap<number, number> {
     }
     while (to < tokens.length) {
       const t = tokens[to]!;
-      if (t.kind === "g" && !t.sup && !t.sub && /[.,;:!?]/.test(t.ch) && (isSpaceToken(tokens[to + 1]) || to + 1 >= tokens.length)) to++;
+      const afterLetter = t.kind === "g" && t.ch === "-" && to > from && isLetter((tokens[to - 1] as { ch: string }).ch ?? "");
+      if (t.kind === "g" && !t.sup && !t.sub && (/[.,;:!?]/.test(t.ch) || (extraWords.size > 0 && afterLetter)) && (isSpaceToken(tokens[to + 1]) || to + 1 >= tokens.length)) to++;
       else break;
     }
-    runs.set(from, to);
+    // A abertura de interrogação e exclamação do espanhol ("¿Cuántos…") é da frase.
+    let start = from;
+    while (start > 0 && tokens[start - 1]!.kind === "g" && /^[¿¡«]$/.test((tokens[start - 1] as { ch: string }).ch) && !runs.has(start - 1)) start--;
+    runs.set(start, to);
     w = last + 1;
   }
   return runs;
@@ -1035,6 +1049,17 @@ function collapse(
  * solto) — o item vai então para a visão.
  */
 export function composeMath(spans: readonly MathSpan[], bars: readonly MathBar[], options: ComposeOptions = {}): MathComposition | null {
+  extraWords = new Set(options.words ?? []);
+  extraLinking = options.linking ?? "";
+  try {
+    return composeMathWith(spans, bars, options);
+  } finally {
+    extraWords = new Set();
+    extraLinking = "";
+  }
+}
+
+function composeMathWith(spans: readonly MathSpan[], bars: readonly MathBar[], options: ComposeOptions): MathComposition | null {
   const lexicon = options.lexicon === true;
   // O espaço entre uma palavra de prosa e a conta que vem depois não está em trecho nenhum: está no vão.
   const ordered = [...spans].sort((a, b) => a.x0 - b.x0);
