@@ -69,9 +69,23 @@ export async function cancelScan(
   }
 }
 
-/** Retomar do ponto de parada — uma execução interrompida, que falhou ou foi cancelada. */
+/**
+ * Retomar do ponto de parada — uma execução interrompida, que falhou ou foi cancelada.
+ *
+ * Com dois processos do app no mesmo banco (a release de produção e o `next dev`), `isRunning`
+ * só enxerga ESTE processo. Uma execução em andamento que não roda aqui pode estar sendo tocada
+ * pelo outro, e retomá-la a faria rodar duas vezes. O batimento decide: recente, é do outro
+ * processo e a retomada é recusada; vencido (ou anterior ao início deste processo — o servidor
+ * reiniciou), ninguém cuida dela e a retomada segue.
+ */
 export async function resumeScan(
-  deps: { readonly store: ScanStore; readonly runner: ScanRunner },
+  deps: {
+    readonly store: ScanStore;
+    readonly runner: ScanRunner;
+    readonly now?: () => Date;
+    /** Só para teste: o início deste processo (padrão: o do processo de verdade). */
+    readonly processStartedAt?: Date;
+  },
   runId: string,
 ): Promise<void> {
   const run = await deps.store.findRun(runId);
@@ -79,7 +93,25 @@ export async function resumeScan(
   if (run.state === "READY_FOR_REVIEW" || run.state === "APPROVED") {
     throw new ScanRunStateError("Esta execução já terminou; para varrer de novo, peça um novo scan.");
   }
-  if (deps.runner.isRunning(runId)) return;
+  const runningHere = deps.runner.isRunning(runId);
+  if (runningHere) return;
+
+  const now = deps.now?.() ?? new Date();
+  if (
+    isInProgress(run.state) &&
+    !isInterrupted(run, {
+      runningHere,
+      now,
+      processStartedAt: deps.processStartedAt ?? PROCESS_STARTED_AT,
+    })
+  ) {
+    const ultimo = run.heartbeatAt ?? run.createdAt;
+    const segundos = Math.max(0, Math.round((now.getTime() - ultimo.getTime()) / 1000));
+    throw new ScanRunStateError(
+      `Esta varredura está rodando em outro processo do app (último batimento há ${segundos} s). ` +
+        "Espere ela terminar, ou cancele-a, antes de retomar por aqui.",
+    );
+  }
 
   await deps.store.updateRun(runId, {
     cancelRequested: false,
