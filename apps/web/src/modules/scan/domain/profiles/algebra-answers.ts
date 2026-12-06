@@ -296,7 +296,10 @@ export function readAlgebraAnswers(pages: readonly PageModel[]): AnswerCell[] {
     }
     const whole = joined(entry.parts);
     const view = whole ? renderBand(whole.band, whole.bars, ANSWER_WORDS) : null;
-    const failed = view === null || view.failed;
+    // Dois algarismos separados por espaço fino ("1,02\\,4", "13\\,15") são um número partido ou uma raiz
+    // que a geometria não achou: não dá para saber qual, e a diferença muda a resposta. Vai à visão.
+    const spaced = view !== null && !view.failed && /\d\\,\d/.test(view.latex ?? view.plain);
+    const failed = view === null || view.failed || spaced;
     return {
       exercise: entry.exercise,
       item: entry.item,
@@ -304,9 +307,9 @@ export function readAlgebraAnswers(pages: readonly PageModel[]): AnswerCell[] {
       slices,
       views: view ? [view] : [],
       plain: view?.plain ?? "",
-      latex: failed ? null : withoutFinalStop(view.latex ?? view.plain),
+      latex: failed ? null : withoutFinalStop(view!.latex ?? view!.plain),
       failed,
-      reasons: view === null ? ["sem resposta depois do número"] : view.failed ? [view.reason ?? "ilegível"] : [],
+      reasons: view === null ? ["sem resposta depois do número"] : view.failed ? [view.reason ?? "ilegível"] : spaced ? ["espaço entre algarismos"] : [],
     };
   });
 }
