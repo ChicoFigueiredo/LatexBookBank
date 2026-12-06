@@ -255,8 +255,25 @@ const readyLatex = (item: ScanItem): string | null =>
   item.reviewedLatex ??
   (item.mathResult ? modelLatex(withoutInventedTail(item.text, item.mathResult.latex)) : null);
 
+/**
+ * O LaTeX que o perfil montou da geometria do PDF digital (Álgebra do Baldor) — `item.latex` —, e
+ * que vale quando não há revisão nem visão: a fração que o texto linear escreve "(1)/(2)" sai
+ * `\frac{1}{2}`. A prosa dele já vem escapada (`\$`, `\%`).
+ *
+ * Só vale quando **difere** do texto: nos perfis por OCR o LaTeX é nulo ou igual ao texto cru, e
+ * o texto escapado é o que sempre se gravou. E só sem `reviewedText`: se a pessoa editou o texto,
+ * o texto manda, e este LaTeX descreveria o que ela apagou. Quem chama já tentou `readyLatex`.
+ */
+const profileLatex = (item: ScanItem): string | null =>
+  item.reviewedText === null &&
+  item.latex !== null &&
+  item.latex.trim() !== "" &&
+  item.latex !== item.text
+    ? item.latex
+    : null;
+
 const reviewedOrRecognized = (item: ScanItem): string | null => {
-  const ready = readyLatex(item);
+  const ready = readyLatex(item) ?? profileLatex(item);
   return ready === null ? null : withLatexSymbols(ready);
 };
 
@@ -278,7 +295,12 @@ export function contentLatex(item: ScanItem): string {
     typeof item.metadata["leadLabel"] === "string" ? item.metadata["leadLabel"] : null;
   const recognized = reviewedOrRecognized(item);
   if (recognized !== null)
-    return markBold(withoutLeadLabel(recognized.trim(), leadLabel), boldPhrasesOf(item), (p) => p);
+    // O LaTeX do perfil tem a prosa escapada, e o negrito procura a frase como ela está nele.
+    return markBold(
+      withoutLeadLabel(recognized.trim(), leadLabel),
+      boldPhrasesOf(item),
+      readyLatex(item) === null ? escapeLatexText : (p) => p,
+    );
 
   const lines = textOf(item).split("\n");
   const first = leadLabel === null ? (lines[0] ?? "") : withoutLeadLabel(lines[0] ?? "", leadLabel);
@@ -307,6 +329,9 @@ function withoutLeadLabel(text: string, label: string | null): string {
   // O modelo às vezes escreve o número dentro da conta — "$423.\frac{45}{4}$ cm" (vol. 9) —, e a
   // resposta ia ao acervo como "423.45/4": o rótulo sai também logo depois do "$" que abre.
   const insideMath = new RegExp(`^(\\s*\\$\\s*)${escapeRegExp(label)}\\s*`);
+  // O rótulo que o perfil põe sozinho na matemática: "$1)$ Simplificar…".
+  const alone = new RegExp(`^\\s*\\$\\s*${escapeRegExp(label)}\\s*\\$\\s*`);
+  if (alone.test(text)) return text.replace(alone, "");
   return text.replace(pattern, "").replace(insideMath, "$1");
 }
 
