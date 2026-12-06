@@ -568,6 +568,10 @@ export function renderBand(band: Band, pieces: readonly Graphic[], broken: reado
   });
   const plainRaw = plainOf(spans);
   if (spans.length === 0) return { plain: "R.", latex: "R.", onlyMath: false, failed: false, result: true };
+  // Um expoente solto (o "2" do parêntese alto): sem a base por perto, não é conta, e a visão lê o recorte.
+  if (band.size < 7.2 && plainRaw.replace(/\s/g, "").length <= 4) {
+    return { plain: plainRaw, latex: null, onlyMath: false, failed: true, reason: "expoente solto", result: mark !== undefined };
+  }
   // O sinal de "idem" (”): é uma palavra do enunciado, que a conta não sabe ler.
   const DITTO = /^[”“"]+$/;
   let hasDitto = false;
