@@ -532,7 +532,7 @@ export function escapeTex(text: string): string {
 }
 
 /** Renderiza uma faixa: com o "R." fora, a conta pela geometria (`composeMath`) e o texto exato. */
-export function renderBand(band: Band, pieces: readonly Graphic[]): Rendered {
+export function renderBand(band: Band, pieces: readonly Graphic[], broken: readonly string[] = []): Rendered {
   if (band.spans.some(isBrace)) return renderSystem(band, pieces);
   const mark = band.spans.find((s) => isBold(s) && s.text.trim() === "R.");
   let spans = band.spans.filter((s) => s !== mark);
@@ -543,6 +543,8 @@ export function renderBand(band: Band, pieces: readonly Graphic[]): Rendered {
     const width = (lastSpan.x1 - lastSpan.x0) / (lastSpan.text.length || 1);
     spans = spans.map((s) => (s === lastSpan ? { ...s, text: s.text.trimEnd().slice(0, -1), x1: s.x1 - width } : s));
     hyphen = "-";
+    const half = /(\p{L}{2,})-?$/u.exec(lastSpan.text.trimEnd())?.[1];
+    if (half) broken = [...broken, half.toLowerCase()];
   }
   const plainRaw = plainOf(spans);
   if (spans.length === 0) return { plain: "R.", latex: "R.", onlyMath: false, failed: false, result: true };
@@ -587,7 +589,7 @@ export function renderBand(band: Band, pieces: readonly Graphic[]): Rendered {
       minuses.push({ text: "−", x0: g.x0, x1: g.x1, baseline: g.y0 + 0.26 * size, size, prose: false });
     } else mathBars.push({ x0: g.x0, x1: g.x1, y: (g.y0 + g.y1) / 2 });
   }
-  const composed = composeMath([...wholeSpans(spans), ...minuses], mathBars, { boxes: signs, lexicon: true, words: SPANISH_WORDS, linking: "yu" });
+  const composed = composeMath([...wholeSpans(spans), ...minuses], mathBars, { boxes: signs, lexicon: true, words: [...SPANISH_WORDS, ...broken], linking: "yu" });
   // O traço que não é fração nem raiz (a linha da soma armada, a chave da divisão): a leitura em `\overline` seria falsa.
   if (composed && composed.latex.includes("\\overline")) {
     return { plain: unditto(plainRaw) + hyphen, latex: null, onlyMath: false, failed: true, reason: "overline", result: mark !== undefined };
@@ -631,6 +633,13 @@ export function leadersToTex(latex: string): string {
     out.push(tokens.join(""));
   });
   return out.join("");
+}
+
+/** A metade da palavra hifenizada que abre a faixa ("mos nosotros"): a primeira palavra, se a anterior terminou em hífen. */
+export function firstWordOf(band: Band): string[] {
+  const first = [...band.spans].sort((a, b) => a.x0 - b.x0)[0];
+  const word = first ? /^\s*(\p{L}{2,})/u.exec(first.text)?.[1] : undefined;
+  return word ? [word.toLowerCase()] : [];
 }
 
 /** Junta pedaços de texto de um parágrafo, desfazendo a hifenização de fim de linha. */

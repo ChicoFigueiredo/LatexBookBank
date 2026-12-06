@@ -8,6 +8,7 @@ import {
   bandsOf,
   braceStacks,
   extentOf,
+  firstWordOf,
   isBold,
   joinText,
   mergeSystems,
@@ -245,7 +246,16 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
     const current = paragraph;
     paragraph = null;
     if (!current || current.bands.length === 0) return;
-    const rendered = current.bands.map((band) => ({ band, view: renderBand(band, reads.get(pageOfBand(band))?.bars ?? []) }));
+    const rendered = current.bands.map((band) => {
+      const view = renderBand(band, reads.get(pageOfBand(band))?.bars ?? []);
+      return { band, view };
+    });
+    // A palavra partida no fim da linha: a outra metade, no começo da seguinte, também é texto.
+    for (let k = 1; k < rendered.length; k++) {
+      if (!rendered[k - 1]!.view.plain.endsWith("-")) continue;
+      const again = renderBand(rendered[k]!.band, reads.get(pageOfBand(rendered[k]!.band))?.bars ?? [], firstWordOf(rendered[k]!.band));
+      if (!again.failed || rendered[k]!.view.failed) rendered[k] = { band: rendered[k]!.band, view: again };
+    }
     // Uma faixa que a geometria não explica vira um item à parte, com o recorte apertado nela.
     const runs: { items: typeof rendered; failed: boolean }[] = [];
     for (const entry of rendered) {
