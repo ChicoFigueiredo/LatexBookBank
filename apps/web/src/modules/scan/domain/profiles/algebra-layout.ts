@@ -625,7 +625,7 @@ export function renderBand(band: Band, pieces: readonly Graphic[], broken: reado
   const bare = composed.latex.trim();
   // Parêntese aberto e nunca fechado na conta: um pedaço da fórmula ficou em outra faixa (cor, tamanho), e o que
   // sobra é falso. O parêntese que só fecha ("1)" da lista) é de outra frase e não conta.
-  if (hasOpenParen(bare)) {
+  if (hasOpenParen(bare) || suspiciousScripts(bare)) {
     return { plain: unditto(plainRaw) + tail, latex: null, onlyMath: false, failed: true, reason: "parentese", result: mark !== undefined };
   }
   return {
@@ -636,6 +636,15 @@ export function renderBand(band: Band, pieces: readonly Graphic[], broken: reado
     failed: false,
     result: mark !== undefined,
   };
+}
+
+/**
+ * Índice e expoente que a geometria não sustenta: expoente e índice juntos na mesma base ("x^{−2}_{−1}"), índice
+ * que começa por sinal de menos ("12_{−1}") ou sem base ("− _{2}13x"). É o expoente fracionário (a fração de
+ * numerais miúdos) que a conta leu como índice: a visão lê o recorte, e a camada não inventa.
+ */
+function suspiciousScripts(math: string): boolean {
+  return /\^\{[^{}]*\}_\{|_\{[^{}]*\}\^\{|_\{\s*-|\{-\s*-|(?<![\p{L}\d)\]}])_\{/u.test(math);
 }
 
 /** Há um "(" sem o ")" correspondente na conta (sem contar o que está dentro de `\\left`/`\\right` ou de chaves de texto). */
