@@ -6,6 +6,7 @@ import { describeAiLocality, aiLocality } from "@modules/agents/domain/ai-locali
 import { readBookSource } from "@modules/assets/infrastructure/prisma-book-source";
 import { PrismaPublicationRepository } from "@modules/publications/infrastructure/prisma-publication-repository";
 import { scanRunDto } from "@modules/scan/application/scan-run-dto";
+import { thermalPauseOf } from "@modules/thermal/infrastructure/thermal-deps";
 import { registeredCaptureProfiles } from "@modules/scan/domain/profiles";
 import { scanDeps } from "@modules/scan/infrastructure/scan-deps";
 import { PrismaLibraryRepository } from "@modules/workspaces/infrastructure/prisma-library-repository";
@@ -70,7 +71,7 @@ export default async function ScanPage({
       suggestedProfile={remembered ?? "book-v1"}
       rememberedMissing={rememberedMissing}
       hasMemory={remembered !== null && rememberedMissing === null}
-      runs={runs.map((run) => scanRunDto(run, runner.isRunning(run.id)))}
+      runs={runs.map((run) => scanRunDto(run, runner.isRunning(run.id), false, thermalPauseOf(`scan:${run.id}`)))}
       aiConfigured={appEnv.aiBaseUrl !== null && appEnv.aiModel !== null}
       visionConfigured={visionConfigured(appEnv)}
       aviso={describeAiLocality(aiLocality(appEnv.aiBaseUrl), ai?.providerLabel ?? null)}

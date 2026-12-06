@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { startScan } from "@modules/scan/application/start-scan";
 import { scanRunDto } from "@modules/scan/application/scan-run-dto";
+import { thermalPauseOf } from "@modules/thermal/infrastructure/thermal-deps";
 import { scanDeps } from "@modules/scan/infrastructure/scan-deps";
 
 import { readJson, toErrorResponse } from "../../../http";
@@ -20,7 +21,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     const { id } = await params;
     const { store, runner } = scanDeps();
     const runs = await store.listRuns(id);
-    return NextResponse.json({ runs: runs.map((run) => scanRunDto(run, runner.isRunning(run.id))) });
+    return NextResponse.json({ runs: runs.map((run) => scanRunDto(run, runner.isRunning(run.id), false, thermalPauseOf(`scan:${run.id}`))) });
   } catch (error) {
     return toErrorResponse(error);
   }

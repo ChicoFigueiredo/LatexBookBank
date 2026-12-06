@@ -12,6 +12,8 @@ import {
   renderStats,
   type RenderStats,
 } from "@modules/rendering/infrastructure/prisma-render-stats";
+import { thermalGuard } from "@modules/thermal/infrastructure/thermal-deps";
+import { thermalPauseMessage, type ThermalStatus } from "@modules/thermal/domain/thermal-policy";
 import { env as appEnv } from "@/shared/config/env";
 import { formatarTamanho } from "@/shared/format/bytes";
 
@@ -30,16 +32,19 @@ import { formatarTamanho } from "@/shared/format/bytes";
  * Ver spec §25 · issue #119.
  */
 
-export async function collectDiagnostics(): Promise<Diagnostics> {
+export async function collectDiagnostics(
+  readThermal: () => Promise<ThermalStatus | null> = readThermalStatus,
+): Promise<Diagnostics> {
   const env = appEnv();
 
-  const [renderer, backup, hostTex, stats] = await Promise.all([
+  const [renderer, backup, hostTex, stats, thermal] = await Promise.all([
     probeRenderer(env.rendererBaseUrl, env.rendererSecret),
     readBackupStatus(env.backupDestination, env.backupIntervalHours),
     probeHostTex(),
     // O cache é derivado e a consulta é de contagem: falhar aqui não pode derrubar a página, que
     // é justamente aonde se vai quando as coisas já estão estranhas.
     renderStats().catch(() => null),
+    readThermal(),
   ]);
 
   return {
@@ -68,6 +73,7 @@ export async function collectDiagnostics(): Promise<Diagnostics> {
     renderer,
     renderCache: describeRenderCache(stats),
     ai: describeAi(env.aiBaseUrl, env.aiModel, env.aiApiKey !== null, env.aiToolCalling),
+    thermal: describeThermal(thermal),
     backup,
   };
 }
@@ -177,6 +183,57 @@ async function probeRenderer(
       ...["rendererVersion", "pdfLatexVersion", "pdfToCairoVersion", "profileCount"].flatMap(
         (key) => (key in probe.payload ? [{ label: key, value: String(probe.payload[key]) }] : []),
       ),
+    ],
+  };
+}
+
+/** As temperaturas de agora; a leitura falha em silêncio, porque esta página é onde se vai quando algo está estranho. */
+const readThermalStatus = (): Promise<ThermalStatus | null> =>
+  thermalGuard()
+    .refresh()
+    .catch(() => null);
+
+/**
+ * A autopausa térmica. `ok` é "a regra está viva e não há pausa"; com a regra desligada ou sem
+ * nenhum sensor ela não protege nada, e isso aparece como não configurado.
+ */
+export function describeThermal(status: ThermalStatus | null): SectionStatus {
+  if (status === null || !status.enabled) {
+    return {
+      health: "unconfigured",
+      summary: "Autopausa térmica desligada",
+      details: [{ label: "Como ligar", value: "tire THERMAL_PAUSE=off do .env.local" }],
+    };
+  }
+  const degrees = (value: number | null) => (value === null ? "sem sensor" : `${value} °C`);
+  const window = status.windowS % 60 === 0 ? `${status.windowS / 60} min` : `${status.windowS} s`;
+  const noSensor = status.cpuC === null && status.gpuC === null && status.readAt !== null;
+  return {
+    health: noSensor ? "unconfigured" : "ok",
+    summary: noSensor
+      ? "Sem leitura de temperatura: a regra não pausa nada"
+      : status.paused && status.reason !== null
+        ? `Trabalho pesado em pausa — ${thermalPauseMessage(status.reason)}`
+        : `CPU ${degrees(status.cpuC)} · GPU ${degrees(status.gpuC)} — sem pausa`,
+    details: [
+      { label: "CPU agora", value: degrees(status.cpuC) },
+      { label: "GPU agora", value: degrees(status.gpuC) },
+      { label: `CPU média ${window}`, value: degrees(status.cpuAverageC) },
+      { label: `GPU média ${window}`, value: degrees(status.gpuAverageC) },
+      { label: "Pausa acima de", value: `${status.pauseAboveC} °C (média de ${window})` },
+      {
+        label: "Retoma em",
+        value: `${status.resumeAtOrBelowC} °C ou menos, por ${status.stabilityS} s seguidos`,
+      },
+      ...(status.paused
+        ? [
+            {
+              label: "Frio há",
+              value: status.coolForS === null ? "ainda quente" : `${status.coolForS} s de ${status.stabilityS} s`,
+            },
+          ]
+        : []),
+      { label: "Última leitura", value: status.readAt ?? "ainda não leu" },
     ],
   };
 }

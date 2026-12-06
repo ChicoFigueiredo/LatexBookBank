@@ -29,6 +29,7 @@ const diagnostics = (over: Partial<Diagnostics> = {}): Diagnostics => ({
   renderer: section({ health: "off", summary: "Worker configurado, mas não respondeu" }),
   renderCache: section({ summary: "3 job(s) · 1.2 MB em 6 artefato(s)" }),
   ai: section({ health: "unconfigured", summary: "Nenhum endpoint de IA configurado" }),
+  thermal: section({ summary: "CPU 61 °C · GPU 44 °C — sem pausa" }),
   backup: section({ health: "off", summary: "Último backup falhou — 10/08/2026, 06:38" }),
   ...over,
 });

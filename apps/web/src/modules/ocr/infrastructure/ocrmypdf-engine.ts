@@ -45,6 +45,16 @@ import { OCR_PYTHON_SCRIPT } from "./ocr-python-script";
  * - **`--tesseract-timeout 90`**: uma página que trava vira página sem texto, não trabalho parado.
  * - **Paralelismo**: metade das CPUs, no máximo 8 (`OCR_JOBS`). Cada página cabe em uns 100 MB.
  *
+ * **Autopausa térmica (ADR 0016): pausa-se entre as passadas, nunca congelando o processo.** O
+ * `--tesseract-timeout 90` é relógio de parede (`subprocess.run(timeout=…)` no `ocrmypdf`): um
+ * `SIGSTOP` no grupo por minutos faria cada tesseract em andamento estourar o prazo ao voltar, e as
+ * até `jobs` páginas dele sairiam sem texto, em silêncio — a pior falha possível aqui. Então, com a
+ * pausa ligada (`beforeStep`), a leitura é partida em passadas de `jobs × 12` páginas (o mesmo
+ * encadeamento dos grupos de ampliação: cada passada lê as páginas dela e passa adiante o PDF da
+ * anterior), e a máquina é consultada antes de **cada processo** que se abre. A pausa cai entre
+ * duas passadas, quando nenhum tesseract está vivo, e o relógio dos 90 s nunca corre parado. O
+ * custo é uma reescrita do PDF por passada; o pior atraso de reação é o tempo de uma passada.
+ *
  * Cancelar mata o grupo de processos inteiro: o `ocrmypdf` abre o ghostscript e o tesseract, e
  * matar só o pai deixaria os filhos comendo CPU.
  */
@@ -52,6 +62,8 @@ import { OCR_PYTHON_SCRIPT } from "./ocr-python-script";
 const OVERSAMPLE_DPI = 150;
 const TESSERACT_TIMEOUT_S = 90;
 const MAX_JOBS = 8;
+/** Com a autopausa térmica, cada passada lê `jobs × isto` páginas: uns 2 min de CPU cheia. */
+const PAUSE_ROUNDS_PER_PASS = 12;
 /** Linhas de stderr que guardamos para a mensagem de erro. */
 const TAIL_LINES = 30;
 const CHECK_TTL_MS = 30_000;
@@ -63,6 +75,8 @@ export interface OcrmypdfConfig {
   readonly tessdataDir: string | null;
   /** `null`: metade das CPUs. */
   readonly jobs: number | null;
+  /** Páginas por passada quando há autopausa térmica. Ausente: `jobs × 12`. Os testes baixam isto. */
+  readonly pausePassPages?: number;
 }
 
 /**
@@ -75,6 +89,39 @@ export interface OcrmypdfConfig {
 export function pageDoneIn(line: string): number | null {
   const match = /^\s*(\d+) (?:Grafting|skipping all processing on this page)/.exec(line);
   return match ? Number(match[1]) : null;
+}
+
+/** Uma lista de páginas como o `--pages` a lê: `1-4,7,9-10`. */
+export function pageSpec(pages: readonly number[]): string {
+  const parts: string[] = [];
+  for (let index = 0; index < pages.length; ) {
+    let end = index;
+    while (end + 1 < pages.length && pages[end + 1] === pages[end]! + 1) end++;
+    parts.push(end > index ? `${pages[index]}-${pages[end]}` : String(pages[index]));
+    index = end + 1;
+  }
+  return parts.join(",");
+}
+
+interface OcrPass {
+  /** `null`: o livro inteiro, sem `--pages`. */
+  readonly pages: readonly number[] | null;
+  readonly oversample: number;
+}
+
+/**
+ * Parte cada passada em pedaços de até `size` páginas, para que a autopausa caiba entre elas.
+ * Uma passada que já cabe num pedaço fica como está (inclusive o `null` do livro sem `--pages`).
+ */
+export function splitPasses(passes: readonly OcrPass[], total: number, size: number): OcrPass[] {
+  return passes.flatMap((pass) => {
+    const pages = pass.pages ?? Array.from({ length: total }, (_, index) => index + 1);
+    if (pages.length <= size) return [pass];
+    return Array.from({ length: Math.ceil(pages.length / size) }, (_, chunk) => ({
+      pages: pages.slice(chunk * size, (chunk + 1) * size),
+      oversample: pass.oversample,
+    }));
+  });
 }
 
 export class OcrmypdfEngine implements OcrEngine {
@@ -146,7 +193,11 @@ export class OcrmypdfEngine implements OcrEngine {
       const script = path.join(dir, "lbb_ocr.py");
       await Promise.all([writeFile(original, input.pdf), writeFile(script, OCR_PYTHON_SCRIPT)]);
 
+      // A autopausa térmica: antes de cada processo que se abre, nunca com um vivo (ver o topo).
+      const beforeStep = input.beforeStep ?? (async () => {});
+
       input.onStage("PREPARING");
+      await beforeStep();
       const prep = await run("python3", [script, "prep", original, prepped], this.env(), input.signal);
       if (prep.code !== 0) throw new OcrFailedError(`Não deu para preparar o PDF: ${prep.tail}`);
       const prepared = JSON.parse(prep.stdout) as {
@@ -163,16 +214,19 @@ export class OcrmypdfEngine implements OcrEngine {
         lê só as páginas dela e passa adiante o PDF da anterior; as páginas de fora ficam como estão.
       */
       const groups = prepared.groups ?? [];
-      const passes =
+      const wholeBook: OcrPass[] =
         groups.length > 1
           ? groups.map((group) => ({ pages: group.pages, oversample: group.oversample }))
           : [{ pages: null, oversample: prepared.oversample ?? OVERSAMPLE_DPI }];
+      // Sem a autopausa, uma passada por grupo, como sempre. Com ela, passadas curtas.
+      const passes = input.beforeStep ? splitPasses(wholeBook, total, this.config.pausePassPages ?? this.jobs() * PAUSE_ROUNDS_PER_PASS) : wholeBook;
 
       input.onStage("RECOGNIZING");
       input.onProgress(0, total);
       const done = new Set<number>();
       let current = prepped;
       for (const [index, pass] of passes.entries()) {
+        await beforeStep();
         const target = index === passes.length - 1 ? output : path.join(dir, `pass-${index}.pdf`);
         const ocr = await run(
           "ocrmypdf",
@@ -180,7 +234,7 @@ export class OcrmypdfEngine implements OcrEngine {
             "--skip-text",
             "--oversample",
             String(Math.max(OVERSAMPLE_DPI, pass.oversample)),
-            ...(pass.pages === null ? [] : ["--pages", pass.pages.join(",")]),
+            ...(pass.pages === null ? [] : ["--pages", pageSpec(pass.pages)]),
             "-l",
             input.languages,
             "-j",
@@ -207,10 +261,13 @@ export class OcrmypdfEngine implements OcrEngine {
           },
         );
         if (ocr.code !== 0) throw new OcrFailedError(`O ocrmypdf falhou (código ${ocr.code}): ${ocr.tail}`);
+        // A passada anterior é uma cópia do livro inteiro: com várias passadas, não se acumulam.
+        if (current !== prepped) await rm(current, { force: true });
         current = target;
       }
 
       input.onStage("VERIFYING");
+      await beforeStep();
       const verified = await run(
         "python3",
         [script, "verify", original, output, JSON.stringify(prepared.imagePages)],

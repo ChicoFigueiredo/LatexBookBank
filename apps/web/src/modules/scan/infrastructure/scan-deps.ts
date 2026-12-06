@@ -12,6 +12,8 @@ import { PdfFigureCropper } from "./pdf-figure-cropper";
 import { PrismaFigureAssets } from "./prisma-figure-assets";
 import { PdfjsDocumentReader } from "./pdfjs-document-reader";
 import { PrismaScanSources, PrismaScanStore, storageKeyOfAsset } from "./prisma-scan-store";
+import { thermalGuard } from "@modules/thermal/infrastructure/thermal-deps";
+
 import { mathPassFromEnv, semanticPassFromEnv, structurePassFromEnv } from "./scan-passes";
 
 /**
@@ -43,6 +45,9 @@ export function scanDeps() {
         semantic: semanticPassFromEnv(),
         math: mathPassFromEnv(),
         structure: structurePassFromEnv(),
+        // A varredura de livro grande dura horas: a visão (GPU) espera a máquina esfriar (ADR 0016).
+        // O "reprocessar" de um item, pedido à mão e síncrono, não passa por aqui.
+        thermal: thermalGuard(),
       },
       runId,
     ),

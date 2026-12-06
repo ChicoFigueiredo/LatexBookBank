@@ -312,7 +312,7 @@ export function ScanStartScreen({
             {runs.length === 0 && <span style={{ color: "var(--text-muted)" }}>Nenhum scan ainda.</span>}
             {runs.map((run) => (
               <a key={run.id} className="lbb-scan-run" href={`/publications/${publicationId}/scan/${run.id}`}>
-                <Badge tone={STATE_TONE[run.state] ?? "info"}>{run.interrupted ? "interrompida" : run.stateLabel}</Badge>
+                <Badge tone={run.thermalPause !== null ? "warn" : (STATE_TONE[run.state] ?? "info")}>{run.interrupted ? "interrompida" : run.thermalPause !== null ? "pausada pela temperatura" : run.stateLabel}</Badge>
                 <div style={{ flex: 1 }}>
                   <div>
                     {run.profileId}@{run.profileVersion} · páginas {run.pageFrom}–{run.pageTo || "?"}

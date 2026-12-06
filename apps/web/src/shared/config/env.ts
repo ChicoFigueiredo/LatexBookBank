@@ -66,6 +66,20 @@ export interface AppEnv {
   /** Quantas páginas o ocrmypdf reconhece ao mesmo tempo. `null`: o adaptador escolhe pelas CPUs. */
   readonly ocrJobs: number | null;
   /**
+   * A autopausa térmica (ADR 0016): o trabalho pesado do app (visão na GPU, OCR na CPU) para
+   * sozinho quando a máquina esquenta e volta quando esfria. Os padrões são os do dag. Valor
+   * não numérico volta ao padrão aqui; a faixa válida é conferida por quem usa (`thermal-deps`).
+   */
+  readonly thermal: {
+    /** `THERMAL_PAUSE=off` desliga a regra inteira. */
+    readonly enabled: boolean;
+    readonly pauseAboveC: number;
+    readonly resumeAtOrBelowC: number;
+    readonly windowS: number;
+    readonly stabilityS: number;
+    readonly restMs: number;
+  };
+  /**
    * Qual instância é esta: `local` no uso de todo dia, `e2e` no servidor que o Playwright sobe.
    *
    * Existe para o E2E conferir, antes do primeiro teste, que está falando com o servidor dele —
@@ -187,6 +201,14 @@ export function loadEnv(source: EnvSource = process.env): AppEnv {
     ocrTessdataDir: get("OCR_TESSDATA_DIR"),
     // Valor que não é inteiro positivo volta ao automático: é só quanto do computador usar.
     ocrJobs: positiveInteger(get("OCR_JOBS")),
+    thermal: {
+      enabled: !["off", "false", "0", "no"].includes((get("THERMAL_PAUSE") ?? "on").toLowerCase()),
+      pauseAboveC: numberOr(get("THERMAL_PAUSE_ABOVE_C"), 85),
+      resumeAtOrBelowC: numberOr(get("THERMAL_RESUME_AT_C"), 75),
+      windowS: numberOr(get("THERMAL_WINDOW_S"), 120),
+      stabilityS: numberOr(get("THERMAL_STABILITY_S"), 120),
+      restMs: numberOr(get("THERMAL_REST_MS"), 2000),
+    },
     instance: instance as AppInstance,
     backupDestination: get("BACKUP_DESTINATION"),
     // Valor inválido volta ao padrão, como sempre voltou: o intervalo só pinta o indicador.
@@ -196,6 +218,13 @@ export function loadEnv(source: EnvSource = process.env): AppEnv {
     publicBaseUrlConfigured: publicBaseUrl !== null,
   };
 }
+
+/** Número finito não negativo, ou o padrão: um erro de digitação não derruba o app. */
+const numberOr = (value: string | null, fallback: number): number => {
+  if (value === null) return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+};
 
 const positiveInteger = (value: string | null): number | null => {
   const parsed = Number(value);

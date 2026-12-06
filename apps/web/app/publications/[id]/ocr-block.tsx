@@ -98,6 +98,12 @@ export function OcrBlock({ bookId, initial }: { readonly bookId: string; readonl
             </span>
             <span className="lbb-source-size">{percent}%</span>
           </div>
+          {job.pausedReason !== null && (
+            <Banner tone="warn" title="Reconhecimento em pausa">
+              {job.pausedReason.charAt(0).toUpperCase()}
+              {job.pausedReason.slice(1)}. Volta sozinho quando a máquina esfriar; o que já foi reconhecido está guardado.
+            </Banner>
+          )}
           <span style={MUTED}>
             {job.state === "PREPARING" && "Preparando o PDF…"}
             {job.state === "RECOGNIZING" &&

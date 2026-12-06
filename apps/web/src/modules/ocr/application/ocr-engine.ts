@@ -27,6 +27,13 @@ export interface RecognizeInput {
   readonly onStage: (stage: OcrStage) => void;
   /** Páginas prontas, do total do PDF. */
   readonly onProgress: (done: number, total: number) => void;
+  /**
+   * A autopausa térmica (ADR 0016): o motor a chama **entre** os processos que abre — nunca com um
+   * em andamento — e ela só volta quando a máquina pode trabalhar. Lança `OcrCancelledError` se o
+   * pedido foi cancelado enquanto esperava. Ausente, o motor não espera nada e roda cada passada
+   * inteira, como sempre rodou.
+   */
+  readonly beforeStep?: () => Promise<void>;
 }
 
 export interface RecognizeResult {

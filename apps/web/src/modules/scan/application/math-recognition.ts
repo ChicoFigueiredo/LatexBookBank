@@ -21,7 +21,7 @@ import type { NormalizedBox } from "@/shared/geometry/normalized-box";
 
 import { BlankRegionError, type OpenedPdf } from "./pdf-document";
 import { visionPromptFor } from "../domain/vision-prompts";
-import type { MathPass } from "./run-scan";
+import type { MathPass, PassThermal } from "./run-scan";
 
 /**
  * O reconhecimento matemático sob medida (Fase 6 do prompt 03, §22, §23, D52).
@@ -343,11 +343,39 @@ export async function recognizeSegments(
   };
 }
 
-export function createMathPass(recognizer: MathRecognitionProvider, model: string): MathPass {
+/** A execução foi cancelada enquanto esperava a máquina esfriar: sai do laço, sem falha e sem aviso. */
+export class ThermalWaitCancelled extends Error {
+  constructor() {
+    super("cancelado durante a pausa térmica");
+    this.name = "ThermalWaitCancelled";
+  }
+}
+
+/**
+ * O mesmo reconhecedor, que antes de cada chamada espera a máquina esfriar e depois descansa um
+ * pouco (ADR 0016). Embrulha a porta, e não o laço: o item tem vários pedaços, e a pausa pode
+ * cair entre dois deles sem que nada do que já foi lido se perca.
+ */
+export function thermallyGated(recognizer: MathRecognitionProvider, thermal: PassThermal): MathRecognitionProvider {
   return {
-    providerId: recognizer.id,
+    id: recognizer.id,
+    async recognize(request) {
+      if ((await thermal.wait()) === "cancelled") throw new ThermalWaitCancelled();
+      try {
+        return await recognizer.recognize(request);
+      } finally {
+        await thermal.rest();
+      }
+    },
+  };
+}
+
+export function createMathPass(baseRecognizer: MathRecognitionProvider, model: string): MathPass {
+  return {
+    providerId: baseRecognizer.id,
     model,
-    async run({ items, figures, pdf, policy, save, cancelled, progress, tally }) {
+    async run({ items, figures, pdf, policy, save, cancelled, progress, tally, thermal }) {
+      const recognizer = thermal ? thermallyGated(baseRecognizer, thermal) : baseRecognizer;
       const linesFor = cachedLinesOf(pdf);
       const known = figures ?? items;
       const targets = items.filter(
@@ -391,6 +419,8 @@ export function createMathPass(recognizer: MathRecognitionProvider, model: strin
           const reviewState = item.reviewState === "AUTO_ACCEPTABLE" ? "NEEDS_REVIEW" : item.reviewState;
           await save({ upserts: [{ ...item, mathResult, reviewState, diagnostic: diagnosticAfter(item, mathResult.latex) }], deletedIds: [] });
         } catch (error) {
+          // Cancelado na pausa térmica: o item fica como estava (sem LaTeX, sem aviso) e a passada acaba.
+          if (error instanceof ThermalWaitCancelled) break;
           if (!(error instanceof MathRecognitionError || error instanceof BlankRegionError)) throw error;
           // Recorte em branco: a IA nem foi chamada.
           if (!(error instanceof BlankRegionError)) calls += 1;

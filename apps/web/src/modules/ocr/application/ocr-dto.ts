@@ -15,6 +15,7 @@ export const ocrJobDto = (job: OcrJob): OcrJobDto => ({
   startedAt: job.startedAt.toISOString(),
   finishedAt: job.finishedAt?.toISOString() ?? null,
   error: job.error,
+  pausedReason: job.pausedReason,
 });
 
 const assetDto = (asset: OcrAsset): OcrAssetDto => ({

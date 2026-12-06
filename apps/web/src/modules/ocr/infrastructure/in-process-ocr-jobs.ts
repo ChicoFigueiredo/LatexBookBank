@@ -45,6 +45,7 @@ export class InProcessOcrJobs implements OcrJobs {
         startedAt: new Date(),
         finishedAt: null,
         error: null,
+        pausedReason: null,
         resultAssetId: null,
       },
     };
@@ -57,21 +58,23 @@ export class InProcessOcrJobs implements OcrJobs {
       signal: entry.controller.signal,
       stage: (state) => update({ state }),
       progress: (done, total) => update({ pagesDone: done, pagesTotal: total }),
+      pause: (reason) => update({ pausedReason: reason }),
     };
 
     // Fora da requisição: o `POST` responde assim que o trabalho está registrado.
     void work(run).then(
       ({ resultAssetId }) => {
-        update({ state: "DONE", resultAssetId, finishedAt: new Date() });
+        update({ state: "DONE", pausedReason: null, resultAssetId, finishedAt: new Date() });
       },
       (error: unknown) => {
         if (error instanceof OcrCancelledError || entry.controller.signal.aborted) {
-          update({ state: "CANCELLED", finishedAt: new Date(), error: null });
+          update({ state: "CANCELLED", pausedReason: null, finishedAt: new Date(), error: null });
           return;
         }
         console.error(`[ocr] livro ${publicationId} falhou`, error);
         update({
           state: "FAILED",
+          pausedReason: null,
           finishedAt: new Date(),
           error: error instanceof Error ? error.message : String(error),
         });

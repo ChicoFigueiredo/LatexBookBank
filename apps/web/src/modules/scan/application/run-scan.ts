@@ -7,6 +7,8 @@ import { buildProposal } from "@modules/scan/domain/structure";
 import type { ScanItem } from "@modules/scan/domain/scan-item";
 import type { MathRecognitionPolicy } from "@modules/scan/domain/scan-run";
 
+import type { ThermalGate } from "@modules/thermal/application/thermal-guard";
+
 import type { OpenedPdf, PdfDocumentOpener } from "./pdf-document";
 import type { FigurePass } from "./figure-pass";
 import { passesFor, type PassCounters } from "./scan-pass";
@@ -28,6 +30,18 @@ import { profileMismatchWarning } from "./suggest-profile";
 /** Avisa quanto da etapa já foi: a tela mostra, e o aviso serve de batimento. */
 export type StepProgress = (done: number, total: number) => Promise<void>;
 
+/**
+ * A autopausa térmica vista por uma passada (ADR 0016). Só as passadas que chamam a IA a usam.
+ *
+ * `wait` volta quando a máquina pode trabalhar, ou quando a execução foi cancelada enquanto
+ * esperava; a pausa **não** é falha, não perde o que já foi lido e não marca item algum.
+ * `rest` é o descanso curto entre duas chamadas à IA.
+ */
+export interface PassThermal {
+  wait(): Promise<"clear" | "cancelled">;
+  rest(): Promise<void>;
+}
+
 /** A passada de desempate pela IA (D52). Recebe os itens gravados e devolve só os que mudou. */
 export interface SemanticPass {
   readonly providerId: string;
@@ -37,6 +51,7 @@ export interface SemanticPass {
     readonly items: readonly ScanItem[];
     readonly cancelled: () => Promise<boolean>;
     readonly progress?: StepProgress;
+    readonly thermal?: PassThermal;
     /** Avisos que a passada devolve sem falhar — o silêncio era o pior desfecho (ADR 0008). */
   }): Promise<{ readonly changed: readonly ScanItem[]; readonly calls: number; readonly warnings?: readonly string[] }>;
 }
@@ -60,6 +75,7 @@ export interface MathPass {
     readonly progress?: StepProgress;
     /** As chamadas feitas até agora nesta passada, a cada item: o contador sobrevive ao cancelamento. */
     readonly tally?: (calls: number) => Promise<void>;
+    readonly thermal?: PassThermal;
   }): Promise<{ readonly calls: number; readonly warnings: readonly string[] }>;
 }
 
@@ -77,6 +93,7 @@ export interface StructurePass {
     readonly save: (changes: ScanItemChanges) => Promise<void>;
     readonly cancelled: () => Promise<boolean>;
     readonly progress?: StepProgress;
+    readonly thermal?: PassThermal;
   }): Promise<{ readonly calls: number; readonly warnings: readonly string[] }>;
 }
 
@@ -91,6 +108,8 @@ export interface RunScanDeps {
   readonly math?: MathPass | null;
   /** Depois do reconhecimento matemático: o veredito vale para o enunciado que ele deixou. */
   readonly structure?: StructurePass | null;
+  /** A autopausa térmica (ADR 0016). Ausente, as passadas de IA não esperam nada. */
+  readonly thermal?: ThermalGate | null;
   readonly now?: () => Date;
 }
 
@@ -204,6 +223,23 @@ export async function runScan(deps: RunScanDeps, runId: string): Promise<void> {
       await store.updateRun(runId, { heartbeatAt: now() });
     };
 
+    // O batimento segue durante a pausa térmica: sem ele a execução pareceria interrompida (90 s)
+    // e a retomada do outro processo do app a faria rodar duas vezes.
+    const thermalGate = deps.thermal ?? null;
+    const thermal: PassThermal | undefined = thermalGate
+      ? {
+          wait: () =>
+            thermalGate.waitUntilCool({
+              who: `scan:${runId}`,
+              cancelled,
+              beat: async () => {
+                await store.updateRun(runId, { heartbeatAt: now() });
+              },
+            }),
+          rest: () => thermalGate.rest(cancelled),
+        }
+      : undefined;
+
     for (const pass of passesFor(deps, initial.settings, proposal.items.some((item) => item.needsMath))) {
       if ("unavailable" in pass) {
         warnings.push(pass.unavailable);
@@ -226,6 +262,7 @@ export async function runScan(deps: RunScanDeps, runId: string): Promise<void> {
         save,
         cancelled,
         progress,
+        ...(thermal ? { thermal } : {}),
         tally: async (partial) => {
           await store.updateRun(runId, partial);
         },

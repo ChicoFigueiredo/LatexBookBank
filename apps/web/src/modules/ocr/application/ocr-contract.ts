@@ -12,6 +12,8 @@ export interface OcrJobDto {
   readonly startedAt: string;
   readonly finishedAt: string | null;
   readonly error: string | null;
+  /** "pausado pela temperatura (…)" enquanto espera a máquina esfriar; `null` fora da pausa (ADR 0016). */
+  readonly pausedReason: string | null;
 }
 
 export interface OcrAssetDto {

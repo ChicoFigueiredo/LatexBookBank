@@ -336,6 +336,7 @@ export function ScanReview({
               <span style={progress.percent === null ? undefined : { width: `${Math.max(0, Math.min(100, progress.percent))}%` }} />
             </div>
             {progress.text && <span>{progress.text}</span>}
+            {run.thermalPause !== null && <Badge tone="warn">{run.thermalPause}</Badge>}
             {run.state === "SEMANTIC_REVIEW" && run.aiModel && (
               <span style={{ color: "var(--text-muted)", fontSize: "var(--text-meta)" }}>{run.aiModel}</span>
             )}
@@ -395,6 +396,12 @@ export function ScanReview({
         )}
       </div>
 
+      {inProgress && !run.interrupted && run.thermalPause !== null && (
+        <Banner tone="warn" title="Varredura em pausa">
+          {run.thermalPause[0]?.toUpperCase()}
+          {run.thermalPause.slice(1)}. Ela volta sozinha quando a máquina esfriar; o que já foi lido está guardado.
+        </Banner>
+      )}
       {profileMissing !== null && (
         <Banner tone="warn" title="Esta proposta está congelada">
           O perfil <strong>{profileMissing}</strong> não está mais no código. Dá para ler tudo e
@@ -471,6 +478,7 @@ export function ScanReview({
               <strong style={{ color: "var(--text-primary)" }}>
                 {run.interrupted ? "Interrompida" : `Agora: ${run.stateLabel}`}
                 {!run.interrupted && progress.text ? ` — ${progress.text}` : ""}
+                {!run.interrupted && run.thermalPause !== null ? ` (${run.thermalPause})` : ""}
               </strong>
               <br />
               A proposta aparece aqui quando a execução terminar. Pode fechar a aba: o scan continua.

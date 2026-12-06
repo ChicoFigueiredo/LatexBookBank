@@ -50,7 +50,7 @@ export function createSemanticPass(provider: AiProvider, model: string, now: () 
   return {
     providerId: provider.id,
     model,
-    async run({ run, items, cancelled, progress }) {
+    async run({ run, items, cancelled, progress, thermal }) {
       const profile = captureProfile(run.profileId);
       /*
         Sem perfil, a IA não tem o que perguntar — o prompt sai do perfil —, mas calar era o
@@ -91,6 +91,8 @@ export function createSemanticPass(provider: AiProvider, model: string, now: () 
       for (let start = 0; start < doubtful.length; start += BATCH_SIZE) {
         if (await cancelled()) break;
         if (start > 0) await progress?.(start / BATCH_SIZE, batches);
+        // A autopausa térmica (ADR 0016): o lote só sai com a máquina fria.
+        if (thermal && (await thermal.wait()) === "cancelled") break;
         const batch = doubtful.slice(start, start + BATCH_SIZE);
         const firstOrder = batch[0]?.sortOrder ?? 0;
         const previousStructure = items
@@ -125,6 +127,7 @@ export function createSemanticPass(provider: AiProvider, model: string, now: () 
           // Falha do modelo não derruba o scan: a proposta determinística continua valendo.
           parsed = null;
         }
+        await thermal?.rest();
         if (!parsed) continue;
 
         for (const decision of parsed.decisions) {

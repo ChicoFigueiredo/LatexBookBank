@@ -4,6 +4,8 @@ import { isOcrLanguages, ocrLanguagesFor } from "@modules/ocr/domain/ocr-languag
 import { ocrFilename, withOcrMetadata } from "@modules/ocr/domain/ocr-source";
 import type { StorageProvider } from "@/shared/ports";
 import { asStorageKey } from "@/shared/ports";
+import type { ThermalGate } from "@modules/thermal/application/thermal-guard";
+import { thermalPauseMessage } from "@modules/thermal/domain/thermal-policy";
 
 import { OcrCancelledError, type OcrAvailability, type OcrEngine } from "./ocr-engine";
 import type { OcrJobs } from "./ocr-jobs";
@@ -64,6 +66,8 @@ interface Deps {
   readonly storage: StorageProvider;
   readonly engine: OcrEngine;
   readonly jobs: OcrJobs;
+  /** A autopausa térmica (ADR 0016). Ausente, o OCR não espera a máquina esfriar. */
+  readonly thermal?: ThermalGate | null;
   readonly now?: () => Date;
 }
 
@@ -131,6 +135,20 @@ export async function startOcr(deps: Deps, command: StartOcrCommand) {
       signal: run.signal,
       onStage: (stage) => run.stage(stage === "RECOGNIZING" ? "RECOGNIZING" : "PREPARING"),
       onProgress: (done, total) => run.progress(done, total),
+      ...(deps.thermal
+        ? {
+            beforeStep: async () => {
+              const outcome = await deps.thermal!.waitUntilCool({
+                who: `ocr:${command.publicationId}`,
+                cancelled: () => run.signal.aborted,
+                // O primeiro batimento sai assim que a espera começa: é ele que acende o aviso.
+                beat: (status) => run.pause(status.reason === null ? null : thermalPauseMessage(status.reason)),
+              });
+              run.pause(null);
+              if (outcome === "cancelled") throw new OcrCancelledError();
+            },
+          }
+        : {}),
     });
     if (run.signal.aborted) throw new OcrCancelledError();
 

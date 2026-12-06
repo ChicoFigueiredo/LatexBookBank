@@ -37,5 +37,7 @@ export interface Diagnostics {
    */
   readonly renderCache: SectionStatus;
   readonly ai: SectionStatus;
+  /** A autopausa térmica (ADR 0016): temperaturas de agora, médias da janela e se há trabalho em pausa. */
+  readonly thermal: SectionStatus;
   readonly backup: SectionStatus;
 }

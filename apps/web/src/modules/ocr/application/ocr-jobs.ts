@@ -11,6 +11,8 @@ export interface OcrJobRun {
   readonly signal: AbortSignal;
   stage(state: Extract<OcrJobState, "PREPARING" | "RECOGNIZING" | "SAVING">): void;
   progress(done: number, total: number): void;
+  /** A mensagem da pausa térmica, ou `null` quando ela acabou. */
+  pause(reason: string | null): void;
 }
 
 export interface OcrJobs {

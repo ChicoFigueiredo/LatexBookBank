@@ -28,6 +28,11 @@ export interface OcrJob {
   readonly startedAt: Date;
   readonly finishedAt: Date | null;
   readonly error: string | null;
+  /**
+   * "pausado pela temperatura (CPU média 2 min 87 °C)" enquanto o trabalho espera a máquina
+   * esfriar (ADR 0016); `null` fora da pausa. Não é falha, e o andamento não anda para trás.
+   */
+  readonly pausedReason: string | null;
   /** O asset do PDF pesquisável, quando o trabalho terminou. */
   readonly resultAssetId: string | null;
 }

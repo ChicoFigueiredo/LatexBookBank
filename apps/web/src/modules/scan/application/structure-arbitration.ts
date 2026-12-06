@@ -63,7 +63,7 @@ export function createStructurePass(deps: {
   return {
     providerId: deps.providerId,
     model: deps.model,
-    async run({ run, items, pdf, save, cancelled, progress }) {
+    async run({ run, items, pdf, save, cancelled, progress, thermal }) {
       const profile = profileOf(run);
       if (!profile) return { calls: 0, warnings: [] };
 
@@ -93,13 +93,18 @@ export function createStructurePass(deps: {
       for (const [index, entry] of pending.entries()) {
         if (await cancelled()) break;
         if (index > 0) await progress?.(index, pending.length);
+        // A autopausa térmica (ADR 0016): espera aqui, entre um item e outro, e não no meio dele.
+        if (thermal && (await thermal.wait()) === "cancelled") break;
 
         const answer = await arbiter.arbitrate({
           nodeId: entry.item.id,
           questionId: scanArbitrationId(run, entry.item),
           statementLatex: entry.input.statementLatex,
         });
-        if (!answer.cached) calls++;
+        if (!answer.cached) {
+          calls++;
+          await thermal?.rest();
+        }
         if (answer.arbitration === null) {
           // Sem resposta não grava nada: a próxima passada pergunta de novo.
           failures++;

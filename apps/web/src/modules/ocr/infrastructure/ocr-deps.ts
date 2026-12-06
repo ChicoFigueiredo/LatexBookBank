@@ -3,6 +3,8 @@ import "server-only";
 import { storage } from "@infrastructure/composition";
 import { env, inheritedEnv } from "@/shared/config/env";
 
+import { thermalGuard } from "@modules/thermal/infrastructure/thermal-deps";
+
 import { InProcessOcrJobs } from "./in-process-ocr-jobs";
 import { OcrmypdfEngine } from "./ocrmypdf-engine";
 import { PrismaOcrStore } from "./prisma-ocr-store";
@@ -23,5 +25,5 @@ export function ocrDeps() {
     jobs: ocrJobs,
   }));
 
-  return { store: new PrismaOcrStore(), storage: storage(), engine, jobs: new InProcessOcrJobs() };
+  return { store: new PrismaOcrStore(), storage: storage(), engine, jobs: new InProcessOcrJobs(), thermal: thermalGuard() };
 }

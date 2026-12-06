@@ -7,6 +7,7 @@ import { isContainerKind } from "@modules/document-tree/domain/add-placement";
 import { PrismaPublicationRepository } from "@modules/publications/infrastructure/prisma-publication-repository";
 import { getScan, ScanRunNotFoundError } from "@modules/scan/application/control-scan";
 import { scanRunDto } from "@modules/scan/application/scan-run-dto";
+import { thermalPauseOf } from "@modules/thermal/infrastructure/thermal-deps";
 import { captureProfile, registeredCaptureProfiles } from "@modules/scan/domain/profiles";
 import { scanDeps } from "@modules/scan/infrastructure/scan-deps";
 import { PrismaLibraryRepository } from "@modules/workspaces/infrastructure/prisma-library-repository";
@@ -57,7 +58,7 @@ export default async function ScanRunPage({ params }: { params: Promise<{ id: st
         .map((node) => ({ id: node.id, title: node.title, depth: node.depth }))}
       aiAvailable={appEnv.aiBaseUrl !== null && appEnv.aiModel !== null}
       mathAvailable={visionConfigured(appEnv)}
-      initial={{ run: scanRunDto(view.run, view.running, view.interrupted), items: view.items }}
+      initial={{ run: scanRunDto(view.run, view.running, view.interrupted, thermalPauseOf(`scan:${view.run.id}`)), items: view.items }}
     />
   );
 }

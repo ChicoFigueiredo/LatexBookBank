@@ -9,12 +9,19 @@ import { SCAN_RUN_LABELS } from "@modules/scan/domain/scan-run";
  * depende de tipo e de rótulo de domínio, então o cliente do navegador importa o tipo daqui
  * (`ScanRunView` em `scan-client.ts`) — o `tsc` liga a rota à tela pelo mesmo nome (ARQ-10).
  */
-export function scanRunDto(run: ScanRun, running: boolean, interrupted = false) {
+export function scanRunDto(
+  run: ScanRun,
+  running: boolean,
+  interrupted = false,
+  /** "pausado pela temperatura (CPU média 2 min 87 °C)" quando a execução espera a máquina esfriar (ADR 0016). */
+  thermalPause: string | null = null,
+) {
   return {
     ...run,
     stateLabel: SCAN_RUN_LABELS[run.state],
     running,
     interrupted,
+    thermalPause,
     heartbeatAt: run.heartbeatAt?.toISOString() ?? null,
     startedAt: run.startedAt?.toISOString() ?? null,
     finishedAt: run.finishedAt?.toISOString() ?? null,

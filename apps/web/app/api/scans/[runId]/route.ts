@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { getScan } from "@modules/scan/application/control-scan";
 import { scanRunDto } from "@modules/scan/application/scan-run-dto";
+import { thermalPauseOf } from "@modules/thermal/infrastructure/thermal-deps";
 import { scanDeps } from "@modules/scan/infrastructure/scan-deps";
 
 import { toErrorResponse } from "../../http";
@@ -20,7 +21,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ runI
     const view = await getScan({ store, runner }, runId, { withItems });
 
     return NextResponse.json({
-      run: scanRunDto(view.run, view.running, view.interrupted),
+      run: scanRunDto(view.run, view.running, view.interrupted, thermalPauseOf(`scan:${view.run.id}`)),
       items: view.items,
     });
   } catch (error) {

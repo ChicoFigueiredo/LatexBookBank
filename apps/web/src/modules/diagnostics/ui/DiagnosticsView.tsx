@@ -188,6 +188,7 @@ export function DiagnosticsView({ diagnostics, workspaces }: DiagnosticsViewProp
         </div>
       </Card>
 
+      <Card title="Temperatura (autopausa)" status={diagnostics.thermal} />
       <Card title="Backup" status={diagnostics.backup} />
 
       <div className="lbb-diag-card">

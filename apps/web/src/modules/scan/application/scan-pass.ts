@@ -3,7 +3,7 @@ import type { ScanRunState } from "@modules/scan/domain/scan-run";
 
 import type { FigurePass } from "./figure-pass";
 import type { OpenedPdf } from "./pdf-document";
-import type { MathPass, SemanticPass, StepProgress, StructurePass } from "./run-scan";
+import type { MathPass, PassThermal, SemanticPass, StepProgress, StructurePass } from "./run-scan";
 import type { ScanItemChanges, ScanRun, ScanRunPatch } from "./scan-store";
 
 /**
@@ -34,6 +34,8 @@ export interface ScanPassContext {
   readonly save: (changes: ScanItemChanges) => Promise<void>;
   readonly cancelled: () => Promise<boolean>;
   readonly progress: StepProgress;
+  /** A autopausa térmica: as passadas que chamam a IA esperam por ela (ADR 0016). */
+  readonly thermal?: PassThermal;
   /** Grava os contadores da execução já, e não só no fim: uma varredura cancelada os guarda. */
   readonly tally?: (counters: Partial<PassCounters>) => Promise<void>;
 }
@@ -67,8 +69,8 @@ export const figuresPass = (pass: FigurePass): ScanPass => ({
 export const semanticReviewPass = (pass: SemanticPass): ScanPass => ({
   state: "SEMANTIC_REVIEW",
   provenance: { aiProviderId: pass.providerId, aiModel: pass.model },
-  async run({ run, items, save, cancelled, progress }) {
-    const result = await pass.run({ run, items, cancelled, progress });
+  async run({ run, items, save, cancelled, progress, thermal }) {
+    const result = await pass.run({ run, items, cancelled, progress, ...(thermal ? { thermal } : {}) });
     if (result.changed.length > 0) await save({ upserts: result.changed, deletedIds: [] });
     return { warnings: result.warnings ?? [], counters: { aiCalls: result.calls } };
   },
@@ -81,7 +83,7 @@ export const mathRecognitionPass = (
 ): ScanPass => ({
   state: "RECOGNIZING_MATH",
   provenance: { mathProviderId: pass.providerId, mathModel: pass.model },
-  async run({ run, items, pdf, save, cancelled, progress, tally }) {
+  async run({ run, items, pdf, save, cancelled, progress, tally, thermal }) {
     // Retomada no meio: as chamadas que já estavam contadas continuam contadas.
     const base = run.mathCalls;
     const result = await pass.run({
@@ -92,6 +94,7 @@ export const mathRecognitionPass = (
       save,
       cancelled,
       progress,
+      ...(thermal ? { thermal } : {}),
       ...(tally ? { tally: (calls: number) => tally({ mathCalls: base + calls }) } : {}),
     });
     return { warnings: result.warnings, counters: { mathCalls: base + result.calls } };
@@ -104,8 +107,8 @@ export const mathRecognitionPass = (
  */
 export const structurePass = (pass: StructurePass): ScanPass => ({
   state: "CLASSIFYING_STRUCTURE",
-  async run({ run, items, pdf, save, cancelled, progress }) {
-    const result = await pass.run({ run, items, pdf, save, cancelled, progress });
+  async run({ run, items, pdf, save, cancelled, progress, thermal }) {
+    const result = await pass.run({ run, items, pdf, save, cancelled, progress, ...(thermal ? { thermal } : {}) });
     return { warnings: result.warnings };
   },
 });
