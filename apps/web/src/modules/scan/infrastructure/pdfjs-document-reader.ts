@@ -1,6 +1,5 @@
 import "server-only";
 
-import { createRequire } from "node:module";
 import path from "node:path";
 
 import type { NormalizedBox } from "@/shared/geometry/normalized-box";
@@ -48,8 +47,16 @@ async function nodeOptions() {
 /**
  * As pastas de fontes padrão, CMaps, perfis ICC e decodificadores WASM, resolvidas a partir do
  * pacote — nunca caminho literal. No Node o pdf.js só as acha se alguém disser onde estão.
+ *
+ * O `createRequire` vem por `process.getBuiltinModule`, e não por `import`, de propósito: o
+ * bundler do `next build` reconhece `createRequire(import.meta.url).resolve("…")` e troca a
+ * chamada pelo NÚMERO do módulo no pacote (`dirname(716229)`), e a varredura falhava na release de
+ * produção com "The \"path\" argument must be of type string. Received type number". No `next dev`
+ * a chamada ficava de verdade, e por isso o defeito só aparecia em produção. Por este caminho o
+ * bundler não reconhece o `require`, e a resolução acontece em tempo de execução, nos dois.
  */
 function assetDirs(): { standardFontDataUrl: string; cMapUrl: string; iccUrl: string; wasmUrl: string } {
+  const { createRequire } = process.getBuiltinModule("node:module");
   const require = createRequire(import.meta.url);
   const root = path.dirname(require.resolve("pdfjs-dist/package.json"));
   const dir = (name: string) => `${path.join(root, name)}${path.sep}`;
