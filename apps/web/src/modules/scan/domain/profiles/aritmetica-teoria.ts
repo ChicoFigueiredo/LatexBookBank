@@ -113,7 +113,8 @@ export function capsRun(text: string): { readonly title: string; readonly rest: 
     const token = tokens[at]!;
     if (isCapsWord(token) && token.replace(/[^\p{L}]/gu, "").length >= 2) break;
     if (ROMAN_PREFIX.test(token) && romanPrefix(token) !== null) break;
-    if (/\p{Ll}/u.test(token)) return null;
+    // O traço do filete que o OCR leu como letra ("| í - PROPORCIÓN…") é lixo de uma letra só; a palavra de verdade não.
+    if (/\p{Ll}/u.test(token) && (token.length > 1 || /^[aoyeu]$/i.test(token))) return null;
     at++;
   }
   const picked: string[] = [];

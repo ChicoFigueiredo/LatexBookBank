@@ -718,7 +718,11 @@ const plainRegions = (slices: ReadonlyMap<number, Extent>, geometry: ReadonlyMap
  * só fazem sentido num item — o enunciado vazio e o "R." sem resposta.
  */
 export function theorySignals(text: string): readonly string[] {
-  return mathSignals(text, 0).filter((reason) => !reason.startsWith("enunciado vazio") && !reason.startsWith('"R."'));
+  const reasons = mathSignals(text, 0).filter((reason) => !reason.startsWith("enunciado vazio") && !reason.startsWith('"R."'));
+  // A fração que o OCR leu como traço solto: "la fracción - Vamos…", "la raíz enésima de -" e a barra
+  // que virou "——" no meio da frase.
+  if (/[—–]{2,}|-{3,}|\s[—–-]\s*$|\s[—–-]\s+(?=[A-ZÁÉÍÓÚÑ])|\s[—–-]\s*\n/u.test(text)) reasons.push("traço solto onde havia fração ou fórmula: confira no recorte");
+  return reasons;
 }
 
 /**
@@ -1337,6 +1341,33 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
     });
   };
 
+  const LOST_REASON = "trecho que a camada de texto não leu (fórmula em destaque, conta ou linha em duas colunas): confira no recorte";
+
+  /**
+   * Uma linha que a camada leu como lixo (ou não leu) dentro da teoria: sai do texto, mas o parágrafo de
+   * cima, se ela está perto dele, a leva ao recorte da visão — e a visão a lê onde o OCR não sabe.
+   */
+  const lose = (read: ReadPage, line: OcrLine) => {
+    const open = theory;
+    const last = open?.lines.at(-1);
+    if (!open || !last || last.pageNumber !== read.pageNumber || line.y - last.y > read.step * 4.2) return;
+    if (!open.reasons.includes(LOST_REASON)) open.reasons.push(LOST_REASON);
+    grow(open.slices, read.pageNumber, { x0: line.x0, x1: line.x1, y0: line.y - read.step * 0.8, y1: line.y + read.step * 0.45 });
+  };
+
+  /**
+   * O vão depois de uma linha que acaba em ":" ("…tendremos:") é a fórmula em destaque, desenhada, que o OCR
+   * não leu: sem linha nenhuma para ele deixar de fora, só o vão a denuncia. O parágrafo de cima a leva.
+   */
+  const gapBefore = (read: ReadPage, line: OcrLine) => {
+    const open = theory;
+    const last = open?.lines.at(-1);
+    if (!open || !last || last.pageNumber !== read.pageNumber || !/:\s*$/.test(last.text)) return;
+    if (line.y - last.y < read.step * 1.9 || line.y - last.y > read.step * 9) return;
+    if (!open.reasons.includes(LOST_REASON)) open.reasons.push(LOST_REASON);
+    grow(open.slices, read.pageNumber, { x0: read.left, x1: read.right, y0: last.y + read.step * 0.3, y1: line.y - read.step * 0.8 });
+  };
+
   /**
    * Põe a linha no parágrafo aberto, ou abre um. O que abre parágrafo novo: o vão maior que uma
    * entrelinha e meia; o recuo de parágrafo (3,3% da largura) depois de uma linha que terminou; o item
@@ -1352,13 +1383,23 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
     // A legenda de ilustração em duas colunas vira uma linha só no OCR ("…se en- como la distribución…"), e o
     // texto miúdo de decoração (corpo 14, contra 22 do texto) é ruído: nenhum dos dois é o texto do livro.
     const gaps = line.pieces.slice(1).map((piece, index) => ({ gap: piece.x0 - line.pieces[index]!.x1, before: line.pieces[index]!.x1 - line.x0, after: line.x1 - piece.x0 }));
-    if (gaps.some((g) => g.gap >= W * 0.045 && g.before >= W * 0.25 && g.after >= W * 0.25)) return;
+    if (gaps.some((g) => g.gap >= W * 0.045 && g.before >= W * 0.25 && g.after >= W * 0.25)) {
+      // Duas colunas com conta ("1) 3⁵ ÷ 3² = … R.   3) 2ᵐ ÷ 2ⁿ = … R."): é a linha de exemplos, que só a visão lê.
+      if (/=|\bR\./.test(text)) lose(read, line);
+      return;
+    }
     if ((line.pieces[0]?.size ?? MIN_TEXT_SIZE) < MIN_TEXT_SIZE) return;
     let kind = theoryLineKind(text, { x0: line.x0, x1: line.x1, left: read.left, right: read.right, width: W });
     // Em destaque, sem palavra de verdade (minúscula, 3 letras ou mais) e sem conta: o rótulo de uma figura
     // ("CONJUNTOS 1º CASO", "ABCD ABCDE ABC", "00 II Ne").
     if (kind === "aside" && !/\p{Ll}{3,}/u.test(text) && !/=/.test(text)) kind = "junk";
-    if (kind === "junk") return;
+    if (kind === "junk") {
+      // O que a camada leu de uma fórmula em destaque sem palavra ("alada]", "A =") some do texto, mas o
+      // parágrafo de cima precisa saber que ali havia algo para a visão ler.
+      if (/[=\d]/.test(text)) lose(read, line);
+      return;
+    }
+    gapBefore(read, line);
 
     const previous = theory?.lines.at(-1);
     let fresh = theory === null || previous === undefined || theory.parentKey !== parentKey || theory.kind !== kind;

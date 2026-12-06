@@ -8,6 +8,7 @@ import { buildLines, type Graphic, type RawPage } from "@modules/scan/domain/pag
 import { captureProfile } from "@modules/scan/domain/profiles";
 import { buildVocabulary, capsRun, cleanTitle, romanPrefix, theoryLineKind, titleReading } from "@modules/scan/domain/profiles/aritmetica-teoria";
 import { aritmeticaTeoriaPrompt } from "@modules/scan/domain/profiles/aritmetica-teoria-prompt";
+import { theorySignals } from "@modules/scan/domain/profiles/book-baldor-aritmetica-v1";
 import type { ProposedItem } from "@modules/scan/domain/proposal";
 import { buildProposal } from "@modules/scan/domain/structure";
 import { visionPromptFor } from "@modules/scan/domain/vision-prompts";
@@ -104,6 +105,26 @@ describe("a teoria vira o corpo da seção", () => {
     expect(formula.metadata["visionPrompt"]).toBe("aritmetica-teoria");
     const prose = items.find((item) => item.kind === "CONTENT" && item.text === "El orden de los sumandos no altera la suma.")!;
     expect(prose.needsMath).toBe(false);
+  });
+});
+
+describe("a fórmula que a camada de texto não leu", () => {
+  const items = propose("leyes");
+
+  it("o vão depois de um ':' é a fórmula em destaque: o parágrafo vai à visão, com o recorte descendo até ela", () => {
+    const paragraph = items.find((item) => item.kind === "CONTENT" && item.text.startsWith("2) En la suma 12 + 15, puesto que"))!;
+    expect(paragraph.needsMath).toBe(true);
+    expect(paragraph.evidence.join(" ")).toContain("trecho que a camada de texto não leu");
+    // Duas linhas de texto cabem em ~3,5% da altura da página; o recorte inclui a fórmula embaixo.
+    expect(paragraph.regions[0]!.box.height).toBeGreaterThan(0.06);
+  });
+
+  it("o traço solto onde havia fração marca o parágrafo, e a prosa limpa não", () => {
+    expect(theorySignals("Sea la fracción - Vamos a demostrar que").join(" ")).toContain("traço solto");
+    expect(theorySignals("la raíz enésima de -").join(" ")).toContain("traço solto");
+    expect(theorySignals("Base media o paralela media de —-figura47|.———").join(" ")).toContain("traço solto");
+    expect(theorySignals("El orden de los sumandos no altera la suma.")).toEqual([]);
+    expect(theorySignals("Las leyes de la suma son cinco - uniformidad, conmutativa.")).toEqual([]);
   });
 });
 
@@ -249,6 +270,8 @@ describe("a leitura do título (aritmetica-teoria)", () => {
     expect(embedded).toMatchObject({ title: "CIFRAS O GUARISMOS", whole: false });
     expect(embedded?.rest).toBe("son los signos que se emplean");
     expect(capsRun("190 || RACIONALIZAR EL DENOMINADOR es transformar")).toMatchObject({ title: "RACIONALIZAR EL DENOMINADOR", whole: false });
+    // O traço do filete lido como letra solta na frente ("| í - PROPORCIÓN…"): lixo de uma letra, e o título é o que vem depois.
+    expect(capsRun("| í - PROPORCIÓN GEOMÉTRICA O EQUICOCIENTE es la igualdad")).toMatchObject({ title: "PROPORCIÓN GEOMÉTRICA O EQUICOCIENTE", whole: false });
     expect(capsRun("El conjunto suma")).toBeNull();
   });
 
