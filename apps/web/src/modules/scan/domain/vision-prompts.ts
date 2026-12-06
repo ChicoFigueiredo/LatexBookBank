@@ -1,4 +1,5 @@
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
+import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
 
 /**
  * Os prompts de visão que um perfil pode pedir para um item, pelo nome guardado em
@@ -7,6 +8,8 @@ import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
  */
 const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "aritmetica-item": aritmeticaItemPrompt,
+  // A teoria da Aritmética: o parágrafo, sem número de item nem "R." (versão 3 do perfil).
+  "aritmetica-teoria": () => aritmeticaTeoriaPrompt(),
 };
 
 export function visionPromptFor(key: unknown, number: string | null): string | undefined {
