@@ -48,7 +48,7 @@ Wants=network-online.target
 #     ficar de pé fingindo que funciona; o Restart tenta de novo em seguida.
 # ServerAlive*: derruba em ~90s de silêncio. É o que refaz o túnel sozinho
 #     depois de queda de internet, troca de IP ou o PC voltar de suspensão.
-# Compression: o trecho que pesa é o upload de casa. O `next start` já comprime páginas,
+# Compression: o trecho que pesa é o upload de casa. O next start já comprime páginas,
 #     JS e /api; o que vier sem compressão (PDF, imagem) ganha pouco, e o custo é um pouco
 #     de CPU nas duas pontas.
 ExecStart=/usr/bin/ssh -NT \\
@@ -80,12 +80,12 @@ After=network-online.target
 [Service]
 # Duas esperas, por causa do disco: o banco e o storage moram em /mnt/d, um SSD separado
 # que o systemd ainda não montou quando o serviço sobe no boot. O ExecStart espera até 3
-# min pelo banco E pela release (o `current`), em vez de falhar na base do Restart. O
+# min pelo banco E pela release (o current), em vez de falhar na base do Restart. O
 # traço em WorkingDirectory deixa o systemd subir mesmo antes de a pasta existir.
 #
-# O Node vem do mise.toml do repositório ($RAIZ, que é confiável para o mise). `current` é
+# O Node vem do mise.toml do repositório ($RAIZ, que é confiável para o mise). current é
 # um link e a pasta da release não é confiável: por isso o caminho do node é resolvido com
-# `mise exec -C $RAIZ` (que troca o cwd só dessa consulta) e o app roda de dentro da
+# mise exec -C $RAIZ (que troca o cwd só dessa consulta) e o app roda de dentro da
 # release, com o node absoluto. Cada (re)início resolve de novo: trocar o Node no mise
 # não exige reinstalar o serviço.
 #
