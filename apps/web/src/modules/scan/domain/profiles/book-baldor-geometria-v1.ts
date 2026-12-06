@@ -854,6 +854,8 @@ export function buildItems(pages: readonly PageModel[]): DraftItem[] {
     let startAt = 0;
 
     const openSection = (start: Start): void => {
+      // O trecho aberto é o da seção que acaba: fecha antes de a seção nova zerar a contagem.
+      flushBlock();
       let title: string | null = null;
       const notes: string[] = [];
       if (start.heading) {
