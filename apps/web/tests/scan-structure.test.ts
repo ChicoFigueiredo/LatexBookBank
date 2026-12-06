@@ -49,6 +49,7 @@ describe("registro de perfis", () => {
       "book-baldor-algebra-respuestas-v1@1",
       "book-baldor-algebra-v1@1",
       "book-baldor-aritmetica-v1@3",
+      "book-baldor-geometria-v1@1",
       "book-baldor-solucionario-v1@1",
       "book-fme-resolucoes-v1@2",
       "book-fme-v1@4",
