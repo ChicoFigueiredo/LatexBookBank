@@ -585,7 +585,7 @@ export function renderBand(band: Band, pieces: readonly Graphic[], broken: reado
   const near = barsWithin(pieces, { x0: band.x0 - 3, x1: band.x1 + 3, y0: band.y0 - 3, y1: band.y1 + 3 });
   const signs: MathBox[] = near
     // O sinal de raiz é estreito (o gancho e o traço), mesmo sob uma conta longa: o retângulo de destaque do resultado não é raiz.
-    .filter((g) => !isThinBar(g) && g.x1 - g.x0 <= 30 && g.y1 - g.y0 >= 6 && g.y1 - g.y0 <= 40)
+    .filter((g) => !isThinBar(g) && g.x1 - g.x0 <= 60 && g.y1 - g.y0 >= 6 && g.y1 - g.y0 <= 40)
     .map((g) => ({ kind: "radical" as const, x0: g.x0, x1: g.x1, y0: g.y0, y1: g.y1 }));
   // O teto da raiz é desenhado também como traço fino, logo acima do sinal: é do sinal, não barra de fração.
   const roofs = (g: Graphic): boolean => signs.some((sign) => g.y0 >= sign.y0 - 3 && g.y0 <= sign.y0 + 1 && g.x0 >= sign.x0 - 2 && g.x1 <= sign.x1 + 2);
@@ -648,7 +648,7 @@ export function renderBand(band: Band, pieces: readonly Graphic[], broken: reado
  * numerais miúdos) que a conta leu como índice: a visão lê o recorte, e a camada não inventa.
  */
 function suspiciousScripts(math: string): boolean {
-  return /\^\{[^{}]*\}_\{|_\{[^{}]*\}\^\{|_\{\s*-|\{-\s*-|(?<![\p{L}\d)\]}])_\{/u.test(math);
+  return /\^\{[^{}]*\}_\{|_\{[^{}]*\}\^\{|_\{\s*-|\{-\s*-|(?<![\p{L}\d)\]}])_\{|\\sqrt\[(?:\p{L}\d|\d\p{L})[^\]]*\]/u.test(math);
 }
 
 /** Há um "(" sem o ")" correspondente na conta (sem contar o que está dentro de `\\left`/`\\right` ou de chaves de texto). */
