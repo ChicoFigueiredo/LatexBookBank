@@ -6,6 +6,8 @@ import {
   UNREADABLE_CHAR,
 } from "@modules/latex/domain/latex-escape";
 
+import { contentReadingProblem, isDigitalBook, questionReadingProblem } from "./digital-capture-guard";
+import { latexProblem } from "./latex-guard";
 import { withoutInventedTail } from "./recognition-drift";
 import type { ScanItem } from "./scan-item";
 
@@ -282,6 +284,56 @@ const textOf = (item: ScanItem): string => item.reviewedText ?? item.text;
 /** Onde o rótulo do livro acaba e o texto começa: "Exemplo 3.", "Exemplo 2.4:", "Exemplo 7)". */
 const LABEL_PREFIX = /^\s*\S+\s+\d+(?:\.\d+)*\s*[.:)]?\s*/;
 
+/** O item do livro digital como a aprovação deve usá-lo, e por que a captura dele vai à revisão. */
+export interface DigitalGuarded {
+  readonly item: ScanItem;
+  /** Uma frase por motivo; vazio quando passou. */
+  readonly problems: readonly string[];
+}
+
+/**
+ * As travas da captura do livro **digital** (a *Álgebra*; ver `digital-capture-guard.ts`) aplicadas ao
+ * item: o que a pessoa revisou fica como ela deixou; a leitura da visão que não passa é descartada
+ * **só aqui** (o item guardado não muda) e entra o LaTeX do perfil, ou o texto da camada escapado; e o
+ * LaTeX do perfil que não compila também cede ao texto escapado, que compila.
+ *
+ * O texto é o que `contentLatex` e `questionLatex` usariam: a trava olha o mesmo LaTeX que vai entrar.
+ */
+export function guardDigital(item: ScanItem): DigitalGuarded {
+  if (!isDigitalBook(item.metadata) || item.reviewedLatex !== null || item.reviewedText !== null) return { item, problems: [] };
+  const question = item.kind === "QUESTION";
+  const problems: string[] = [];
+  let current = item;
+  const profile = profileLatex(item);
+
+  if (item.mathResult !== null) {
+    const ready = withLatexSymbols(readyLatex(item) ?? "");
+    const reading = { ready, reference: { text: item.text, latex: item.latex }, number: item.number, answerless: item.metadata["answerless"] === 1 };
+    const problem = question ? questionReadingProblem(reading) : contentReadingProblem(reading);
+    if (problem !== null) {
+      problems.push(`${problem}; entrou ${profile === null ? "o texto da camada" : "o LaTeX do perfil"}`);
+      current = { ...current, mathResult: null };
+    }
+  } else if (item.metadata["captureNeedsVision"] !== undefined || (!question && item.needsMath && profile === null)) {
+    problems.push("a geometria do trecho não se explica e a visão não o leu: o texto da camada traz a conta fora de ordem, confira");
+  }
+
+  // O que entra agora (sem a leitura que caiu): o LaTeX do perfil tem de compilar.
+  if (current.mathResult === null) {
+    const fromProfile = profileLatex(current);
+    const form = fromProfile === null ? null : latexProblem(withLatexSymbols(fromProfile));
+    if (form !== null) {
+      problems.push(`o LaTeX que o perfil montou não compila (${form}); entrou o texto da camada escapado`);
+      current = { ...current, latex: null };
+    }
+  }
+  return { item: current, problems };
+}
+
+/** A linha de comentário que marca o trecho de teoria cuja captura precisa de revisão (teoria não tem tag). */
+export const captureNote = (problems: readonly string[], page: number): string =>
+  `% captura: ${problems.join("; ").replace(/\s+/g, " ")} (p. ${page})`;
+
 /**
  * Teoria e nota: um parágrafo.
  *
@@ -289,7 +341,8 @@ const LABEL_PREFIX = /^\s*\S+\s+\d+(?:\.\d+)*\s*[.:)]?\s*/;
  * rótulo é do nó; e chega com as palavras que o PDF imprime em negrito, que o corpo guarda (D76).
  * O LaTeX que a pessoa revisou fica como ela deixou.
  */
-export function contentLatex(item: ScanItem): string {
+export function contentLatex(source: ScanItem): string {
+  const { item } = guardDigital(source);
   if (item.reviewedLatex !== null) return withLatexSymbols(item.reviewedLatex).trim();
   const leadLabel =
     typeof item.metadata["leadLabel"] === "string" ? item.metadata["leadLabel"] : null;
@@ -700,8 +753,12 @@ function recognizedTable(latex: string | null): string[][] | null {
  * questão. Um lugar só para a aprovação, que o acrescenta, e para apagar a importação, que o
  * procura para tirar (#249).
  */
-export const bodyPieceLatex = (item: ScanItem): string =>
-  item.kind === "FIGURE" ? figureLatex(item) : contentLatex(item);
+export function bodyPieceLatex(item: ScanItem): string {
+  if (item.kind === "FIGURE") return figureLatex(item);
+  const { problems } = guardDigital(item);
+  // A teoria não tem tag: o motivo vai numa linha de comentário no LaTeX do nó, que só o editor mostra.
+  return problems.length === 0 ? contentLatex(item) : `${captureNote(problems, item.pageNumber)}\n${contentLatex(item)}`;
+}
 
 /** Quanto do exemplo cabe numa linha da árvore sem empurrar o resto para fora. */
 const TITLE_LENGTH = 60;
@@ -1121,10 +1178,12 @@ export function withBookParts(
   const wantsAnswer = typeof item.metadata["answerMark"] === "string";
   // Só o item que as travas da captura vigiam: o enunciado que sobra sem o "R." não pode ser vazio.
   const guarded = item.metadata["captureGuard"] !== undefined;
+  // O livro digital (Álgebra) também não aprova o enunciado vazio, mas não separa o "R.": ele não o imprime.
+  const watched = guarded || isDigitalBook(item.metadata);
   // O bloco que o perfil deu como sem respostas, mas em que a visão (que passou nas travas) leu um "R.":
   // a resposta é separada do mesmo jeito, e o item sem "R." fica como está, sem aviso.
   const lenient = guarded && !wantsAnswer && item.mathResult !== null;
-  if (instruction === "" && !wantsAnswer && !lenient) return { latex, answerLatex: "", flag: null, emptyStatement: guarded && isEmptyStatement(latex.statementLatex) };
+  if (instruction === "" && !wantsAnswer && !lenient) return { latex, answerLatex: "", flag: null, emptyStatement: watched && isEmptyStatement(latex.statementLatex) };
 
   let statement = latex.statementLatex;
   let answerLatex = "";
@@ -1137,7 +1196,7 @@ export function withBookParts(
     } else if (wantsAnswer) flag = 'o item tem "R." mas a resposta não pôde ser separada do enunciado: confira';
   }
   // Sem enunciado antes do "R.": o texto é só a resposta (o número já saiu), e não há o que aprovar.
-  const emptyStatement = guarded && (isEmptyStatement(statement) || (!answerLatex && (locateBookAnswer(statement)?.statement ?? "x") === ""));
+  const emptyStatement = watched && (isEmptyStatement(statement) || (!answerLatex && (locateBookAnswer(statement)?.statement ?? "x") === ""));
   if (instruction !== "") statement = `${escapeLatexText(instruction)} ${statement}`.trim();
   return { latex: { ...latex, statementLatex: statement }, answerLatex, flag, emptyStatement };
 }

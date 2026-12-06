@@ -1,6 +1,7 @@
 import type { SubquestionMarks } from "@modules/questions/domain/subquestion-marks";
 
-import { modelLatex, splitBookAnswer, withLatexSymbols } from "./approval-latex";
+import { guardDigital, modelLatex, splitBookAnswer, withLatexSymbols } from "./approval-latex";
+import { isDigitalBook } from "./digital-capture-guard";
 import { latexProblem } from "./latex-guard";
 import type { ScanItem } from "./scan-item";
 
@@ -23,6 +24,9 @@ import type { ScanItem } from "./scan-item";
  *
  * Falhou: o item vai para a revisão com o motivo (tag `captura-revisar` e "Com problema"), o texto
  * usado é o do OCR — o melhor disponível, escapado, que compila — e a saída da visão fica guardada.
+ *
+ * O livro digital (a *Álgebra*) tem a sua, em `digital-capture-guard.ts`: o PDF tem texto de verdade, e a
+ * régua da leitura da visão é a camada, não um OCR.
  *
  * Duas travas olham o que **ficou** no fim, e não a visão: o enunciado vazio (ou só o número), em
  * `withBookParts`, e o texto do OCR com sinais de fração ou símbolo estragado, quando é só ele que o
@@ -216,6 +220,8 @@ export function ocrDamage(text: string, number: string | null): string | null {
  * muda — e o texto do OCR entra no lugar. `block` é o que a visão leu no bloco do item (`blockReadings`).
  */
 export function guardCapture(item: ScanItem, block: BlockReading | null = null): GuardedCapture {
+  // O livro digital (Álgebra) tem a trava própria, que compara a leitura com o texto de verdade do PDF.
+  if (isDigitalBook(item.metadata)) return guardDigital(item);
   if (item.metadata["captureGuard"] === undefined) return { item, problems: [] };
   if (item.reviewedLatex !== null || item.reviewedText !== null) return { item, problems: [] };
   const problems: string[] = [];

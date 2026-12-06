@@ -289,7 +289,8 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
             ...current.note,
             ...reasons.map((reason) => `visão: ${reason}`),
           ],
-          metadata: { visionPrompt: "algebra-teoria", ...(current.kind === "aside" ? { aside: 1 } : {}) },
+          // A leitura da visão passa pela trava do livro digital (`digital-capture-guard.ts`) na aprovação.
+          metadata: { visionPrompt: "algebra-teoria", digitalGuard: 1, ...(current.kind === "aside" ? { aside: 1 } : {}) },
         }),
       );
     }
@@ -483,6 +484,8 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
         ...(owner.number === null ? {} : { exercise: String(owner.number) }),
         ...(owner.instruction === "" ? {} : { instruction: owner.instruction }),
         visionPrompt: "algebra-item",
+        // A leitura da visão e o LaTeX do perfil passam pela trava do livro digital (`digital-capture-guard.ts`).
+        digitalGuard: 1,
         // O livro não imprime a resposta no item (vai todas ao fim): um "R." na saída da visão é invenção.
         answerless: 1,
         ...(failed ? { captureNeedsVision: 1 } : {}),
