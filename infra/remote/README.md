@@ -2,8 +2,10 @@
 
 Como **https://lbr.chicofigueiredo.com.br** existe, e como refazer isso do zero.
 
-O app continua rodando só na máquina de casa (o dev server de sempre, na porta
-28080), e o acervo, o banco e os PDFs ficam aqui. Nada é copiado para servidor
+O app continua rodando só na máquina de casa — agora como **release de produção**
+(`next build` + `next start`, porta 28090, em `../release`) —, e o acervo, o banco e os
+PDFs ficam aqui. O dev server da 28080 é só para desenvolver localmente e **não** fica
+atrás do túnel; os dois usam o mesmo banco e o mesmo storage. Nada é copiado para servidor
 nenhum. O que existe lá fora é um cano com TLS e senha na ponta, igual ao do
 focus-scrap e do calibre.
 
@@ -13,7 +15,7 @@ navegador ──HTTPS──▶ Caddy na VPS ──▶ 127.0.0.1:17792 (ponta do 
                       + 403 nas rotas                │ túnel SSH reverso
                       destrutivas)      casa ── ssh -R ┘   (lbr-tunel.service)
                                           │
-                                          └─ dev server em 127.0.0.1:28080 (lbr-app.service)
+                                          └─ release (next start) em 127.0.0.1:28090 (lbr-app.service)
 ```
 
 Quem disca é o PC de casa, saindo pela porta 22: não há porta aberta no
@@ -25,7 +27,9 @@ Caddy mostra uma página "fora do ar" em vez do erro cru.
 | Onde           | Porta     | Quem                                                     |
 | -------------- | --------- | -------------------------------------------------------- |
 | VPS, loopback  | **17792** | ponta do túnel (`tunel-lbr`); o Caddy faz proxy para ela |
-| casa, loopback | **28080** | o dev server (`bun run dev`)                             |
+| casa, loopback | **28090** | a release de produção (`next start`, `lbr-app.service`) |
+| casa, loopback | 28080     | o dev server (`bun run dev`), só para desenvolver; fora do túnel |
+| casa, loopback | 28091     | porta de ensaio do teste de fumaça do `publicar.sh` (efêmera)   |
 
 A 17792 é a primeira livre depois das ocupadas na VPS: 17788 (focus), 17789
 (ensinantes), 17790 (calibre), 17791 (mídia do Hub) e 21985 (ia-monitor). O
@@ -47,7 +51,8 @@ cd infra/remote
 ./1-chave-local.sh      # par de chaves exclusivo do túnel          (só local)
 ./2-vps-usuario.sh      # usuário 'tunel-lbr' na VPS, sem shell      (VPS)
 ./3-vps-caddy.sh        # site, senha e página fora-do-ar; valida e recarrega (VPS)
-./4-servico-local.sh    # lbr-tunel e lbr-app no systemd de usuário  (casa)
+../release/publicar.sh  # constrói a release de produção em ~/.local/share/latexbookbank/releases (casa)
+./4-servico-local.sh    # lbr-tunel e lbr-app (a release) no systemd de usuário  (casa)
 SENHA='...' ./verificar.sh   # confere a corrente inteira
 ```
 
@@ -59,7 +64,7 @@ Todos são idempotentes. O passo 3 imprime a senha **uma única vez**.
 | `1-chave-local.sh`                          | gera `~/.ssh/lbr_tunel`                                                                                                               |
 | `2-vps-usuario.sh`                          | cria `tunel-lbr` com `restrict,port-forwarding,permitlisten="127.0.0.1:17792"`                                                        |
 | `3-vps-caddy.sh`                            | copia o site, grava `/etc/caddy/segredos/lbr.auth`, instala `/var/www/latexbookbank/_fora-do-ar.html`, **valida antes de recarregar** |
-| `4-servico-local.sh`                        | escreve e liga `lbr-tunel.service` e `lbr-app.service`                                                                                |
+| `4-servico-local.sh`                        | escreve e liga `lbr-tunel.service` e `lbr-app.service` (a release, `next start` na 28090)                                             |
 | `verificar.sh`                              | diagnóstico elo por elo, só leitura                                                                                                   |
 | `../caddy/lbr.chicofigueiredo.com.br.caddy` | o site do Caddy (sem segredo)                                                                                                         |
 | `../caddy/_fora-do-ar.html`                 | a página do 502/503/504                                                                                                               |
@@ -92,14 +97,14 @@ bloqueie `/api/publications/{id}/nodes/...` (é edição normal).
 O `apps/web/proxy.ts` (SEC-01) recusa todo `Host` que não seja `localhost` e toda
 escrita cujo `Origin` não seja o do próprio `Host`. Pelo túnel o navegador fala
 com `lbr.chicofigueiredo.com.br`, e as duas travas barrariam o app inteiro. O
-Caddy, **depois da senha**, entrega ao app `Host: 127.0.0.1:28080` e troca o
+Caddy, **depois da senha**, entrega ao app `Host: 127.0.0.1:28090` e troca o
 `Origin` só quando é exatamente `https://lbr.chicofigueiredo.com.br`. Origin de
 outro site passa como veio e o `proxy.ts` continua recusando: o CSRF segue
 barrado, e o código do app não foi afrouxado. O `verificar.sh` prova os dois
 lados (Origin do site passa; `evil.example` leva 403).
 
-O `allowedDevOrigins` do `next.config.ts` é a segunda garantia para os recursos
-de dev (`/_next/*`, HMR). Só vale em `next dev` e não muda nada em `localhost`.
+O `allowedDevOrigins` do `next.config.ts` só vale em `next dev` (recursos `/_next/*`
+e HMR do dev server); na release de produção não entra em jogo.
 
 ## Sem rate limit
 
@@ -110,24 +115,28 @@ bruta já é coberta pela senha em bcrypt e pelo `caddy-auth` (que conta 401).
 
 ## Serviços locais
 
-`lbr-app.service` é o dev server (`mise exec -- bun run dev`, porta 28080), com a
-mesma espera por disco do `focus-painel`: o repositório mora em `/mnt/d`, que
-monta depois do systemd, e o serviço espera até 3 min pelo `apps/web/package.json`
-em vez de falhar na base do `Restart`. Para subirem no boot, sem login, o linger
-tem de estar ligado (o passo 4 confere e avisa):
+`lbr-app.service` roda a **release** (`next start -H 127.0.0.1 -p 28090`, `NODE_ENV=production`)
+de `~/.local/share/latexbookbank/releases/current/apps/web`, com o Node do `mise.toml` do
+repositório. O banco e o storage moram em `/mnt/d`, que monta depois do systemd: o serviço
+espera até 3 min pelo banco e pela `current` em vez de falhar na base do `Restart`. Para
+subirem no boot, sem login, o linger tem de estar ligado (o passo 4 confere e avisa):
 
 ```bash
 sudo loginctl enable-linger $USER
 ```
 
-**Se já houver um dev server na 28080** (um terminal seu, uma fila de varreduras
-rodando), o passo 4 instala e habilita o `lbr-app`, mas **não o inicia** nem
-derruba o que está de pé: dois `next dev` na mesma pasta brigam pelo lock do
-`.next`. O túnel já funciona com o dev server avulso. Quando puder, pare o avulso
-(`ss -lntp 'sport = :28080'` mostra o PID) e rode `systemctl --user start lbr-app`.
+**Atualizar o site depois de mudar código**: `../release/publicar.sh` (ver
+`../release/README.md`). Ele constrói uma release nova ao lado, testa, vira o link
+`current` e reinicia o `lbr-app`; `../release/voltar.sh` desfaz.
 
-O dev server é o `next dev` mesmo, com `.env.local`; recarga a quente e compilação
-por demanda valem aqui também (a primeira abertura de cada tela é lenta).
+**Se o `lbr-app` ainda for o do dev server** (unidade antiga, `bun run dev` na 28080), o
+passo 4 o **reinicia** para passar à release — o que derruba esse dev server e qualquer
+varredura que ele esteja tocando. Rode-o só com as varreduras terminadas. Um dev server
+avulso (terminal seu) não é tocado: ele vive na 28080 e a release na 28090.
+
+**Os dois processos no mesmo banco**: ver "Dois processos" em `../release/README.md`.
+Resumindo: leituras curtas convivem; varreduras longas, uma instância por vez (e o
+"Retomar" já recusa uma varredura que o outro processo está tocando).
 
 ## Diagnóstico
 
@@ -142,11 +151,11 @@ journalctl --user -u lbr-app -n 50
 
 | Sintoma                                        | Quase sempre é                                                                                  |
 | ---------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| **502 com a página "fora do ar"**              | PC suspenso, túnel caído ou `lbr-app` parado/reiniciando                                        |
+| **502 com a página "fora do ar"**              | PC suspenso, túnel caído, `lbr-app` parado/reiniciando ou sem release (`current`)               |
 | **`remote port forwarding failed` no journal** | sessão antiga do túnel ainda segura a 17792 na VPS; some em ~90 s                               |
 | **403 em tudo, com a senha certa**             | o `proxy.ts` recusou o Host: o `header_up Host` do site não está valendo                        |
 | **401 que não passa**                          | senha errada — veja abaixo. 10 erros em 10 min dão ban de 1 h (`caddy-auth`)                    |
-| **página sem estilo / HMR quebrado**           | `Origin`/`Referer` recusado pelo dev server: confira `allowedDevOrigins` e reinicie o `lbr-app` |
+| **site velho depois de mudar o código**        | a release não foi republicada: `../release/publicar.sh`                                         |
 
 ## Trocar a senha
 

@@ -24,13 +24,17 @@ TUNEL_HOST=ssh.chico-figueiredo.com.br
 TUNEL_USER=tunel-lbr
 
 # A ponta do túnel NA VPS (só escuta em 127.0.0.1 de lá) e a porta do app AQUI.
-# São números diferentes de propósito: o app é o dev server de sempre, na 28080
-# (apps/web/package.json), e a VPS usa a faixa 177xx dos túneis.
+# São números diferentes de propósito: o site público serve a RELEASE DE PRODUÇÃO
+# (`next build` + `next start`, ../release), na 28090; o dev server de sempre, na 28080
+# (apps/web/package.json), é só para desenvolver e NÃO fica atrás do túnel. A VPS usa a
+# faixa 177xx dos túneis.
 # Ocupadas na VPS: 17788 (focus), 17789 (ensinantes), 17790 (calibre),
 # 17791 (mídia do Hub, pelo túnel do focus), 21985 (ia-monitor).
 # TEM de bater com o reverse_proxy de ../caddy/$DOMINIO.caddy: mexeu aqui, mexa lá.
+# PORTA_LOCAL também TEM de bater com PORTA_PROD de ../release/config.sh e com o
+# header_up Host/Origin do site do Caddy (28090 nos três).
 PORTA_VPS=17792
-PORTA_LOCAL=28080
+PORTA_LOCAL=28090
 
 # Quem digita a senha no navegador.
 USUARIO_APP=chico

@@ -8,6 +8,7 @@
 # Só LÊ: as conferências autenticadas usam GET e dois PATCH numa biblioteca que não
 # existe (404 esperado). Nada é criado nem apagado.
 cd "$(dirname "$0")" && source ./config.sh
+source ../release/config.sh   # RELEASES e PORTA_PROD
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 
 falhou=0
@@ -18,14 +19,22 @@ dica()  { printf '        ↳ %s\n' "$1"; }
 codigo() { curl -s -o /dev/null -w '%{http_code}' --max-time "${T:-20}" "$@" 2>/dev/null || echo erro; }
 
 echo
-echo "1. o app, aqui (127.0.0.1:$PORTA_LOCAL)"
+echo "1. o app (a release de produção), aqui (127.0.0.1:$PORTA_LOCAL)"
 LOCAL=$(T=5 codigo "http://127.0.0.1:$PORTA_LOCAL/")
 if [[ "$LOCAL" =~ ^[23] ]]; then
   ok "respondendo (HTTP $LOCAL)"
 else
   nao "nada respondendo em 127.0.0.1:$PORTA_LOCAL (HTTP $LOCAL)"
   dica "systemctl --user restart lbr-app && journalctl --user -u lbr-app -n 30"
-  dica "ou, na mão: cd $RAIZ && mise exec -- bun run dev"
+  dica "sem release construída: $RAIZ/infra/release/publicar.sh (e systemctl --user restart lbr-app)"
+fi
+
+# A release em uso: o link, e o que ela diz ser (sha e data gravados pelo publicar.sh).
+if [[ -L "$RELEASES/current" ]]; then
+  ok "release em uso: $(basename "$(readlink -f "$RELEASES/current")") ($(grep -m1 '^ref=' "$RELEASES/current/RELEASE" 2>/dev/null || echo 'sem RELEASE'))"
+else
+  nao "não há $RELEASES/current — nenhuma release publicada"
+  dica "$RAIZ/infra/release/publicar.sh"
 fi
 
 echo
@@ -39,10 +48,17 @@ fi
 if [[ "$(systemctl --user is-active lbr-app 2>/dev/null)" == "active" ]]; then
   ok "lbr-app.service de pé"
 elif [[ "$LOCAL" =~ ^[23] ]]; then
-  aviso "lbr-app.service parado, mas há um dev server respondendo na $PORTA_LOCAL (iniciado na mão?)"
-  dica "ele não sobe sozinho no boot; quando puder, pare-o e rode: systemctl --user start lbr-app"
+  aviso "lbr-app.service parado, mas há algo respondendo na $PORTA_LOCAL (iniciado na mão?)"
+  dica "não sobe sozinho no boot; pare-o e rode: systemctl --user start lbr-app"
 else
   nao "lbr-app.service parado"
+fi
+# A unidade instalada tem de ser a da release; a de antes rodava o dev server na 28080.
+if systemctl --user cat lbr-app 2>/dev/null | grep -q -- "-p $PORTA_PROD"; then
+  ok "a unidade lbr-app é a da release (next start na $PORTA_PROD)"
+else
+  aviso "a unidade lbr-app instalada não roda a release na $PORTA_PROD (ainda é a do dev server?)"
+  dica "$RAIZ/infra/remote/4-servico-local.sh"
 fi
 [[ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" == "yes" ]] \
   && ok "linger ligado (sobem no boot, sem login)" \

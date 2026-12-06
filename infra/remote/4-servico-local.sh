@@ -8,14 +8,20 @@
 #   ./4-servico-local.sh          # instala lbr-tunel + lbr-app
 #   ./4-servico-local.sh tunel    # só o túnel (se preferir rodar o app na mão)
 #
-# O app é o dev server de sempre (`mise exec -- bun run dev`, porta 28080). Se já
-# houver um dev server escutando na 28080 (um terminal seu, uma fila de varreduras
-# em andamento…), o script NÃO derruba nem tenta subir outro por cima: instala e
-# habilita o lbr-app, mas só o inicia quando a porta estiver livre. Dois `next dev`
-# na mesma pasta brigam pelo lock do .next e pelo banco, e matar o seu interromperia
-# o trabalho em curso.
+# O lbr-app roda a RELEASE DE PRODUÇÃO (`next start`, porta $PORTA_LOCAL = 28090), a que
+# ../release/publicar.sh constrói em $RELEASES/current — não mais o dev server. O dev
+# server da 28080 continua existindo só para desenvolver e não passa pelo túnel; os dois
+# usam o MESMO banco e o MESMO storage (ver ../release/README.md sobre conviver).
+#
+# Ordem: publicar a release ANTES (../release/publicar.sh). Sem `current`, este script
+# instala as unidades mas não inicia o lbr-app. Se o lbr-app já estiver de pé rodando o
+# dev server de antes, ele é REINICIADO para passar a servir a release: isso derruba o dev
+# server DO SERVIÇO (e uma varredura nele). Não rode com varredura em andamento.
 set -euo pipefail
 cd "$(dirname "$0")" && source ./config.sh
+# RELEASES, PORTA_PROD e DADOS: uma fonte só. A porta do túnel e a da release são a mesma.
+source ../release/config.sh
+[[ "$PORTA_LOCAL" == "$PORTA_PROD" ]] || { echo "PORTA_LOCAL ($PORTA_LOCAL) de remote/config.sh difere de PORTA_PROD ($PORTA_PROD) de release/config.sh"; exit 1; }
 
 SO_TUNEL="${1:-}"
 MISE=$(command -v mise 2>/dev/null || true)
@@ -36,15 +42,15 @@ Wants=network-online.target
 [Service]
 # -N: nenhum shell do outro lado, só a porta. A chave é restrita na VPS a
 #     exatamente este encaminhamento — não serve para mais nada.
-# 127.0.0.1:$PORTA_VPS na VPS -> 127.0.0.1:$PORTA_LOCAL aqui (o dev server). Os
+# 127.0.0.1:$PORTA_VPS na VPS -> 127.0.0.1:$PORTA_LOCAL aqui (a release de produção). Os
 #     dois lados só escutam no loopback; quem chega de fora passa pelo Caddy.
 # ExitOnForwardFailure: se a $PORTA_VPS de lá já estiver ocupada, morre em vez de
 #     ficar de pé fingindo que funciona; o Restart tenta de novo em seguida.
 # ServerAlive*: derruba em ~90s de silêncio. É o que refaz o túnel sozinho
 #     depois de queda de internet, troca de IP ou o PC voltar de suspensão.
-# Compression: o Next em dev não comprime as respostas de /api (JSON de vários MB),
-#     e o trecho que pesa é o upload de casa. O JS e as páginas já vêm em gzip e
-#     passam quase do mesmo tamanho; o custo é um pouco de CPU nas duas pontas.
+# Compression: o trecho que pesa é o upload de casa. O `next start` já comprime páginas,
+#     JS e /api; o que vier sem compressão (PDF, imagem) ganha pouco, e o custo é um pouco
+#     de CPU nas duas pontas.
 ExecStart=/usr/bin/ssh -NT \\
   -i $CHAVE \\
   -o BatchMode=yes \\
@@ -68,19 +74,31 @@ if [[ "$SO_TUNEL" != "tunel" ]]; then
   # ocrmypdf, tesseract, qpdf — mora em /usr/bin e /usr/local/bin.
   cat > "$HOME/.config/systemd/user/lbr-app.service" <<EOF
 [Unit]
-Description=LatexBookBank — dev server em 127.0.0.1:$PORTA_LOCAL
+Description=LatexBookBank — release de produção (next start) em 127.0.0.1:$PORTA_LOCAL
 After=network-online.target
 
 [Service]
-# O traço em WorkingDirectory e a espera no ExecStart existem porque $RAIZ mora
-# num SSD separado (/mnt/d): o systemd sobe antes de o disco ser montado. Sem
-# isto o serviço falharia algumas vezes até o disco aparecer, na base do Restart.
-# Espera até 3 min pelo package.json do app (o ponto de montagem existe vazio).
+# Duas esperas, por causa do disco: o banco e o storage moram em /mnt/d, um SSD separado
+# que o systemd ainda não montou quando o serviço sobe no boot. O ExecStart espera até 3
+# min pelo banco E pela release (o `current`), em vez de falhar na base do Restart. O
+# traço em WorkingDirectory deixa o systemd subir mesmo antes de a pasta existir.
+#
+# O Node vem do mise.toml do repositório ($RAIZ, que é confiável para o mise). `current` é
+# um link e a pasta da release não é confiável: por isso o caminho do node é resolvido com
+# `mise exec -C $RAIZ` (que troca o cwd só dessa consulta) e o app roda de dentro da
+# release, com o node absoluto. Cada (re)início resolve de novo: trocar o Node no mise
+# não exige reinstalar o serviço.
+#
+# NODE_ENV=production: o .env.production.local da release (banco e storage em caminho
+# ABSOLUTO, os mesmos do dev) é gerado pelo publicar.sh.
 Environment=PATH=$HOME/.local/bin:$HOME/.bun/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-WorkingDirectory=-$RAIZ
-ExecStart=/bin/sh -c 'for i in \$(seq 1 90); do [ -f "$RAIZ/apps/web/package.json" ] && break; sleep 2; done; \\
-  cd "$RAIZ" || { echo "$RAIZ nao apareceu em 3 min"; exit 1; }; \\
-  exec $MISE exec -- bun run dev'
+Environment=NODE_ENV=production
+WorkingDirectory=-$RELEASES/current/apps/web
+ExecStart=/bin/sh -c 'for i in \$(seq 1 90); do [ -f "$DADOS/data/latexbookbank.db" ] && [ -f "$RELEASES/current/apps/web/package.json" ] && break; sleep 2; done; \\
+  cd "$RELEASES/current/apps/web" || { echo "release $RELEASES/current nao apareceu em 3 min (rode infra/release/publicar.sh)"; exit 1; }; \\
+  NODE=\$($MISE exec -C "$RAIZ" -- which node) || exit 1; \\
+  PATH="\$(dirname "\$\$NODE"):\$\$PATH"; export PATH; \\
+  exec "\$\$NODE" node_modules/next/dist/bin/next start -H 127.0.0.1 -p $PORTA_LOCAL'
 Restart=always
 RestartSec=10
 TimeoutStopSec=30
@@ -96,19 +114,22 @@ systemctl --user restart lbr-tunel
 
 if [[ "$SO_TUNEL" != "tunel" ]]; then
   systemctl --user enable lbr-app
-  if systemctl --user is-active --quiet lbr-app; then
-    echo "lbr-app já está de pé — mantido como está"
+  if [[ ! -L "$RELEASES/current" ]]; then
+    echo
+    echo "AVISO: não há release em $RELEASES/current; o lbr-app ficou habilitado mas NÃO foi iniciado."
+    echo "    $RAIZ/infra/release/publicar.sh && systemctl --user restart lbr-app"
+  elif ss -lnt "sport = :$PORTA_LOCAL" 2>/dev/null | grep -q LISTEN \
+       && systemctl --user is-active --quiet lbr-app; then
+    echo "lbr-app já serve a release na $PORTA_LOCAL — mantido como está"
   elif ss -lnt "sport = :$PORTA_LOCAL" 2>/dev/null | grep -q LISTEN; then
     echo
-    echo "AVISO: já há algo escutando na 127.0.0.1:$PORTA_LOCAL (o seu dev server de"
-    echo "sempre, provavelmente). O lbr-app ficou habilitado, mas NÃO foi iniciado, para"
-    echo "não derrubar o que está rodando. Quando as varreduras terminarem:"
-    echo "    pare o dev server atual   # ss -lntp 'sport = :$PORTA_LOCAL' mostra o PID"
-    echo "    systemctl --user start lbr-app"
-    echo "O túnel já está de pé: enquanto o app daqui responder na $PORTA_LOCAL, o site"
-    echo "público já funciona, mesmo sendo o seu dev server avulso."
+    echo "AVISO: algo que NÃO é o lbr-app já escuta na 127.0.0.1:$PORTA_LOCAL; não iniciei o serviço."
+    echo "    ss -lntp 'sport = :$PORTA_LOCAL' mostra o PID."
   else
-    systemctl --user start lbr-app
+    # Parado, ou ainda de pé com o dev server da unidade antiga: (re)inicia na release.
+    # Se era o dev server do serviço, isto o derruba (aviso no cabeçalho do script).
+    systemctl --user restart lbr-app
+    echo "lbr-app (re)iniciado: release de produção na $PORTA_LOCAL"
   fi
 fi
 sleep 3
