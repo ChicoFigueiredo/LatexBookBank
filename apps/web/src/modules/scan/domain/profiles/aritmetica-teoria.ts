@@ -200,3 +200,40 @@ export function theoryLineKind(
   if (indented > geometry.width * 0.075 && short > geometry.width * 0.06) return "aside";
   return "prose";
 }
+
+// ---------------------------------------------------------------------------------------------
+// A letra que o espanhol não tem: o rastro de uma fração ou de um radical lido como palavra
+// ---------------------------------------------------------------------------------------------
+
+const VOWEL = /[aeiouáéíóúüy]/i;
+
+/**
+ * A linha tem, **no meio de palavras de verdade**, um "token" que não é palavra de espanhol, e é o que o
+ * tesseract faz com uma fração ou um radical empilhado: "Ya Ñl luego" (o radical de índice n), "tendremos ntr luego".
+ * Três formas, todas sobre a **forma** da palavra, e nenhuma lista de palavras:
+ * - duas letras sem vogal, a primeira maiúscula ("Ñl", "Rf"); a sigla com ponto ("Sr.") não conta;
+ * - letra minúscula seguida de maiúscula dentro da palavra ("aB", "dA");
+ * - três letras ou mais sem vogal, fora de sigla em versal ("ntr", "bcd").
+ * Só vale entre duas palavras de duas letras ou mais, com vogal: "de Mg a Gm", "quedará Dm y dm" são unidade e variável
+ * no meio de uma conta, e esses parágrafos já vão à visão por outros sinais. A palavra de uma letra e a de duas com
+ * vogal são o espanhol e as variáveis.
+ */
+export function hasImpossibleToken(text: string): boolean {
+  const tokens = text.split(/\s+/);
+  const bare = (token: string): string => token.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "");
+  const isWord = (token: string | undefined): boolean => {
+    if (token === undefined) return false;
+    const word = bare(token);
+    return word.length >= 2 && !/[^\p{L}]/u.test(word) && VOWEL.test(word) && !/\p{Ll}\p{Lu}/u.test(word);
+  };
+  for (let at = 1; at < tokens.length - 1; at++) {
+    const token = tokens[at]!;
+    if (/\.$/.test(token) || !isWord(tokens[at - 1]) || !isWord(tokens[at + 1])) continue;
+    const word = bare(token);
+    if (word === "" || /[^\p{L}]/u.test(word)) continue;
+    if (/^\p{Lu}\p{Ll}$/u.test(word) && !VOWEL.test(word)) return true;
+    if (/\p{Ll}\p{Lu}/u.test(word)) return true;
+    if (word.length >= 3 && !VOWEL.test(word) && word !== word.toUpperCase()) return true;
+  }
+  return false;
+}

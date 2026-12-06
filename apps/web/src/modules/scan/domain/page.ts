@@ -32,10 +32,10 @@ export interface RawSpan {
  * página renderizada** (`pixelGraphics` do perfil, `color-boxes.ts`) e existem para livros digitalizados,
  * em que a página é uma imagem só e a caixa colorida do exercício não está no PDF como desenho:
  * `color-page` diz que a análise rodou (e, sem caixa nenhuma, que a página não tem exercício),
- * `color-box` é a caixa e `color-tab` a aba vermelha que a abre; `color-medal` é o medalhão azul-ardósia que
+ * `color-box` é a caixa e `color-tab` a aba vermelha que a abre; `color-example` é a caixa de exemplos no amarelo saturado (que a caixa do exercício não pega); `color-medal` é o medalhão azul-ardósia que
  * numera um parágrafo de teoria, e `color-title` o título vermelho que o OCR não lê, na altura dele.
  */
-export type GraphicKind = "image" | "drawing" | "color-page" | "color-box" | "color-tab" | "color-medal" | "color-title";
+export type GraphicKind = "image" | "drawing" | "color-page" | "color-box" | "color-tab" | "color-medal" | "color-title" | "color-example";
 
 /** Os pixels de uma página renderizada, RGBA, para os perfis que leem cor (`pixelGraphics`). */
 export interface PagePixels {

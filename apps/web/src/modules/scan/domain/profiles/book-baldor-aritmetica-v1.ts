@@ -4,7 +4,7 @@ import type { PageModel } from "../page";
 import type { ProposedRegion, ScanKind } from "../proposal";
 import { romanToNumber, stripAccents } from "../text";
 import { toNormalizedBox, type Rect } from "@/shared/geometry/normalized-box";
-import { buildVocabulary, capsRun, cleanTitle, fold, romanPrefix, theoryLineKind, titleReading, type Vocabulary } from "./aritmetica-teoria";
+import { buildVocabulary, capsRun, cleanTitle, fold, hasImpossibleToken, romanPrefix, theoryLineKind, titleReading, type Vocabulary } from "./aritmetica-teoria";
 import { semanticPrompt } from "./semantic-prompt";
 
 /**
@@ -127,6 +127,8 @@ interface ReadPage {
   readonly bodySize: number;
   /** Os medalhões da cor (vazio sem a análise de cor), de cima para baixo. */
   readonly medals: readonly Medal[];
+  /** As caixas de exemplos no amarelo saturado (`color-example`), de cima para baixo. */
+  readonly examples: readonly Rect[];
   /**
    * As caixas amarelas de exercício lidas pela cor (`color-boxes.ts`), em pontos, de cima para baixo;
    * `tab` diz que a aba vermelha a abre. `null` quando a página não passou pela análise de cor
@@ -372,6 +374,10 @@ export function readPage(page: PageModel): ReadPage {
     left,
     bodySize: median(long.map((piece) => piece.size)) || 22,
     medals: medalsOf(page),
+    examples: page.graphics
+      .filter((graphic) => graphic.kind === "color-example")
+      .map((box) => ({ x0: box.x0, y0: box.y0, x1: box.x1, y1: box.y1 }))
+      .sort((a, b) => a.y0 - b.y0),
     boxes,
   };
 }
@@ -638,6 +644,8 @@ interface TheoryParagraph {
   readonly lines: { readonly pageNumber: number; readonly text: string; readonly y: number; readonly x1: number }[];
   readonly slices: Map<number, Extent>;
   readonly reasons: string[];
+  /** A última linha (ou o lixo logo depois dela) foi de fração, radical ou fórmula: o vão que vem a seguir é da fórmula. */
+  disturbed: boolean;
   /** A margem direita do texto, para dizer se a última linha foi até o fim (parágrafo que continua). */
   right: number;
 }
@@ -1341,6 +1349,8 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
     });
   };
 
+  const STACKED_REASON = "fração ou radical embutido na linha: o OCR a leu com o corpo inflado pelo numerador (confira no recorte)";
+  const IMPOSSIBLE_REASON = "fração ou radical embutido na linha: o OCR leu palavra que o espanhol não tem (confira no recorte)";
   const LOST_REASON = "trecho que a camada de texto não leu (fórmula em destaque, conta ou linha em duas colunas): confira no recorte";
 
   /**
@@ -1352,6 +1362,7 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
     const last = open?.lines.at(-1);
     if (!open || !last || last.pageNumber !== read.pageNumber || line.y - last.y > read.step * 4.2) return;
     if (!open.reasons.includes(LOST_REASON)) open.reasons.push(LOST_REASON);
+    open.disturbed = true;
     grow(open.slices, read.pageNumber, { x0: line.x0, x1: line.x1, y0: line.y - read.step * 0.8, y1: line.y + read.step * 0.45 });
   };
 
@@ -1395,11 +1406,21 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
     if (kind === "aside" && !/\p{Ll}{3,}/u.test(text) && !/=/.test(text)) kind = "junk";
     if (kind === "junk") {
       // O que a camada leu de uma fórmula em destaque sem palavra ("alada]", "A =") some do texto, mas o
-      // parágrafo de cima precisa saber que ali havia algo para a visão ler.
-      if (/[=\d]/.test(text)) lose(read, line);
+      // parágrafo de cima precisa saber que ali havia algo para a visão ler. Também o numerador e o
+      // denominador soltos ("n n a", "b b b"): linha curtíssima de letras de 1 a 2 caracteres entre linhas de texto.
+      if (/[=\d]/.test(text) || text.split(/\s+/).every((token) => token.replace(/[^\p{L}\p{N}]/gu, "").length <= 2)) lose(read, line);
       return;
     }
     gapBefore(read, line);
+    // A linha com fração ou radical embutido: o OCR a lê com o corpo inflado (a altura do numerador entra na
+    // altura da linha: corpo 45 e 56 contra 22 do texto na p. 359) ou com letra que o espanhol não tem ("Ñl").
+    // O termo em versal que abre a frase vem maior (corpo 30) e não é fração: só contam os trechos com minúscula.
+    const size = Math.max(...line.pieces.filter((piece) => /\p{Ll}/u.test(piece.text)).map((piece) => piece.size), 0);
+    const pitch = Math.min(read.step, read.bodySize * 1.6);
+    // A linha que abre com o termo em versal vermelho vem inteira com o corpo do termo (30 contra 22): não é fração.
+    const inflated = size >= read.bodySize * 1.3 && capsRun(text) === null;
+    const impossible = hasImpossibleToken(text);
+    const disturbed = inflated || impossible;
 
     const previous = theory?.lines.at(-1);
     let fresh = theory === null || previous === undefined || theory.parentKey !== parentKey || theory.kind !== kind;
@@ -1408,6 +1429,9 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
       const ended = /[.:;!?)]\s*$/.test(previous.text) || previous.x1 < theory.right - W * 0.07;
       if (previous.pageNumber === read.pageNumber) {
         fresh = line.y - previous.y > read.step * 1.45;
+        // O vão que a fórmula abre no meio da frase não parte o parágrafo: o que vem depois do vão continua a
+        // frase (começa em minúscula, ou a de cima não terminou).
+        if (fresh && (theory.disturbed || disturbed) && line.y - previous.y <= pitch * 3.2 && (/^\p{Ll}/u.test(text) || !/[.:;!?)]\s*$/.test(previous.text))) fresh = false;
         if (!fresh && kind === "prose") fresh = ended && (indented || /^\(?\d{1,2}\)\s|^[a-z]\)\s/.test(text));
         // A linha curta, sem pontuação no fim, e a frase que começa em maiúscula na de baixo: o subtítulo em
         // negrito do livro ("Conjuntos finitos e infinitos"), que é um trecho só dele.
@@ -1422,13 +1446,69 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
     }
     if (fresh) {
       flushTheory();
-      theory = { parentKey, kind, lines: [], slices: new Map(), reasons: carried, right: read.right };
+      theory = { parentKey, kind, lines: [], slices: new Map(), reasons: carried, disturbed: false, right: read.right };
       carried = [];
     }
     const current = theory!;
     current.right = Math.max(current.right, read.right);
     current.lines.push({ pageNumber: read.pageNumber, text, y: line.y, x1: line.x1 });
-    grow(current.slices, read.pageNumber, { x0: line.x0, x1: line.x1, y0: line.y - read.step * 0.8, y1: line.y + read.step * 0.45 });
+    current.disturbed = disturbed;
+    if (disturbed) {
+      const why = inflated ? STACKED_REASON : IMPOSSIBLE_REASON;
+      if (!current.reasons.includes(why)) current.reasons.push(why);
+      // O numerador fica acima da linha de base e o denominador abaixo: o recorte sobe e desce o corpo inflado.
+      grow(current.slices, read.pageNumber, { x0: line.x0, x1: line.x1, y0: line.y - Math.max(read.step * 0.8, size * 1.1), y1: line.y + Math.max(read.step * 0.45, size * 0.6) });
+    } else {
+      grow(current.slices, read.pageNumber, { x0: line.x0, x1: line.x1, y0: line.y - read.step * 0.8, y1: line.y + read.step * 0.45 });
+    }
+  };
+
+  const EXAMPLE_REASON =
+    "caixa de exemplos com as contas em duas colunas: a camada de texto perde um dos lados e a ordem de leitura, e só a visão confere a caixa inteira";
+
+  /**
+   * A caixa de exemplos com as contas em duas colunas ("1) 3⁵ ÷ 3² = … R.     3) 2ᵐ ÷ 2ⁿ = … R."): o OCR lê a linha de
+   * baixo com um lado só, e perde o lado esquerdo da seguinte ("2)" some, e o "4)" fica sozinho). A geometria da camada
+   * não é de confiança, e nada pode sumir: a caixa inteira vira **um** trecho de teoria, com as linhas na ordem em que
+   * o OCR as deu (de cima para baixo, cada linha da esquerda para a direita), e a visão lê o recorte da caixa toda.
+   * Devolve `true` quando tomou as linhas da caixa; a caixa de uma coluna só segue o caminho normal.
+   */
+  const exampleBox = (read: ReadPage, rect: Rect, rowIndex: number, consumed: Set<number>): boolean => {
+    const parentKey = state.sectionKey ?? state.chapterKey;
+    if (parentKey === null) return false;
+    const W = read.width;
+    const width = rect.x1 - rect.x0;
+    const inside: number[] = [];
+    // O título (versal, ou com medalhão) que cai no fundo do retângulo da cor abre outra seção: a caixa acaba nele.
+    const stop = Math.min(...read.medals.map((medal) => medal.rect.y0 - read.step * 0.5).filter((y) => y > rect.y0), Infinity);
+    for (let i = rowIndex; i < read.lines.length; i++) {
+      const candidate = read.lines[i]!;
+      if (candidate.y > rect.y1 + read.step * 0.3 || candidate.y >= stop) break;
+      if (i > rowIndex && isHeadingLine(candidate, read)) break;
+      if (candidate.y >= rect.y0 && !consumed.has(i)) inside.push(i);
+    }
+    const lines = inside.map((i) => read.lines[i]!);
+    const columnar = lines.some(
+      (candidate) =>
+        candidate.pieces.slice(1).some((piece, k) => piece.x0 - candidate.pieces[k]!.x1 >= W * 0.045 && piece.x0 >= rect.x0 + width * 0.4 && candidate.pieces[0]!.x0 <= rect.x0 + width * 0.25) ||
+        (candidate.x0 >= rect.x0 + width * 0.4 && /^\d{1,2}\)/.test(candidate.text.trim())),
+    );
+    if (!columnar) return false;
+    const kept = lines.filter((candidate) => (candidate.text.match(/[\p{L}\p{N}]/gu) ?? []).length >= 2);
+    if (kept.length === 0) return false;
+    flushTheory();
+    for (const i of inside) consumed.add(i);
+    theory = {
+      parentKey,
+      kind: "prose",
+      lines: kept.map((candidate) => ({ pageNumber: read.pageNumber, text: candidate.text.trim(), y: candidate.y, x1: candidate.x1 })),
+      slices: new Map([[read.pageNumber, { x0: rect.x0, x1: rect.x1, y0: rect.y0, y1: rect.y1 }]]),
+      reasons: [EXAMPLE_REASON],
+      disturbed: false,
+      right: read.right,
+    };
+    flushTheory();
+    return true;
   };
 
   const heading = (read: ReadPage, rect: Rect, draft: Omit<DraftItem, "regions" | "pageNumber" | "printedPage" | "lines" | "confidence" | "latex" | "needsMath" | "metadata">) => {
@@ -1758,6 +1838,11 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
           state.group = null;
           open.clear();
           currentBox = -1;
+          const example = read.examples.find((rect) => line.y >= rect.y0 && line.y <= rect.y1 && line.x0 >= rect.x0 - W * 0.02);
+          if (example && exampleBox(read, example, rowIndex, consumed)) {
+            previous = line;
+            continue;
+          }
           const verdict = section(rowIndex);
           pending = verdict === "section" ? [] : [...pending.slice(-3), line];
           if (verdict === "text") addTheory(read, line, overrides.get(line));
@@ -1810,6 +1895,10 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
         }
         if (!state.group) {
           // A caixa amarela sem aba fora do alto da página: o exemplo resolvido, que é teoria.
+          if (exampleBox(read, read.boxes[box]!, rowIndex, consumed)) {
+            previous = line;
+            continue;
+          }
           addTheory(read, line, overrides.get(line));
           previous = line;
           continue;

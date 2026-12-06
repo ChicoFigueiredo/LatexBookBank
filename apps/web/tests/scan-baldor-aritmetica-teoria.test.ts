@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { colorGraphics } from "@modules/scan/domain/color-boxes";
 import { buildLines, type Graphic, type RawPage } from "@modules/scan/domain/page";
 import { captureProfile } from "@modules/scan/domain/profiles";
-import { buildVocabulary, capsRun, cleanTitle, romanPrefix, theoryLineKind, titleReading } from "@modules/scan/domain/profiles/aritmetica-teoria";
+import { buildVocabulary, capsRun, cleanTitle, hasImpossibleToken, romanPrefix, theoryLineKind, titleReading } from "@modules/scan/domain/profiles/aritmetica-teoria";
 import { aritmeticaTeoriaPrompt } from "@modules/scan/domain/profiles/aritmetica-teoria-prompt";
 import { theorySignals } from "@modules/scan/domain/profiles/book-baldor-aritmetica-v1";
 import type { ProposedItem } from "@modules/scan/domain/proposal";
@@ -22,6 +22,8 @@ import { visionPromptFor } from "@modules/scan/domain/vision-prompts";
  * gráficos de cor da análise da página), em `fixtures/scan/baldor-aritmetica-teoria.json`:
  * - `conjuntos` — pp. 14–15: o título "UNIDADES" que o OCR leu "NINANES";
  * - `leyes` — pp. 59–65: o capítulo da suma, com o exercício da p. 61 e as cinco leis em medalhões;
+ * - `potencias` — p. 156: a caixa de exemplos com as contas em duas colunas;
+ * - `radicales` — pp. 358–359: a fração e o radical empilhados que o OCR lê como palavras;
  * - `mcd` — pp. 211–213: o capítulo do m. c. d., com problemas resolvidos ("1) Hallar el m. c. d. de…") e dois blocos de exercício.
  *
  * O vocabulário que julga os títulos vem das páginas que a execução recebe: com poucas páginas, mais
@@ -125,6 +127,77 @@ describe("a fórmula que a camada de texto não leu", () => {
     expect(theorySignals("Base media o paralela media de —-figura47|.———").join(" ")).toContain("traço solto");
     expect(theorySignals("El orden de los sumandos no altera la suma.")).toEqual([]);
     expect(theorySignals("Las leyes de la suma son cinco - uniformidad, conmutativa.")).toEqual([]);
+  });
+});
+
+describe("a fração e o radical empilhados que o OCR lê como palavras", () => {
+  const items = propose("radicales");
+  const body = items.filter((item) => item.kind === "CONTENT" && item.pageNumber === 359).slice(0, 3);
+
+  it("a fórmula no meio da frase não parte o parágrafo: três trechos na p. 359, e não cinco", () => {
+    expect(body).toHaveLength(3);
+    expect(body[0]!.text).toContain("En efecto: según la definición de raíz");
+    expect(body[0]!.text).toContain("tencia n reproduce el quebrado a");
+    expect(body[1]!.text).toContain("Elevemos ya a la potencia enésima");
+    expect(body[1]!.text).toContain("raíz enésima de -");
+    expect(body[2]!.text).toMatch(/^Esta propiedad es la ley distributiva/);
+  });
+
+  it("os dois primeiros vão à visão, com o motivo, e o recorte desce até o denominador", () => {
+    for (const paragraph of body.slice(0, 2)) {
+      expect(paragraph.needsMath).toBe(true);
+      expect(paragraph.evidence.join(" ")).toContain("fração ou radical embutido");
+      // Cinco linhas de texto e as de numerador e denominador no meio: bem mais alto que o texto corrido.
+      expect(paragraph.regions[0]!.box.height).toBeGreaterThan(0.08);
+    }
+    expect(body[2]!.needsMath).toBe(false);
+  });
+
+  it("a letra que o espanhol não tem, no meio de palavras, denuncia o radical; unidade e variável não", () => {
+    expect(hasImpossibleToken("tendremos: Ya Ñl luego, ya es la")).toBe(true);
+    expect(hasImpossibleToken("el cociente de aB entre dos números")).toBe(true);
+    expect(hasImpossibleToken("De dag a hg uno, a Mg tres, a Gm cuatro")).toBe(false);
+    expect(hasImpossibleToken("Multiplicando por m, quedará Dm y dm.")).toBe(false);
+    expect(hasImpossibleToken("El orden de los sumandos no altera la suma.")).toBe(false);
+    expect(hasImpossibleToken("Sr. Pérez dijo que sí")).toBe(false);
+  });
+
+  it("o termo em versal que abre a frase vem maior no OCR e não é fração", () => {
+    const concepts = propose("conjuntos");
+    expect(concepts.some((item) => item.kind === "CONTENT" && item.evidence.join(" ").includes("fração ou radical embutido"))).toBe(false);
+  });
+});
+
+describe("a caixa de exemplos em duas colunas", () => {
+  const items = propose("potencias");
+  const boxes = items.filter((item) => item.kind === "CONTENT" && item.evidence.join(" ").includes("caixa de exemplos"));
+
+  it("nada some: a caixa vira um trecho só, com as duas colunas e o item que o OCR deixou sozinho", () => {
+    const examples = boxes.find((item) => item.text.includes("1) 3 + 3=35"))!;
+    expect(examples).toBeDefined();
+    expect(examples.text).toContain("3) 2”");
+    expect(examples.text).toContain('4)a-a"=a"');
+    // E nenhum outro trecho carrega o 4) sozinho.
+    expect(items.filter((item) => item.kind === "CONTENT" && item.text.startsWith("4)"))).toHaveLength(0);
+  });
+
+  it("vai à visão com o recorte da caixa inteira (a caixa de baixo da p. 156 tem 9,7% da altura)", () => {
+    const examples = boxes.find((item) => item.text.includes("1) 3 + 3=35"))!;
+    expect(examples.needsMath).toBe(true);
+    expect(examples.metadata["visionPrompt"]).toBe("aritmetica-teoria");
+    expect(examples.regions[0]!.box.height).toBeGreaterThan(0.09);
+    expect(examples.regions[0]!.box.width).toBeGreaterThan(0.8);
+  });
+
+  it("a divisão armada na coluna da direita (p. 213) também leva a caixa inteira, com o problema resolvido dentro", () => {
+    const box = propose("mcd").find((item) => item.kind === "CONTENT" && item.evidence.join(" ").includes("caixa de exemplos"))!;
+    expect(box.text).toContain("1) Hallar el m. c. d. de 150 y 25");
+    expect(box.text).toContain("2) Hallar el m. c. d. de 2,227 y 2,125");
+    expect(box.needsMath).toBe(true);
+  });
+
+  it("a teoria sem caixa de exemplos em duas colunas segue o caminho normal", () => {
+    expect(propose("conjuntos").some((item) => item.evidence.join(" ").includes("caixa de exemplos"))).toBe(false);
   });
 });
 
@@ -321,6 +394,20 @@ describe("a análise de cor: o medalhão e o título em vermelho", () => {
     // Pontos da página, e o título começa à direita do medalhão e na altura dele.
     expect(title!.x0).toBeGreaterThan(medal!.x1);
     expect(Math.abs((title!.y0 + title!.y1) / 2 - (medal!.y0 + medal!.y1) / 2)).toBeLessThan(1789 * 0.02);
+  });
+
+  it("a caixa de exemplos no amarelo saturado sai como color-example; a do exercício, não", () => {
+    const saturated = canvas();
+    saturated.paint(60, 80, 540, 300, [240, 216, 96]);
+    expect(kinds(run(saturated.data), "color-example")).toHaveLength(1);
+    const exercise = canvas();
+    exercise.paint(60, 80, 540, 300, [255, 250, 186]);
+    expect(kinds(run(exercise.data), "color-example")).toHaveLength(0);
+    // A faixa lateral ocre e a figura bege também não.
+    const others = canvas();
+    others.paint(560, 0, 600, 850, [190, 160, 90]);
+    others.paint(60, 350, 540, 500, [232, 214, 170]);
+    expect(kinds(run(others.data), "color-example")).toHaveLength(0);
   });
 
   it("o medalhão sem título vermelho é só medalhão", () => {
