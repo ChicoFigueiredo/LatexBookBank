@@ -1,0 +1,137 @@
+# LatexBookBank (apps/web, Next 16), que roda no PC de casa e chega aqui por um túnel
+# SSH reverso (usuário 'tunel-lbr', porta 17792 -> 28090 lá). A 28090 é a RELEASE DE
+# PRODUÇÃO (`next build` + `next start`, infra/release); o dev server (28080) não fica
+# atrás deste site.
+# Senha em /etc/caddy/segredos/lbr.auth ('usuario hash-bcrypt').
+# O infra/remote/3-vps-caddy.sh copia este arquivo para /etc/caddy/sites/ na VPS,
+# roda `caddy validate` com a configuração inteira e só então recarrega.
+#
+# 502 com a página "fora do ar" = o PC está desligado/suspenso, o túnel caiu ou o
+# app (lbr-app.service, a release) está parado ou reiniciando. Não é falha da VPS.
+#
+# ─── O que fica BLOQUEADO de fora (403, ANTES da senha) ─────────────────────────
+# Só o destrutivo em lote, que não tem desfazer ou mexe no acervo todo:
+#
+#   DELETE /api/libraries/{id}            apagar biblioteca (e tudo dentro dela)
+#   DELETE /api/publications/{id}         apagar livro (publicação)
+#   DELETE /api/scans/{id}/import         apagar a importação de um scan
+#   DELETE /api/trash                     esvaziar a lixeira (a única exclusão de verdade)
+#   POST   /api/workspaces/import         importar/restaurar um .lbb
+#   POST   /api/catalog/import            importar do Calibre (um livro)
+#   POST   /api/catalog/import-batch      importar do Calibre (lote)
+#   POST   /api/catalog/attach            anexar PDF do Calibre a um livro
+#
+# O que CONTINUA liberado de propósito: ler tudo, editar, mandar PDF, compilar,
+# varrer, e as exclusões "normais" que vão para a lixeira e se desfazem — apagar um
+# nó da árvore (DELETE /api/publications/{id}/nodes/{nodeId}), questão, alternativa,
+# etiqueta, prova, marca de captura. Também seguem abertos, por decisão: exportar
+# .lbb (GET /api/workspaces/export, só leitura) e o POST /api/catalog (que só LISTA
+# o catálogo, e o servidor já o cerca em CALIBRE_LIBRARY_ROOT).
+#
+# ─── Por que o Host e o Origin são reescritos ───────────────────────────────────
+# O apps/web/proxy.ts (SEC-01) recusa todo Host que não seja localhost/127.0.0.1
+# (DNS rebinding) e toda escrita cujo Origin não seja o do próprio Host (CSRF). Pelo
+# túnel o navegador fala com lbr.chicofigueiredo.com.br, e as duas travas barrariam o
+# app inteiro. Aqui, DEPOIS da senha, o Caddy diz ao app que o pedido é local:
+#   - Host vira 127.0.0.1:28090 (a porta da release);
+#   - Origin só é trocado quando é EXATAMENTE https://lbr.chicofigueiredo.com.br
+#     (regex ancorada). Origin de outro site fica como veio, e o proxy.ts continua
+#     recusando — o CSRF segue barrado. Pedido sem Origin (curl, GET) passa como veio.
+# Nada em apps/web/proxy.ts foi afrouxado.
+#
+# ─── Sem rate limit (sem `import limite`) ───────────────────────────────────────
+# Mesmo em produção o Next serve dezenas de arquivos por página (JS em pedaços, fontes,
+# imagens): o limite padrão (20 req/s, rajada de 60) estouraria só de abrir uma tela, e o
+# 429 alimenta o fail2ban
+# (caddy-limit), que bane o IP por 1 h — de casa, inclusive. A senha em bcrypt
+# (e o fail2ban caddy-auth, que conta 401) já cobre força bruta; o 403 dos
+# bloqueios não conta em jail nenhuma. Se um dia quiser limite, use uma zona
+# própria e folgada (ex.: 600 eventos / 10 s por IP), não o snippet `limite`.
+lbr.chicofigueiredo.com.br {
+	import log
+
+	# Comprime o que vai ao navegador. O `next start` já comprime páginas, JS e (ao contrário do
+	# dev) as respostas de /api; este `encode` cobre o que escapar: a revisão de uma varredura
+	# grande passa de 10 MB de JSON (1 MB comprimida), a árvore de um livro de 5 mil questões,
+	# 3 MB. O que já vem comprimido (Content-Encoding) o Caddy deixa como está. O trecho casa → VPS é o túnel, que se
+	# comprime sozinho (Compression=yes no lbr-tunel.service).
+	encode zstd gzip
+
+	# Sem o 502 cru: uma página dizendo onde está o problema. O código continua 502.
+	import fora_do_ar /var/www/latexbookbank _fora-do-ar.html
+
+	# O app aceita PDF de até 512 MB (MAX_UPLOAD_BYTES); o .lbb (1 GiB) está bloqueado.
+	request_body {
+		max_size 512MiB
+	}
+
+	route {
+		# Segmentos '.' e '..': o Next os normaliza (/api/x/../trash chega em /api/trash)
+		# e a regex dos bloqueios abaixo não os veria. Nenhum cliente de verdade os manda.
+		@pontos path_regexp (^|/)\.\.?(/|$)
+		respond @pontos 403
+
+		# Apagar em lote e importar: de fora, não. 403 ANTES da senha, como no calibre.
+		# Mesma regra em cada uma: método + caminho exato, barra final opcional (o Next
+		# redireciona /x/ para /x com 308, que preserva o método).
+		@apagar_biblioteca {
+			method DELETE
+			path_regexp ^/api/libraries/[^/]+/?$
+		}
+		respond @apagar_biblioteca 403
+
+		@apagar_livro {
+			method DELETE
+			path_regexp ^/api/publications/[^/]+/?$
+		}
+		respond @apagar_livro 403
+
+		@apagar_importacao {
+			method DELETE
+			path_regexp ^/api/scans/[^/]+/import/?$
+		}
+		respond @apagar_importacao 403
+
+		@esvaziar_lixeira {
+			method DELETE
+			path_regexp ^/api/trash/?$
+		}
+		respond @esvaziar_lixeira 403
+
+		@importar_lbb {
+			method POST
+			path_regexp ^/api/workspaces/import/?$
+		}
+		respond @importar_lbb 403
+
+		@importar_calibre {
+			method POST
+			path_regexp ^/api/catalog/(import|import-batch|attach)/?$
+		}
+		respond @importar_calibre 403
+
+		import senha lbr "latexbookbank"
+
+		reverse_proxy 127.0.0.1:17792 {
+			header_up X-Real-IP {remote_host}
+
+			# O proxy.ts do app só aceita Host local e Origin igual ao Host (ver o
+			# cabeçalho deste arquivo). Os dois valores têm de bater entre si.
+			header_up Host 127.0.0.1:28090
+			header_up Origin "^https://lbr\.chicofigueiredo\.com\.br$" "http://127.0.0.1:28090"
+			# Na volta, o inverso: um redirecionamento absoluto que o Next monte com o Host
+			# reescrito mandaria o navegador para 127.0.0.1, fora do túnel.
+			header_down Location "^http://127\.0\.0\.1:28090" "https://lbr.chicofigueiredo.com.br"
+
+			# Repassa conforme chega, sem guardar em disco na VPS (PDF grande, SSE,
+			# upload de livro) e com paciência para a internet de casa e para
+			# compilação e varredura, que demoram.
+			flush_interval -1
+			transport http {
+				dial_timeout 5s
+				read_timeout 1800s
+				write_timeout 1800s
+			}
+		}
+	}
+}
