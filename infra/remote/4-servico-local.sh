@@ -42,10 +42,14 @@ Wants=network-online.target
 #     ficar de pé fingindo que funciona; o Restart tenta de novo em seguida.
 # ServerAlive*: derruba em ~90s de silêncio. É o que refaz o túnel sozinho
 #     depois de queda de internet, troca de IP ou o PC voltar de suspensão.
+# Compression: o Next em dev não comprime as respostas de /api (JSON de vários MB),
+#     e o trecho que pesa é o upload de casa. O JS e as páginas já vêm em gzip e
+#     passam quase do mesmo tamanho; o custo é um pouco de CPU nas duas pontas.
 ExecStart=/usr/bin/ssh -NT \\
   -i $CHAVE \\
   -o BatchMode=yes \\
   -o ExitOnForwardFailure=yes \\
+  -o Compression=yes \\
   -o ServerAliveInterval=30 \\
   -o ServerAliveCountMax=3 \\
   -o StrictHostKeyChecking=accept-new \\

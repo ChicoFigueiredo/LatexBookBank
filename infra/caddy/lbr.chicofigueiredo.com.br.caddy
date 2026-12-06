@@ -47,6 +47,13 @@
 lbr.chicofigueiredo.com.br {
 	import log
 
+	# Comprime o que vai ao navegador. O Next em dev comprime as páginas e o JS, mas NÃO as
+	# respostas de /api: a revisão de uma varredura grande passa de 10 MB de JSON (1 MB
+	# comprimida), a árvore de um livro de 5 mil questões, 3 MB. O que já vem comprimido
+	# (Content-Encoding) o Caddy deixa como está. O trecho casa → VPS é o túnel, que se
+	# comprime sozinho (Compression=yes no lbr-tunel.service).
+	encode zstd gzip
+
 	# Sem o 502 cru: uma página dizendo onde está o problema. O código continua 502.
 	import fora_do_ar /var/www/latexbookbank _fora-do-ar.html
 
