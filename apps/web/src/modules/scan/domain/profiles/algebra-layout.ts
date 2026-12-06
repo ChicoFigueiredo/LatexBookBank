@@ -564,6 +564,16 @@ export function renderBand(band: Band, pieces: readonly Graphic[]): Rendered {
     // o que a distingue é haver texto acima e abaixo dela.
     const overlapping = band.spans.filter((x) => x.x1 >= g.x0 - 0.5 && x.x0 <= g.x1 + 0.5);
     const stacked = overlapping.some((x) => x.baseline <= g.y0 - 0.5 && x.baseline >= g.y0 - 7) && overlapping.some((x) => x.baseline >= g.y0 + 3 && x.baseline <= g.y0 + 9);
+    // A fração do livro é centrada: numerador e denominador no meio da barra. A linha da soma armada tem as
+    // parcelas alinhadas à esquerda ou por colunas, e a leitura dela como fração seria um conteúdo inventado.
+    if (!isExponentMinus(g) && g.x1 - g.x0 >= 12) {
+      const centre = (g.x0 + g.x1) / 2;
+      const mid = (list: readonly TextSpan[]): number => (Math.min(...list.map((x) => x.x0)) + Math.max(...list.map((x) => x.x1))) / 2;
+      const body = band.size * 0.93;
+      const above = overlapping.filter((x) => x.size >= body && x.baseline <= g.y0 - 0.5 && x.baseline >= g.y0 - 7);
+      const below = overlapping.filter((x) => x.size >= body && x.baseline >= g.y0 + 2 && x.baseline <= g.y0 + 11.5);
+      if (above.length > 0 && below.length > 0 && (Math.abs(mid(above) - centre) > 5 || Math.abs(mid(below) - centre) > 5)) continue;
+    }
     if (isExponentMinus(g) && !stacked) {
       const size = smalls.length > 0 ? median(smalls.map((x) => x.size)) : band.size * 0.6;
       minuses.push({ text: "−", x0: g.x0, x1: g.x1, baseline: g.y0 + 0.26 * size, size, prose: false });

@@ -21,6 +21,7 @@ import { PdfjsDocumentReader } from "@modules/scan/infrastructure/pdfjs-document
  * da página renderizada), em `fixtures/scan/baldor-algebra.json`:
  * - `preliminares` — p. 8: a abertura sem número e as seções 1 a 3, com o box de história em duas colunas;
  * - `suma` — p. 43: o capítulo I, a história no alto e as seções 33 e 34;
+ * - `sumaarmada` — p. 46: a soma em colunas, em que o traço da soma NÃO é fração;
  * - `ejercicio17` — p. 47: o Ejercicio 17 (30 itens em três colunas) e a seção 37;
  * - `resta` — p. 50: exemplos "N)" com "R.", a seção 40 e o Ejercicio 20;
  * - `continuacion` — pp. 200–201: o Ejercicio 118, de frações empilhadas, que passa para a página seguinte;
@@ -106,6 +107,15 @@ describe("a estrutura", () => {
     expect(body.some((b) => (b.latex ?? "").includes("$- 2x y - 3y$") || (b.latex ?? "").includes("- 2x - 3y"))).toBe(true);
     // A palavra partida na quebra de linha volta inteira no texto, e o LaTeX não inventa nada.
     expect(body.every((b) => !b.needsMath)).toBe(true);
+  });
+
+  it("o traço da soma armada não vira fração: a conta que a geometria não explica vai para a visão", () => {
+    const items = propose("sumaarmada");
+    const contents = items.filter((item) => item.kind === "CONTENT");
+    expect(contents.some((item) => (item.latex ?? "").includes("\\frac{- 9x"))).toBe(false);
+    expect(contents.some((item) => item.needsMath && item.latex === null)).toBe(true);
+    // A prosa e a conta que se explicam continuam exatas.
+    expect(contents.map((item) => item.text).join(" ")).toContain("Sumar 3x^2 − 4xy + y^2");
   });
 
   it("o exemplo numerado 'N)' com 'R.' vira um bloco, e a fração é refeita", () => {
