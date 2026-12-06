@@ -47,6 +47,7 @@ describe("registro de perfis", () => {
   it("os perfis estão registrados, com id e versão", () => {
     expect(registeredCaptureProfiles().map((p) => `${p.id}@${p.version}`).sort()).toEqual([
       "book-baldor-aritmetica-v1@3",
+      "book-baldor-geometria-v1@1",
       "book-baldor-solucionario-v1@1",
       "book-fme-resolucoes-v1@2",
       "book-fme-v1@4",
