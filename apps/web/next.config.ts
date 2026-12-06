@@ -21,6 +21,21 @@ const nextConfig: NextConfig = {
     // "corrompido". O teto é o do `.lbb` (SEC-03); as outras rotas têm o próprio, menor.
     proxyClientMaxBodySize: MAX_ARCHIVE_BYTES,
   },
+  // A tela de consentimento do OAuth (ADR 0015) nunca é guardada nem embutida em outro site: um
+  // `<iframe>` por cima do botão "Permitir" seria o clickjacking que entregaria o acervo.
+  async headers() {
+    return [
+      {
+        source: "/oauth/:path*",
+        headers: [
+          { key: "Cache-Control", value: "no-store" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+        ],
+      },
+    ];
+  },
   // `serverExternalPackages` receberá o driver do Prisma na issue #6.
   // O lint é um passo próprio do CI (`bun run lint`); o Next 16 já não o roda no build.
 };

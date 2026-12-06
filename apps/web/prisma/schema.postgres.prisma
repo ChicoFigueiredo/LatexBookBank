@@ -1094,3 +1094,96 @@ model DocumentTemplate {
   @@unique([workspaceId, name])
   @@map("document_templates")
 }
+
+/// Um app de IA que se apresentou ao servidor MCP (ADR 0015): o claude.ai, o Claude Code.
+///
+/// Nasce de duas formas — o registro dinâmico (`dcr`, RFC 7591) e o documento de metadados do
+/// cliente (`cimd`, o `client_id` é uma URL https que o app serve) — e nenhuma delas dá poder
+/// algum: um cliente registrado só consegue **pedir** consentimento, que quem decide é o dono, na
+/// tela de autorização atrás da senha do Caddy.
+///
+/// Sem `workspaceId`: é do app, não do acervo — como as tabelas de conhecimento LaTeX.
+model OAuthClient {
+  id String @id @default(uuid())
+
+  /// O `client_id` que o app apresenta: um identificador nosso (`dcr`) ou a URL do documento
+  /// (`cimd`). Separado do `id` porque a URL não é identidade de linha.
+  clientId         String @unique
+  /// O nome que a tela de consentimento mostra. É dito pelo cliente — nada nele é confiável.
+  name             String
+  /// `dcr` · `cimd`
+  source           String
+  /// Os `redirect_uri` registrados, JSON de lista de textos (o conector SQLite não tem `Json`).
+  /// A comparação com o pedido é exata (RFC 6749 §3.1.2.3); só a porta de um endereço de loopback
+  /// pode variar (RFC 8252 §7.3).
+  redirectUrisJson String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  codes  OAuthAuthorizationCode[]
+  grants OAuthGrant[]
+
+  @@map("oauth_clients")
+}
+
+/// O código de autorização: nasce **só** no POST da tela de consentimento, vale uma vez e poucos
+/// minutos, e só o hash dele é guardado.
+model OAuthAuthorizationCode {
+  id       String      @id @default(uuid())
+  clientId String
+  client   OAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  /// SHA-256 (hex) do código. O código em claro só existe na URL de volta ao cliente.
+  codeHash      String @unique
+  /// O `redirect_uri` do pedido: o `/token` exige o mesmo, byte a byte.
+  redirectUri   String
+  /// O `code_challenge` (PKCE, S256) — o `code_verifier` do `/token` precisa bater com ele.
+  codeChallenge String
+
+  expiresAt DateTime
+  /// Preenchido na troca por token. Um código usado de novo derruba a conexão que ele abriu.
+  usedAt    DateTime?
+  /// A conexão que a troca criou, para o reuso do código poder revogá-la (OAuth 2.1 §4.1.3).
+  grantId   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([expiresAt])
+  @@map("oauth_authorization_codes")
+}
+
+/// Uma **Conexão de IA**: o que o dono autorizou (ADR 0015) — um app, com um token de acesso de
+/// 1 hora e um refresh token rotativo.
+///
+/// Só hashes: o segredo em claro vai uma vez ao cliente e nunca é guardado. Todo pedido ao MCP
+/// confere o hash no banco, então revogar vale na hora.
+model OAuthGrant {
+  id       String      @id @default(uuid())
+  clientId String
+  client   OAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  /// SHA-256 (hex) do token de acesso vigente; trocá-lo por um refresh invalida o anterior.
+  accessTokenHash          String   @unique
+  accessExpiresAt          DateTime
+  /// SHA-256 (hex) do refresh token vigente.
+  refreshTokenHash         String   @unique
+  /// O refresh de antes da última rotação: apresentá-lo de novo é reuso (token vazado ou cliente
+  /// com defeito), e revoga a conexão inteira.
+  previousRefreshTokenHash String?  @unique
+  /// Renova a cada rotação: uma conexão em uso não cai; uma abandonada vence sozinha.
+  refreshExpiresAt         DateTime
+
+  lastUsedAt DateTime?
+  /// Quando o dono revogou (ou o reuso do refresh a derrubou). Linha mantida: a lista de
+  /// conexões mostra o que foi revogado, e o refresh velho continua reconhecível como reuso.
+  revokedAt  DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([clientId])
+  @@index([revokedAt, refreshExpiresAt])
+  @@map("oauth_grants")
+}

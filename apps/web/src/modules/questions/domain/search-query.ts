@@ -13,6 +13,18 @@ import { DIFFICULTIES, QUESTION_TYPES, type Difficulty, type QuestionType } from
  * Ver spec §12 · issue #113.
  */
 
+/**
+ * Onde procurar, quando não é no acervo todo — o servidor MCP restringe por biblioteca, livro e
+ * capítulo (ADR 0015). Opcional e **fora de `normalizeQuery`**: a tela e `/api/search` não o
+ * aceitam de quem chama, e quem o monta é o código do servidor.
+ */
+export interface SearchScope {
+  readonly workspaceId?: string;
+  readonly publicationId?: string;
+  /** Só questões cujo nó está nesta lista (o capítulo e a descendência dele). */
+  readonly nodeIds?: readonly string[];
+}
+
 export interface SearchQuery {
   /** Texto livre. Vazio significa "sem filtro de texto", não "nada". */
   readonly text: string;
@@ -27,6 +39,7 @@ export interface SearchQuery {
   readonly toReview: boolean;
   readonly limit: number;
   readonly offset: number;
+  readonly scope?: SearchScope;
 }
 
 export const DEFAULT_LIMIT = 50;

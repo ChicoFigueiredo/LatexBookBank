@@ -375,6 +375,44 @@ O estado de uma questão, ou do corpo de um nó, antes de uma mudança, numerado
 módulo `revisions`; o formato do estado é do dono da entidade.
 _Avoid_: versão, snapshot, backup
 
+## Conexões de IA
+
+**Servidor MCP**:
+A porta do app (`/api/mcp`) por onde um assistente de fora — o claude.ai, o Claude Code — consulta
+o acervo, monta provas, edita questões e percorre as filas de revisão. Diferente do **agente**, que
+vive no painel lateral e só propõe: quem chega pelo servidor MCP **grava**, e o que ele grava tem de
+poder ser desfeito pelo app (histórico, lixeira). Nunca varre, importa nem apaga de vez.
+_Avoid_: API da IA, integração, plugin
+
+**Conexão de IA** (`Grant`):
+A autorização que o dono deu a um aplicativo para usar o servidor MCP. Nasce do clique em Permitir,
+aparece na tela *Conexões de IA* com o app, a data e o último uso, e acaba quando é revogada. Os
+tokens dela são guardados só como hash e conferidos no banco a cada pedido.
+_Avoid_: sessão, login, chave de API, integração
+
+**Consentimento**:
+A tela do app (`/oauth/autorizar`) em que o dono vê qual aplicativo pede acesso e o que ele poderá
+fazer, e clica em Permitir ou Negar. Fica atrás da senha do site; é o **único** lugar onde um código
+de autorização nasce.
+_Avoid_: login, autorização (sozinha, ambígua com o protocolo)
+
+**Aplicativo cliente** (`OAuthClient`):
+O programa que pede acesso — o claude.ai, o Claude Code. Registra-se sozinho (registro dinâmico) ou
+por um documento de metadados no endereço dele; nunca tem segredo, e o que o protege é o PKCE e o
+consentimento. O nome que ele escolhe é o que a tela mostra, por isso se confere.
+_Avoid_: usuário, conta
+
+**Endereço público** (`PUBLIC_BASE_URL`):
+A origem pela qual o mundo alcança o app (https://lbr.chicofigueiredo.com.br). O proxy reescreve o
+`Host`, então o app não a deduz do pedido: ela vem da configuração e alimenta os metadados do
+OAuth, os redirects e os links que as ferramentas devolvem.
+
+**Fila de revisão**:
+Uma etiqueta que uma máquina (a varredura, a correção de subquestões) pôs numa questão que deixou em
+dúvida: `resolucao-revisar`, `captura-revisar`, `subquestoes-revisar`. Revisar é conferir o texto
+com a **imagem do trecho do livro** e tirar a etiqueta (*marcar como revisada*).
+_Avoid_: pendência, inbox
+
 ## Avaliações
 
 **Avaliação** (`Assessment`):
