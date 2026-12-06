@@ -106,6 +106,27 @@ function splitBars(bars: readonly Bar[], spans: readonly TextSpan[]): Bar[] {
 }
 
 /**
+ * Expoente fracionário sem barra ("a" com "3" sobre "2" em corpo 3): os dois algarismos são um
+ * expoente só, "3/2". Lidos em separado a geometria os junta como "32", e a resposta sai errada sem aviso.
+ */
+function stackedExponents(spans: readonly TextSpan[]): TextSpan[] {
+  const used = new Set<TextSpan>();
+  const merged: TextSpan[] = [];
+  const tiny = spans.filter((s) => s.size <= 4.6 && /^\d+$/.test(s.text.trim()));
+  for (const top of tiny) {
+    if (used.has(top)) continue;
+    const bottom = tiny.find(
+      (b) => b !== top && !used.has(b) && Math.abs(b.x0 - top.x0) < 0.9 && b.baseline - top.baseline > 1.5 && b.baseline - top.baseline < 6.5,
+    );
+    if (!bottom) continue;
+    used.add(top);
+    used.add(bottom);
+    merged.push({ ...top, text: `${top.text.trim()}/${bottom.text.trim()}`, x1: Math.max(top.x1, bottom.x1), baseline: (top.baseline + bottom.baseline) / 2 });
+  }
+  return [...spans.filter((s) => !used.has(s)), ...merged];
+}
+
+/**
  * As linhas da página de respostas.
  *
  * As respostas são coladas — 12 pt de entrelinha, com o número misto e a fração alta no meio —, e a faixa
@@ -120,7 +141,7 @@ export function rowsOf(page: PageModel): { rows: Row[]; bars: Bar[] } {
     (s) => s.baseline >= CONTENT_TOP && s.baseline <= CONTENT_BOTTOM && s.x0 >= CONTENT_LEFT - 10 && s.x1 <= CONTENT_RIGHT + 10,
   );
   // O título da zona ("RESPUESTAS A LOS EJERCICIOS DEL TEXTO"), em corpo grande, não é resposta.
-  const body = all.filter((s) => s.size < 12.5 && s.text.trim() !== "");
+  const body = stackedExponents(all.filter((s) => s.size < 12.5 && s.text.trim() !== ""));
   const drawn = splitBars(readAlgebraPage(page).bars, body);
   const bars = drawn.filter((b) => isThin(b));
 
@@ -298,7 +319,9 @@ export function readAlgebraAnswers(pages: readonly PageModel[]): AnswerCell[] {
     const view = whole ? renderBand(whole.band, whole.bars, ANSWER_WORDS) : null;
     // Dois algarismos separados por espaço fino ("1,02\\,4", "13\\,15") são um número partido ou uma raiz
     // que a geometria não achou: não dá para saber qual, e a diferença muda a resposta. Vai à visão.
-    const spaced = view !== null && !view.failed && /\d\\,\d/.test(view.latex ?? view.plain);
+    // Uma barra fora de expoente ("\frac{4x^{2}}{3/5}") é o expoente fracionário que caiu no denominador
+    // (dois algarismos empilhados que a linha não explica): também vai à visão.
+    const spaced = view !== null && !view.failed && (/\d\\,\d/.test(view.latex ?? view.plain) || (view.latex !== null && /\d\/\d/.test(view.latex.replace(/\^\{[^{}]*\}/g, ""))));
     const failed = view === null || view.failed || spaced;
     return {
       exercise: entry.exercise,
@@ -309,7 +332,7 @@ export function readAlgebraAnswers(pages: readonly PageModel[]): AnswerCell[] {
       plain: view?.plain ?? "",
       latex: failed ? null : withoutFinalStop(view!.latex ?? view!.plain),
       failed,
-      reasons: view === null ? ["sem resposta depois do número"] : view.failed ? [view.reason ?? "ilegível"] : spaced ? ["espaço entre algarismos"] : [],
+      reasons: view === null ? ["sem resposta depois do número"] : view.failed ? [view.reason ?? "ilegível"] : spaced ? ["algarismos soltos ou empilhados que a geometria não explica"] : [],
     };
   });
 }

@@ -75,6 +75,18 @@ describe("a leitura das respostas", () => {
     expect(answer("fracoes", 14, 5).latex).toBe("$y + 2, y + 4, y + 6$");
   });
 
+  it("o expoente fracionário (dois algarismos empilhados) é 3/2, e não 32", () => {
+    expect(answer("expoentes", 221, 16).latex).toBe("$\\frac{1}{a^{3/2}}$");
+    expect(answer("expoentes", 221, 18).latex).toBe("$a^{2/3} x^{5/2}$");
+    expect(answer("expoentes", 224, 5).latex).toBe("$3a^{2/3}- 5+10a^{- 4/3} - 8a^{- 2}$");
+  });
+
+  it("o expoente fracionário que cai no denominador de uma fração vai à visão, e não sai errado", () => {
+    const hard = answer("expoentes", 219, 7);
+    expect(hard.failed).toBe(true);
+    expect(hard.latex).toBeNull();
+  });
+
   it("separa as duas frações que o PDF desenha como um traço só", () => {
     expect(answer("duas_fracoes", 176, 5).latex).toBe("$x =\\frac{1}{3}, y =\\frac{1}{4}$");
   });
