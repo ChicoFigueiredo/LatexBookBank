@@ -110,7 +110,19 @@ lbr.chicofigueiredo.com.br {
 		}
 		respond @importar_calibre 403
 
-		import senha lbr "latexbookbank"
+		# A senha vale para tudo, MENOS para o MCP e o OAuth (ADR 0015), que se protegem pelos
+		# próprios tokens: o claude.ai fala com eles de servidor a servidor e não sabe a senha.
+		#   /api/mcp, /api/mcp/*   o servidor MCP (401 é "Bearer", que o fail2ban não conta)
+		#   /api/oauth/*           token, registro e revogação
+		#   /.well-known/*         os metadados que o cliente lê para achar o resto
+		# A tela de consentimento (/oauth/autorizar) e o clique (/oauth/autorizar/decidir) ficam
+		# ATRÁS da senha: só quem passou por ela libera um app. O 403 de "." e ".." acima impede
+		# que um caminho aberto alcance um fechado (/api/oauth/../../oauth/...).
+		# É o mesmo snippet `senha` do Caddyfile base, escrito aqui para levar o matcher.
+		@com_senha not path /api/mcp /api/mcp/* /api/oauth/* /.well-known/*
+		basic_auth @com_senha bcrypt "latexbookbank" {
+			import /etc/caddy/segredos/lbr.auth
+		}
 
 		reverse_proxy 127.0.0.1:17792 {
 			header_up X-Real-IP {remote_host}
