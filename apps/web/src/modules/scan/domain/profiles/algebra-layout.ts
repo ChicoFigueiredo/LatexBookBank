@@ -160,6 +160,20 @@ function readHeader(spans: readonly TextSpan[]): { printed: number | null; runni
   };
 }
 
+/** A barra de fração que o livro desenha em dois pedaços (a parte em vermelho do resultado): uma só barra. */
+function joinBars(pieces: readonly Graphic[]): Graphic[] {
+  const thin = pieces.filter((g) => g.kind === "drawing" && g.y1 - g.y0 <= 1.6 && g.x1 - g.x0 > 3.4);
+  const others = pieces.filter((g) => !thin.includes(g));
+  const sorted = [...thin].sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
+  const out: Graphic[] = [];
+  for (const g of sorted) {
+    const last = out.at(-1);
+    if (last && Math.abs(last.y0 - g.y0) <= 0.4 && g.x0 - last.x1 <= 1.2 && g.x0 >= last.x0) out[out.length - 1] = { ...last, x1: Math.max(last.x1, g.x1) };
+    else out.push(g);
+  }
+  return [...others, ...out];
+}
+
 /** Lê uma página: separa o cabeçalho, as etiquetas de margem, as caixas e a teoria. */
 export function readAlgebraPage(page: PageModel): AlgebraPage {
   const all = dedupe(page.lines.flatMap((line) => line.spans));
@@ -234,7 +248,7 @@ export function readAlgebraPage(page: PageModel): AlgebraPage {
     aside: theory.filter(isAside),
     boxSpans,
     margin,
-    bars: (page.pieces ?? []).filter((g) => isThinBar(g) || isRadicalSign(g, page)),
+    bars: joinBars((page.pieces ?? []).filter((g) => isThinBar(g) || isRadicalSign(g, page))),
     figures,
   };
 }
@@ -462,6 +476,7 @@ const SPANISH_WORDS = [
   "el", "la", "lo", "los", "las", "un", "una", "uno", "unos", "unas", "de", "del", "al", "en", "es", "se", "su", "sus", "si", "no", "ni", "ya",
   "con", "por", "que", "para", "como", "mas", "son", "fue", "era", "ser", "hay", "dos", "sin", "sea", "les", "le", "me", "mi", "te", "tu", "nos",
   "ha", "han", "va", "da", "dan", "ver", "vez", "tal", "muy", "dado", "dada",
+  "ese", "esa", "eso", "par", "mis", "tan", "así", "aun", "aún", "hoy", "mil", "cual", "tres", "seis", "diez", "uno", "cada", "toda", "todo", "más", "cuando", "esta", "este", "estos", "estas", "sobre", "entre", "hasta", "desde", "pero", "sino", "según", "ahora", "luego", "donde", "dónde", "cómo", "qué", "quién", "cuál", "impar", "años", "año", "día", "días", "hora", "horas", "mes", "meses", "peso", "pies", "dar", "dió", "dio",
 ];
 
 /** Os trechos inteiros, como vieram: nesta fonte a prosa e a conta se misturam, e quem as separa é o vocabulário. */
@@ -603,6 +618,11 @@ export function renderBand(band: Band, pieces: readonly Graphic[], broken: reado
   }
   if (!composed) return { plain: unditto(plainRaw) + tail, latex: null, onlyMath: false, failed: true, reason: lastMathFailure() ?? "composeMath", result: mark !== undefined };
   const bare = composed.latex.trim();
+  // Parêntese aberto e nunca fechado na conta: um pedaço da fórmula ficou em outra faixa (cor, tamanho), e o que
+  // sobra é falso. O parêntese que só fecha ("1)" da lista) é de outra frase e não conta.
+  if (hasOpenParen(bare)) {
+    return { plain: unditto(plainRaw) + tail, latex: null, onlyMath: false, failed: true, reason: "parentese", result: mark !== undefined };
+  }
   return {
     plain: unditto(composed.plain.replace(/\s+/g, " ").trim()) + tail,
     latex: leadersToTex(unditto(composed.onlyMath ? `$${bare}$` : bare)) + tail,
@@ -611,6 +631,16 @@ export function renderBand(band: Band, pieces: readonly Graphic[], broken: reado
     failed: false,
     result: mark !== undefined,
   };
+}
+
+/** Há um "(" sem o ")" correspondente na conta (sem contar o que está dentro de `\\left`/`\\right` ou de chaves de texto). */
+function hasOpenParen(math: string): boolean {
+  let depth = 0;
+  for (const ch of math) {
+    if (ch === "(") depth++;
+    else if (ch === ")" && depth > 0) depth--;
+  }
+  return depth > 0;
 }
 
 /** A linha de pontos que liga o termo ao resultado (". . . . . ."): fica fora da conta, como `\ldots` no texto. */
