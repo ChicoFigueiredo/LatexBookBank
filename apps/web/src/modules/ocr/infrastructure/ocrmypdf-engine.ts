@@ -149,44 +149,66 @@ export class OcrmypdfEngine implements OcrEngine {
       input.onStage("PREPARING");
       const prep = await run("python3", [script, "prep", original, prepped], this.env(), input.signal);
       if (prep.code !== 0) throw new OcrFailedError(`Não deu para preparar o PDF: ${prep.tail}`);
-      const prepared = JSON.parse(prep.stdout) as { pages: number; imagePages: number[]; oversample?: number };
+      const prepared = JSON.parse(prep.stdout) as {
+        pages: number;
+        imagePages: number[];
+        oversample?: number;
+        groups?: { pages: number[]; oversample: number }[];
+      };
       const total = prepared.pages;
+
+      /*
+        Uma passada por grupo de páginas com a mesma ampliação. Com um grupo só (o livro de páginas
+        iguais, o caso comum) é uma passada sem `--pages`, como sempre foi. Com mais, cada passada
+        lê só as páginas dela e passa adiante o PDF da anterior; as páginas de fora ficam como estão.
+      */
+      const groups = prepared.groups ?? [];
+      const passes =
+        groups.length > 1
+          ? groups.map((group) => ({ pages: group.pages, oversample: group.oversample }))
+          : [{ pages: null, oversample: prepared.oversample ?? OVERSAMPLE_DPI }];
 
       input.onStage("RECOGNIZING");
       input.onProgress(0, total);
       const done = new Set<number>();
-      const ocr = await run(
-        "ocrmypdf",
-        [
-          "--skip-text",
-          "--oversample",
-          String(Math.max(OVERSAMPLE_DPI, prepared.oversample ?? OVERSAMPLE_DPI)),
-          "-l",
-          input.languages,
-          "-j",
-          String(this.jobs()),
-          "--optimize",
-          "0",
-          "--output-type",
-          "pdf",
-          "--tesseract-timeout",
-          String(TESSERACT_TIMEOUT_S),
-          "-v",
-          "1",
-          prepped,
-          output,
-        ],
-        this.env(),
-        input.signal,
-        (line) => {
-          const page = pageDoneIn(line);
-          if (page !== null && !done.has(page)) {
-            done.add(page);
-            input.onProgress(Math.min(done.size, total), total);
-          }
-        },
-      );
-      if (ocr.code !== 0) throw new OcrFailedError(`O ocrmypdf falhou (código ${ocr.code}): ${ocr.tail}`);
+      let current = prepped;
+      for (const [index, pass] of passes.entries()) {
+        const target = index === passes.length - 1 ? output : path.join(dir, `pass-${index}.pdf`);
+        const ocr = await run(
+          "ocrmypdf",
+          [
+            "--skip-text",
+            "--oversample",
+            String(Math.max(OVERSAMPLE_DPI, pass.oversample)),
+            ...(pass.pages === null ? [] : ["--pages", pass.pages.join(",")]),
+            "-l",
+            input.languages,
+            "-j",
+            String(this.jobs()),
+            "--optimize",
+            "0",
+            "--output-type",
+            "pdf",
+            "--tesseract-timeout",
+            String(TESSERACT_TIMEOUT_S),
+            "-v",
+            "1",
+            current,
+            target,
+          ],
+          this.env(),
+          input.signal,
+          (line) => {
+            const page = pageDoneIn(line);
+            if (page !== null && !done.has(page)) {
+              done.add(page);
+              input.onProgress(Math.min(done.size, total), total);
+            }
+          },
+        );
+        if (ocr.code !== 0) throw new OcrFailedError(`O ocrmypdf falhou (código ${ocr.code}): ${ocr.tail}`);
+        current = target;
+      }
 
       input.onStage("VERIFYING");
       const verified = await run(

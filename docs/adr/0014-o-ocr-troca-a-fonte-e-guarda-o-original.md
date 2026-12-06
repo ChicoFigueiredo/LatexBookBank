@@ -61,5 +61,13 @@ O `--oversample 150` é piso de dpi sobre o tamanho da página **em pontos**, co
 PDF declara. A *Geometría y Trigonometría* do Baldor declara 600 dpi numa página de 109 x 161 pt
 (com `UserUnit`) e tem só 908 x 1339 pixels: o 150 não ampliava nada, e o tesseract lia umas 70
 palavras por página. Ampliada, a mesma página dá umas 200. O `prep` agora calcula o piso para a
-leitura ter uns 3600 pixels no lado maior (mediana das páginas-imagem, entre 150 e 2400): 1619 na
-*Geometría*, 150 na *Aritmética* — onde nada muda.
+leitura ter uns 3600 pixels no lado maior (entre 150 e 2400): 1619 no miolo da *Geometría*, 150 na
+*Aritmética* — onde nada muda. Medido numa página da *Geometría*: 71 palavras sem ampliar, 148 a
+2678 px, 202 a 3598 px, 191 a 5356 px.
+
+O piso não é um só para o livro. A capa da *Geometría* tem 900 x 1334 pt, e a 1619 dpi viraria
+600 milhões de pixels — o Pillow do `ocrmypdf` recusa ("decompression bomb") e o trabalho inteiro
+falha. As páginas-imagem vão em grupos de ampliação parecida (mesma potência de 2), e o `ocrmypdf`
+roda uma vez por grupo, com `--pages`, passando o PDF de uma passada para a seguinte. Com um grupo
+só, o caso comum, é a mesma passada única de antes, sem `--pages`. Na *Geometría*: 627 páginas a
+1619 dpi e as 3 capas a 194.

@@ -19,6 +19,7 @@ operadores que mostram texto.
 """
 import hashlib
 import json
+import math
 import sys
 
 import pikepdf
@@ -37,14 +38,36 @@ MIN_DPI = 150
 MAX_DPI = 2400
 
 
-def oversample_for(long_sides):
-    if not long_sides:
+def oversample_for(long_side):
+    if long_side <= 0:
         return MIN_DPI
-    ordered = sorted(long_sides)
-    middle = ordered[len(ordered) // 2]
-    if middle <= 0:
-        return MIN_DPI
-    return int(max(MIN_DPI, min(MAX_DPI, round(TARGET_PX * 72 / middle))))
+    return int(max(MIN_DPI, min(MAX_DPI, round(TARGET_PX * 72 / long_side))))
+
+
+def median(values):
+    ordered = sorted(values)
+    return ordered[len(ordered) // 2]
+
+
+def groups_for(page_count, image_sides):
+    """Paginas-imagem com ampliacao parecida (mesma potencia de 2) vao juntas, uma passada do
+    ocrmypdf por grupo. Uma ampliacao so para o livro todo estoura nas paginas grandes: a capa da
+    Geometria (900 x 1334 pt) a 1619 dpi vira 600 milhoes de pixels. As paginas que nao sao
+    imagem vao no grupo maior, como sempre foram."""
+    buckets = {}
+    for number, side in image_sides.items():
+        need = oversample_for(side)
+        buckets.setdefault(round(math.log2(need)), []).append((number, need))
+    groups = [
+        {"pages": sorted(n for n, _ in items), "oversample": median([need for _, need in items])}
+        for items in buckets.values()
+    ]
+    groups.sort(key=lambda group: -len(group["pages"]))
+    if not groups:
+        return [{"pages": list(range(1, page_count + 1)), "oversample": MIN_DPI}]
+    others = [n for n in range(1, page_count + 1) if n not in image_sides]
+    groups[0]["pages"] = sorted(groups[0]["pages"] + others)
+    return groups
 
 
 def mul(a, b):
@@ -136,7 +159,7 @@ def prep(source, target):
     pdf = pikepdf.open(source)
     image_pages = []
     with_text = []
-    long_sides = []
+    long_sides = {}
     seen = set()
     for number, page in enumerate(pdf.pages, start=1):
         try:
@@ -146,16 +169,18 @@ def prep(source, target):
         if size > 0 and found["image"] / size >= COVER:
             image_pages.append(number)
             box = [float(v) for v in page.mediabox]
-            long_sides.append(max(abs(box[2] - box[0]), abs(box[3] - box[1])))
+            long_sides[number] = max(abs(box[2] - box[0]), abs(box[3] - box[1]))
             if found["text"] > 0:
                 with_text.append(number)
             strip(pdf, page.obj, seen)
     pdf.save(target)
+    groups = groups_for(len(pdf.pages), long_sides)
     print(json.dumps({
         "pages": len(pdf.pages),
         "imagePages": image_pages,
         "withText": with_text,
-        "oversample": oversample_for(long_sides),
+        "oversample": groups[0]["oversample"],
+        "groups": groups,
     }))
 
 
