@@ -626,7 +626,10 @@ function lexiconRuns(tokens: readonly Token[]): ReadonlyMap<number, number> {
     }
     const before = tokens[word.from - 1];
     const after = tokens[word.to];
-    if (!isSpaceToken(before) || !isSpaceToken(after)) continue;
+    // Com vocabulário próprio (o livro em prosa), a palavra no fim ou no começo da linha tem o espaço do outro lado.
+    const edge = extraWords.size > 0;
+    const openParen = edge && before !== undefined && before.kind === "g" && before.ch === "(" && !before.sup && !before.sub;
+    if (!(isSpaceToken(before) || (edge && before === undefined) || openParen) || !(isSpaceToken(after) || (edge && after === undefined))) continue;
     const previous = words[w - 1];
     const next = words[w + 1];
     const textBefore = previous?.text === true && previous.to === word.from - 1;
@@ -635,7 +638,7 @@ function lexiconRuns(tokens: readonly Token[]): ReadonlyMap<number, number> {
       words[w] = { ...word, text: true };
       continue;
     }
-    if (letter.toLowerCase() !== "e") continue;
+    if (letter.toLowerCase() !== "e" && !(extraWords.size > 0 && letter === "y")) continue;
     // "A e c": o "e" entre dois operandos, sem operador nem vírgula encostados nele.
     const left = tokens[word.from - 2];
     const right = tokens[word.to + 1];
@@ -672,6 +675,15 @@ function lexiconRuns(tokens: readonly Token[]): ReadonlyMap<number, number> {
     // A abertura de interrogação e exclamação do espanhol ("¿Cuántos…") é da frase.
     let start = from;
     while (start > 0 && tokens[start - 1]!.kind === "g" && /^[¿¡«]$/.test((tokens[start - 1] as { ch: string }).ch) && !runs.has(start - 1)) start--;
+    // O parêntese que só abraça a frase ("(o tienen raíz cuadrada exacta)") é dela.
+    if (extraWords.size > 0 && start > 0 && to < tokens.length) {
+      const open = tokens[start - 1]!;
+      const close = tokens[to]!;
+      if (open.kind === "g" && close.kind === "g" && open.ch === "(" && close.ch === ")" && !open.sup && !close.sup && !runs.has(start - 1)) {
+        start--;
+        to++;
+      }
+    }
     runs.set(start, to);
     w = last + 1;
   }

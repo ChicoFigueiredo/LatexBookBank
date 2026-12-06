@@ -264,7 +264,8 @@ export function bandsOf(spans: readonly TextSpan[], pieces: readonly Graphic[]):
     parent[find(a)] = find(b);
   };
   // O corpo é o maior tamanho do texto corrente: o título em negrito maior (11, 12 pt) não faz do texto "pequeno".
-  const plainSizes = list.filter((s) => !(isBold(s) && s.size >= 10.9)).map((s) => s.size);
+  // Um operador `Symbol` solto (o ponto de multiplicação em 17 pt, o parêntese alto) também não define o corpo.
+  const plainSizes = list.filter((s) => !(isBold(s) && s.size >= 10.9) && !(isSymbolFont(s) && s.text.trim().length <= 2)).map((s) => s.size);
   const body = Math.max(...(plainSizes.length > 0 ? plainSizes : list.map((s) => s.size)));
   const isMain = list.map((s) => s.size >= body * 0.93);
   const gapOf = (a: TextSpan, b: TextSpan): number => Math.max(0, Math.max(a.x0, b.x0) - Math.min(a.x1, b.x1));
@@ -305,9 +306,15 @@ export function bandsOf(spans: readonly TextSpan[], pieces: readonly Graphic[]):
       target = near[0] ?? null;
     }
     if (target === null) {
-      const near = mains
-        .filter((m) => Math.abs(list[m]!.baseline - s.baseline) <= 9.5 && gapOf(list[m]!, s) <= 30)
-        .sort((a, b) => Math.abs(list[a]!.baseline - s.baseline) + 0.1 * gapOf(list[a]!, s) - (Math.abs(list[b]!.baseline - s.baseline) + 0.1 * gapOf(list[b]!, s)));
+      // O expoente fica ~0,4 do corpo acima da linha de base do dono; o índice, ~0,25 abaixo. Com as linhas coladas
+      // (a coluna de equações), o dono é o corpo cuja linha de base explica essa diferença, não o mais próximo.
+      const fit = (m: number): number => {
+        const main = list[m]!;
+        const up = Math.abs(main.baseline - (s.baseline + 0.4 * main.size));
+        const down = Math.abs(main.baseline - (s.baseline - 0.25 * main.size)) + 1;
+        return Math.min(up, down) + 0.1 * gapOf(main, s);
+      };
+      const near = mains.filter((m) => Math.abs(list[m]!.baseline - s.baseline) <= 9.5 && gapOf(list[m]!, s) <= 30).sort((a, b) => fit(a) - fit(b));
       target = near[0] ?? null;
     }
     if (target === null) loose.push(i);
@@ -551,7 +558,8 @@ export function renderBand(band: Band, pieces: readonly Graphic[]): Rendered {
   // As peças desenhadas da faixa: barras de fração, sinais de raiz e os traços de menos dos expoentes.
   const near = barsWithin(pieces, { x0: band.x0 - 3, x1: band.x1 + 3, y0: band.y0 - 3, y1: band.y1 + 3 });
   const signs: MathBox[] = near
-    .filter((g) => !isThinBar(g))
+    // O sinal de raiz é estreito (o gancho e o traço), mesmo sob uma conta longa: o retângulo de destaque do resultado não é raiz.
+    .filter((g) => !isThinBar(g) && g.x1 - g.x0 <= 30 && g.y1 - g.y0 >= 6 && g.y1 - g.y0 <= 40)
     .map((g) => ({ kind: "radical" as const, x0: g.x0, x1: g.x1, y0: g.y0, y1: g.y1 }));
   // O teto da raiz é desenhado também como traço fino, logo acima do sinal: é do sinal, não barra de fração.
   const roofs = (g: Graphic): boolean => signs.some((sign) => g.y0 >= sign.y0 - 3 && g.y0 <= sign.y0 + 1 && g.x0 >= sign.x0 - 2 && g.x1 <= sign.x1 + 2);
@@ -595,12 +603,34 @@ export function renderBand(band: Band, pieces: readonly Graphic[]): Rendered {
   const bare = composed.latex.trim();
   return {
     plain: unditto(composed.plain.replace(/\s+/g, " ").trim()) + tail,
-    latex: unditto(composed.onlyMath ? `$${bare}$` : bare) + tail,
+    latex: leadersToTex(unditto(composed.onlyMath ? `$${bare}$` : bare)) + tail,
     bare: composed.onlyMath ? bare : undefined,
     onlyMath: composed.onlyMath,
     failed: false,
     result: mark !== undefined,
   };
+}
+
+/** A linha de pontos que liga o termo ao resultado (". . . . . ."): fica fora da conta, como `\ldots` no texto. */
+const LEADER = /(?:\s*\.){4,}\s*/;
+export function leadersToTex(latex: string): string {
+  if (!LEADER.test(latex)) return latex;
+  const parts = latex.split(/(?<!\\)\$/);
+  const out: string[] = [];
+  parts.forEach((part, i) => {
+    const pieces = part.split(new RegExp(LEADER.source));
+    if (i % 2 === 0) {
+      out.push(pieces.join(" \\ldots{} "));
+      return;
+    }
+    const tokens: string[] = [];
+    pieces.forEach((piece, k) => {
+      if (k > 0) tokens.push(" \\ldots{} ");
+      if (piece.trim() !== "") tokens.push(`$${piece.trim()}$`);
+    });
+    out.push(tokens.join(""));
+  });
+  return out.join("");
 }
 
 /** Junta pedaços de texto de um parágrafo, desfazendo a hifenização de fim de linha. */

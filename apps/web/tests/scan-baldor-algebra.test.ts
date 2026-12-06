@@ -217,7 +217,7 @@ describe("composeMath com vocabulário", () => {
   it("a conjunção 'y' entre fórmulas fica texto, e a palavra curta do espanhol não vira produto", () => {
     const result = composeMath([word("la", 0), word("suma", 14), word("de", 40), word("x", 55), word("y", 64), word("z", 73)], [], { lexicon: true, words: ["la", "de"], linking: "yu" });
     expect(result?.latex).toContain("la suma de");
-    expect(result?.latex).toContain("$x y z$");
+    expect(result?.latex).toContain("$x$ y $z$");
   });
 });
 
