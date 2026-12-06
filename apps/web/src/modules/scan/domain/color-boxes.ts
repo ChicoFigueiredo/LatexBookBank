@@ -42,7 +42,7 @@ const RED_MAX = 95;
 const TITLE_RED_MIN = 110;
 const TITLE_RED_MAX = 80;
 
-interface Component {
+export interface Component {
   readonly x0: number;
   readonly y0: number;
   readonly x1: number;
@@ -50,7 +50,7 @@ interface Component {
 }
 
 /** Componentes conexos (8 vizinhos) de uma grade de células ligadas. */
-function components(mask: Uint8Array, cols: number, rows: number): Component[] {
+export function components(mask: Uint8Array, cols: number, rows: number): Component[] {
   const seen = new Uint8Array(mask.length);
   const found: Component[] = [];
   const stack: number[] = [];
