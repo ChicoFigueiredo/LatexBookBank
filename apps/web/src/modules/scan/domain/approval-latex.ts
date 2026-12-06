@@ -6,8 +6,7 @@ import {
   UNREADABLE_CHAR,
 } from "@modules/latex/domain/latex-escape";
 
-import { contentReadingProblem, isDigitalBook, questionReadingProblem } from "./digital-capture-guard";
-import { latexProblem } from "./latex-guard";
+import { contentReadingProblem, digitalLatexProblem, isDigitalBook, questionReadingProblem, unsupportedChar, withoutUnsupported } from "./digital-capture-guard";
 import { withoutInventedTail } from "./recognition-drift";
 import type { ScanItem } from "./scan-item";
 
@@ -306,25 +305,47 @@ export function guardDigital(item: ScanItem): DigitalGuarded {
   let current = item;
   const profile = profileLatex(item);
 
+  // A instrução do grupo vai na frente do enunciado: quando o perfil a leu com as peças dos parênteses
+  // altos ("Simplificar: ⎛ ⎞"), o `pdflatex` recusa o caractere.
+  const instruction = item.metadata["instruction"];
+  if (question && typeof instruction === "string" && [...instruction].some(unsupportedChar)) {
+    problems.push(`a instrução do exercício ("${instruction}") traz símbolos que o PDF não deu; entram como [?]`);
+    current = { ...current, metadata: { ...current.metadata, instruction: withoutUnsupported(instruction) } };
+  }
+
   if (item.mathResult !== null) {
     const ready = withLatexSymbols(readyLatex(item) ?? "");
     const reading = { ready, reference: { text: item.text, latex: item.latex }, number: item.number, answerless: item.metadata["answerless"] === 1 };
     const problem = question ? questionReadingProblem(reading) : contentReadingProblem(reading);
-    if (problem !== null) {
-      problems.push(`${problem}; entrou ${profile === null ? "o texto da camada" : "o LaTeX do perfil"}`);
+    if (problem !== null && problem.soft && profile === null) {
+      // A leitura que a camada não confirma, sem LaTeX do perfil para pôr no lugar: o texto da camada é
+      // a conta fora de ordem e piora o que a visão fez. Fica a leitura, marcada para a revisão.
+      problems.push(`${problem.message}; a leitura da visão ficou, confira no recorte`);
+    } else if (problem !== null) {
+      problems.push(`${problem.message}; entrou ${profile === null ? "o texto da camada" : "o LaTeX do perfil"}`);
       current = { ...current, mathResult: null };
     }
   } else if (item.metadata["captureNeedsVision"] !== undefined || (!question && item.needsMath && profile === null)) {
     problems.push("a geometria do trecho não se explica e a visão não o leu: o texto da camada traz a conta fora de ordem, confira");
   }
 
-  // O que entra agora (sem a leitura que caiu): o LaTeX do perfil tem de compilar.
+  // O que entra agora (sem a leitura que caiu) tem de compilar: o LaTeX do perfil, ou o texto da camada escapado.
   if (current.mathResult === null) {
     const fromProfile = profileLatex(current);
-    const form = fromProfile === null ? null : latexProblem(withLatexSymbols(fromProfile));
-    if (form !== null) {
-      problems.push(`o LaTeX que o perfil montou não compila (${form}); entrou o texto da camada escapado`);
-      current = { ...current, latex: null };
+    if (fromProfile !== null) {
+      const form = digitalLatexProblem(withLatexSymbols(fromProfile));
+      if (form !== null) {
+        problems.push(`o LaTeX que o perfil montou não compila (${form}); entrou o texto da camada escapado`);
+        current = { ...current, latex: null };
+      }
+    }
+    if (profileLatex(current) === null) {
+      const form = digitalLatexProblem(escapeLatexText(current.text));
+      if (form !== null) {
+        // As peças dos parênteses altos (⎛ ⎜ ⎝) e o primo que a camada entrega: o texto escapado também não compilaria.
+        problems.push(`o texto da camada não compila (${form}); os símbolos que o PDF não deu entram como [?]`);
+        current = { ...current, text: withoutUnsupported(current.text) };
+      }
     }
   }
   return { item: current, problems };

@@ -95,13 +95,20 @@ describe("exercício lido pela visão", () => {
     expect(guardDigital(item).problems).toEqual([]);
   });
 
-  it("o expoente trocado de 6 por 5 cai (p. 418, item 17)", () => {
+  it("o dígito que não bate com a camada marca o item, e a leitura fica quando não há LaTeX do perfil (p. 418, item 17)", () => {
+    // A camada tem o "6" do item vizinho: a leitura (^5) está certa, e o texto da camada em desordem seria pior.
     const item = question("17", "17. (√(m) −3√(n) ) 6", "17. $(\\sqrt{m} - \\sqrt[3]{n})^5$");
     const guarded = guardDigital(item);
     expect(guarded.problems.join(" ")).toContain("expoente ou índice trocado");
+    expect(guarded.problems.join(" ")).toContain("a leitura da visão ficou");
+    expect(guarded.item.mathResult).not.toBeNull();
+  });
+
+  it("com LaTeX do perfil, o dígito que não bate faz a leitura ceder ao perfil", () => {
+    const item = question("17", "17. (√(m) −3√(n) ) 6", "17. $(\\sqrt{m} - \\sqrt[3]{n})^5$", { latex: "17. $(\\sqrt{m} - \\sqrt[3]{n})^6$" });
+    const guarded = guardDigital(item);
     expect(guarded.item.mathResult).toBeNull();
-    // O item guardado não muda: a leitura da visão continua lá.
-    expect(item.mathResult?.latex).toContain("^5");
+    expect(guarded.problems.join(" ")).toContain("entrou o LaTeX do perfil");
   });
 
   it("o índice trocado de 4 por 5 e o expoente de 2 por 5 caem (p. 418, item 19)", () => {
@@ -166,7 +173,7 @@ describe("exercício lido pela visão", () => {
   });
 
   it("a leitura que cai cede ao LaTeX do perfil, quando o perfil tem um", () => {
-    const item = question("17", "17. (√(m) −3√(n) ) 6", "17. $(\\sqrt{m} - \\sqrt[3]{n})^5$", { latex: "17. $(\\sqrt{m} - \\sqrt[3]{n})^6$" });
+    const item = question("17", "17. (√(m) −3√(n) ) 6", "17. $(\\sqrt{m} - \\sqrt[3]{n})^5$ R. $2$", { latex: "17. $(\\sqrt{m} - \\sqrt[3]{n})^6$" });
     const guarded = guardDigital(item);
     expect(guarded.problems.join(" ")).toContain("entrou o LaTeX do perfil");
     expect(questionLatex(guarded.item, [], false).statementLatex).toContain("^6");
@@ -204,6 +211,51 @@ describe("exercício sem visão", () => {
   });
 });
 
+describe("o que o pdflatex recusa e o latexProblem não vê", () => {
+  it("o \\left sem o \\right na mesma fórmula cai (p. 227, item 4 do ex. 135)", () => {
+    const item = question("4", "4. ⎜x + 2 ⎟ ÷⎜x + 3 ⎟ ⎝ x + 3⎠ ⎝ x + 4⎠", "4. $\\left( $ $x + \\frac{2}{x+3} $ $\\right) \\div \\left( $ $1 + \\frac{3}{x^2-4} $ $\\right)$");
+    expect(guardDigital(item).problems.join(" ")).toContain("\\left e \\right");
+  });
+
+  it("o \\frac com um argumento só cai", () => {
+    const item = question("2", "2. a 3 1 9 20 1 1 b", "2. $\\frac{1 + \\frac{1}{1}}$");
+    expect(guardDigital(item).problems.join(" ")).toContain("argumento");
+  });
+
+  it("o acento de texto dentro da fórmula cai (\\^ no lugar do expoente)", () => {
+    const item = question("14", "14. 2 1 1 3 5 x2 − y 3 4", "14. $(\\$x^2 - y\\^{-\\frac{1}{3}}\\$) ^4$");
+    expect(guardDigital(item).problems.join(" ")).toContain("acento de texto");
+  });
+
+  it("a fração bem formada, com \\left...\\right e \\sqrt[3]{}, passa", () => {
+    const item = question("3", "3. 3 (x −2 y) 4", "3. $\\left(\\sqrt[3]{x^2 - y}\\right)^4 + \\frac{3}{4}$");
+    expect(guardDigital(item).problems).toEqual([]);
+  });
+
+  it("a instrução com as peças dos parênteses altos entra com a caixa [?], e a questão vai à revisão", () => {
+    const item = question("1", "1. x2 + 4x", null, { latex: "1. $x^2 + 4x$", metadata: { digitalGuard: 1, visionPrompt: "algebra-item", answerless: 1, instruction: "Simplificar: ⎛ ⎞" } });
+    const guarded = guardDigital(item);
+    expect(guarded.problems.join(" ")).toContain("instrução");
+    expect(guarded.item.metadata["instruction"]).not.toContain("⎛");
+    // O item guardado não muda.
+    expect(item.metadata["instruction"]).toBe("Simplificar: ⎛ ⎞");
+  });
+
+  it("o texto da camada (sem visão e sem LaTeX do perfil) com ⎛ ou ′ entra com [?], e a questão vai à revisão", () => {
+    const item = question("5", "5. ⎛ a2 − b2 ⎞ ′", null);
+    const guarded = guardDigital(item);
+    expect(guarded.problems.join(" ")).toContain("não compila");
+    expect(questionLatex(guarded.item, [], false).statementLatex).toContain("\\fbox{?}");
+    expect(questionLatex(guarded.item, [], false).statementLatex).not.toContain("⎛");
+  });
+
+  it("a teoria sem visão com ⎛ no texto também recebe a nota e o [?]", () => {
+    const piece = bodyPieceLatex(theory("⎛ x + 1 ⎞ texto da teoria", null));
+    expect(piece).toMatch(/^% captura: .*não compila/);
+    expect(piece).toContain("\\fbox{?}");
+  });
+});
+
 describe("teoria", () => {
   it("a leitura boa entra, sem nota", () => {
     const item = theory("2 −1 −7 + 34 27 y = = 3 = 3 = 9", "y = \\frac{\\begin{vmatrix} 2 & -1 \\\\ 7 & -5 \\end{vmatrix}}{} = \\frac{-7+34}{3} = \\frac{27}{3} = 9");
@@ -232,9 +284,12 @@ describe("teoria", () => {
     expect(bodyPieceLatex(item)).toMatch(/^% captura: /);
   });
 
-  it("o dígito trocado cai", () => {
+  it("o dígito trocado marca o trecho com a nota, e a leitura fica", () => {
     const item = theory("(a^- 1) 3 e mais texto de teoria aqui", "$(a^{-1})^2$ e mais texto de teoria aqui");
     expect(guardDigital(item).problems.join(" ")).toContain("expoente ou índice trocado");
+    const piece = bodyPieceLatex(item);
+    expect(piece).toMatch(/^% captura: .*expoente ou índice trocado/);
+    expect(piece).toContain("(a^{-1})^2");
   });
 
   it("a frase do modelo ('a imagem está vazia') cai", () => {
@@ -271,13 +326,19 @@ describe("a aprovação do livro digital", () => {
     expect(q?.statementLatex).toContain("\\sqrt[6]");
   });
 
-  it("a leitura que cai vai a Com problema com a tag captura-revisar e o motivo", () => {
+  it("a leitura que não bate com a camada vai a Com problema com a tag captura-revisar e o motivo, e a leitura fica", () => {
     const q = questionOf([approved(question("17", "17. (√(m) −3√(n) ) 6", "17. $(\\sqrt{m} - \\sqrt[3]{n})^5$"))]);
     expect(q?.flagged).toContain("captura:");
     expect(q?.flagged).toContain("expoente ou índice trocado");
     expect(q?.marks?.tags).toContain(CAPTURE_REVIEW_TAG);
     expect(q?.marks?.invalid).toBe(true);
-    expect(q?.statementLatex).not.toContain("^5");
+    expect(q?.statementLatex).toContain("^5");
+  });
+
+  it("a leitura que não serve (vários itens) cede ao texto da camada, com a tag", () => {
+    const q = questionOf([approved(question("4", "4. 3x 9x 2 5", "4. $3x + 9x$ 5. $2x + 5$"))]);
+    expect(q?.marks?.tags).toContain(CAPTURE_REVIEW_TAG);
+    expect(q?.statementLatex).not.toContain("$3x + 9x$");
   });
 
   it("o LaTeX que não compila nunca entra", () => {
