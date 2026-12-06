@@ -101,10 +101,21 @@ else
 
   # ── 5. Teste de fumaça: sobe na porta de ensaio, dois GETs leves, derruba ────
   passo "5/6 teste de fumaça na porta $PORTA_ENSAIO (só GET /, GET /api/libraries)"
+  # Com o banco real ocupado (uma varredura longa tem a escrita trancada e a leitura do
+  # ensaio falha), FUMACA_BANCO=/caminho/de/um/banco-migrado.db ensaia a release contra
+  # um banco descartável: as variáveis do processo valem mais que o .env.production.local.
+  # O que se prova é o build, não os dados; o padrão é o banco real, só com GET.
+  ENSAIO_ENV=()
+  if [[ -n "${FUMACA_BANCO:-}" ]]; then
+    [[ -f "$FUMACA_BANCO" ]] || morrer "FUMACA_BANCO não existe: $FUMACA_BANCO"
+    mkdir -p "$(dirname "$FUMACA_BANCO")/storage"
+    ENSAIO_ENV=(DATABASE_URL="file:$FUMACA_BANCO" STORAGE_ROOT="$(dirname "$FUMACA_BANCO")/storage")
+    echo "  (ensaio contra o banco descartável $FUMACA_BANCO, não contra os dados reais)"
+  fi
   (
     cd "$DEST/apps/web"
-    # setsid: o `next start` e quem ele gerar ficam num grupo próprio, que derrubamos inteiro.
-    NODE_ENV=production setsid mise exec -- node node_modules/next/dist/bin/next start \
+    # setsid: o next start e quem ele gerar ficam num grupo próprio, que derrubamos inteiro.
+    env NODE_ENV=production "${ENSAIO_ENV[@]}" setsid mise exec -- node node_modules/next/dist/bin/next start \
       -H 127.0.0.1 -p "$PORTA_ENSAIO" >"$DEST/fumaca.log" 2>&1 &
     echo $! >"$DEST/.fumaca.pid"
   )
