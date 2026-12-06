@@ -79,6 +79,8 @@ describe("a leitura das respostas", () => {
     expect(answer("expoentes", 221, 16).latex).toBe("$\\frac{1}{a^{3/2}}$");
     expect(answer("expoentes", 221, 18).latex).toBe("$a^{2/3} x^{5/2}$");
     expect(answer("expoentes", 224, 5).latex).toBe("$3a^{2/3}- 5+10a^{- 4/3} - 8a^{- 2}$");
+    // A base levantada pelo expoente (baseline 2,5 pt acima da linha) continua na linha da resposta.
+    expect(answer("expoentes", 225, 3).latex).toBe("$m^{3/4}$");
   });
 
   it("o expoente fracionário que cai no denominador de uma fração vai à visão, e não sai errado", () => {

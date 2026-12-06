@@ -151,7 +151,7 @@ export function rowsOf(page: PageModel): { rows: Row[]; bars: Bar[] } {
 
   const rows: Row[] = [];
   for (const s of body.filter(isAnchor).sort((a, b) => a.baseline - b.baseline)) {
-    const row = rows.find((r) => Math.abs(r.baseline - s.baseline) < 2.2);
+    const row = rows.find((r) => Math.abs(r.baseline - s.baseline) < 2.8);
     if (row) row.spans.push(s);
     else rows.push({ baseline: s.baseline, y0: s.y0, y1: s.y1, spans: [s] });
   }
@@ -322,7 +322,9 @@ export function readAlgebraAnswers(pages: readonly PageModel[]): AnswerCell[] {
     // Uma barra fora de expoente ("\frac{4x^{2}}{3/5}") é o expoente fracionário que caiu no denominador
     // (dois algarismos empilhados que a linha não explica): também vai à visão.
     const spaced = view !== null && !view.failed && (/\d\\,\d/.test(view.latex ?? view.plain) || (view.latex !== null && /\d\/\d/.test(view.latex.replace(/\^\{[^{}]*\}/g, ""))));
-    const failed = view === null || view.failed || spaced;
+    // Resposta sem letra nem algarismo ("$$") é a base que a linha não achou: não é resposta.
+    const empty = view !== null && !view.failed && !/[\p{L}\p{N}]/u.test(view.latex ?? view.plain);
+    const failed = view === null || view.failed || spaced || empty;
     return {
       exercise: entry.exercise,
       item: entry.item,
@@ -332,7 +334,7 @@ export function readAlgebraAnswers(pages: readonly PageModel[]): AnswerCell[] {
       plain: view?.plain ?? "",
       latex: failed ? null : withoutFinalStop(view!.latex ?? view!.plain),
       failed,
-      reasons: view === null ? ["sem resposta depois do número"] : view.failed ? [view.reason ?? "ilegível"] : spaced ? ["algarismos soltos ou empilhados que a geometria não explica"] : [],
+      reasons: view === null ? ["sem resposta depois do número"] : view.failed ? [view.reason ?? "ilegível"] : (spaced || empty) ? ["algarismos soltos ou empilhados que a geometria não explica"] : [],
     };
   });
 }
