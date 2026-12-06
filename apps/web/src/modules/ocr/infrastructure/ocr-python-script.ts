@@ -27,6 +27,25 @@ import pikepdf
 COVER = 0.5
 SHOW = ("Tj", "TJ", "'", '"')
 
+# A ampliacao (--oversample) e piso de dpi sobre o tamanho da pagina em pontos, e o ocrmypdf
+# o compara com o dpi que o PDF declara. Um PDF pode declarar 600 dpi numa pagina minuscula em
+# pontos e ter so 900 pixels de largura (a Geometria do Baldor): ai o 150 fixo nao amplia nada e
+# o tesseract le um terco do texto. O piso sai do lado maior da pagina, para a leitura ter pelo
+# menos TARGET_PX pixels; numa pagina de 1789 pt (a Aritmetica) isso da menos de 150, e vale 150.
+TARGET_PX = 3600
+MIN_DPI = 150
+MAX_DPI = 2400
+
+
+def oversample_for(long_sides):
+    if not long_sides:
+        return MIN_DPI
+    ordered = sorted(long_sides)
+    middle = ordered[len(ordered) // 2]
+    if middle <= 0:
+        return MIN_DPI
+    return int(max(MIN_DPI, min(MAX_DPI, round(TARGET_PX * 72 / middle))))
+
 
 def mul(a, b):
     # CTM' = M x CTM, com matrizes [a b c d e f] do PDF.
@@ -117,6 +136,7 @@ def prep(source, target):
     pdf = pikepdf.open(source)
     image_pages = []
     with_text = []
+    long_sides = []
     seen = set()
     for number, page in enumerate(pdf.pages, start=1):
         try:
@@ -125,11 +145,18 @@ def prep(source, target):
             continue
         if size > 0 and found["image"] / size >= COVER:
             image_pages.append(number)
+            box = [float(v) for v in page.mediabox]
+            long_sides.append(max(abs(box[2] - box[0]), abs(box[3] - box[1])))
             if found["text"] > 0:
                 with_text.append(number)
             strip(pdf, page.obj, seen)
     pdf.save(target)
-    print(json.dumps({"pages": len(pdf.pages), "imagePages": image_pages, "withText": with_text}))
+    print(json.dumps({
+        "pages": len(pdf.pages),
+        "imagePages": image_pages,
+        "withText": with_text,
+        "oversample": oversample_for(long_sides),
+    }))
 
 
 def raw_hashes(page):

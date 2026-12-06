@@ -54,3 +54,12 @@ versão pesquisável trocada) continua no acervo, listada como fonte anterior.
 
 O texto real que o PDF já tinha numa página-imagem — um carimbo, uma camada ruim — **não é
 preservado** na versão pesquisável; o original o guarda.
+
+## Adendo (2026-12-06): o piso da ampliação sai da página
+
+O `--oversample 150` é piso de dpi sobre o tamanho da página **em pontos**, comparado ao dpi que o
+PDF declara. A *Geometría y Trigonometría* do Baldor declara 600 dpi numa página de 109 x 161 pt
+(com `UserUnit`) e tem só 908 x 1339 pixels: o 150 não ampliava nada, e o tesseract lia umas 70
+palavras por página. Ampliada, a mesma página dá umas 200. O `prep` agora calcula o piso para a
+leitura ter uns 3600 pixels no lado maior (mediana das páginas-imagem, entre 150 e 2400): 1619 na
+*Geometría*, 150 na *Aritmética* — onde nada muda.

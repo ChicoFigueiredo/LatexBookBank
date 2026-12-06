@@ -29,9 +29,14 @@ import { OCR_PYTHON_SCRIPT } from "./ocr-python-script";
  *   das páginas que são uma imagem (o script `prep`) resolve as duas coisas, e também troca uma
  *   camada de OCR ruim por uma nova. As páginas com texto de verdade, sem imagem grande, não são
  *   tocadas: o `--skip-text` as pula.
- * - **`--oversample 150`**: o PDF declara 72 dpi, e a 72 o tesseract perdia o que está sobre fundo
- *   colorido. A 150 lê o corpo todo; 200 e 300 não melhoram a prosa e custam o dobro. Num livro
- *   digitalizado a 300 dpi o `--oversample` não faz nada (é piso), e a resolução própria vale.
+ * - **`--oversample` de pelo menos 150**: o PDF declara 72 dpi, e a 72 o tesseract perdia o que está
+ *   sobre fundo colorido. A 150 lê o corpo todo; 200 e 300 não melhoram a prosa e custam o dobro.
+ *   Num livro digitalizado a 300 dpi o `--oversample` não faz nada (é piso), e a resolução própria
+ *   vale. O piso sobe quando a página é pequena em pontos e pobre em pixels — a *Geometría* do
+ *   Baldor declara 600 dpi em 900 pixels de largura, e o 150 não ampliava nada: o tesseract lia um
+ *   terço do texto (71 palavras numa página; ampliada 4×, ~200). O `prep` calcula o piso para a
+ *   leitura ter uns 3600 pixels no lado maior (`oversample` no JSON dele); na *Aritmética* isso dá
+ *   menos de 150, e vale 150.
  * - **`--optimize 0` e `--output-type pdf`**: a imagem fica como está. Sem isso o `ocrmypdf`
  *   recomprime, ou converte para PDF/A e rasteriza. O script `verify` confere no fim, página a
  *   página, que o tamanho e os bytes da imagem são os do original — e recusa o resultado se não.
@@ -144,7 +149,7 @@ export class OcrmypdfEngine implements OcrEngine {
       input.onStage("PREPARING");
       const prep = await run("python3", [script, "prep", original, prepped], this.env(), input.signal);
       if (prep.code !== 0) throw new OcrFailedError(`Não deu para preparar o PDF: ${prep.tail}`);
-      const prepared = JSON.parse(prep.stdout) as { pages: number; imagePages: number[] };
+      const prepared = JSON.parse(prep.stdout) as { pages: number; imagePages: number[]; oversample?: number };
       const total = prepared.pages;
 
       input.onStage("RECOGNIZING");
@@ -155,7 +160,7 @@ export class OcrmypdfEngine implements OcrEngine {
         [
           "--skip-text",
           "--oversample",
-          String(OVERSAMPLE_DPI),
+          String(Math.max(OVERSAMPLE_DPI, prepared.oversample ?? OVERSAMPLE_DPI)),
           "-l",
           input.languages,
           "-j",
