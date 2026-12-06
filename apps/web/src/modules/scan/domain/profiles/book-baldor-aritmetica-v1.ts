@@ -4,6 +4,7 @@ import type { PageModel } from "../page";
 import type { ProposedRegion, ScanKind } from "../proposal";
 import { romanToNumber, stripAccents } from "../text";
 import { toNormalizedBox, type Rect } from "@/shared/geometry/normalized-box";
+import { buildVocabulary, capsRun, cleanTitle, fold, hasImpossibleToken, romanPrefix, theoryLineKind, titleReading, type Vocabulary } from "./aritmetica-teoria";
 import { semanticPrompt } from "./semantic-prompt";
 
 /**
@@ -34,8 +35,26 @@ import { semanticPrompt } from "./semantic-prompt";
  * são refeitas a partir dos trechos, depois de o lixo sair. E o OCR não dá negrito, corpo nem
  * confiança: a posição é a única evidência — o número pendurado na margem, a aba, o "R.".
  *
- * Fora do escopo desta versão, de propósito: teoria (os parágrafos numerados do livro), figuras e
- * exemplos resolvidos ("1) Efectuar…") não viram nó. Os exemplos terminam o bloco de exercícios.
+ * A teoria (versão 3). O livro numera cada parágrafo de teoria num medalhão azul-ardósia na margem e
+ * dá a ele um título em vermelho versal; a versão 2 a deixava de fora (`emitContent: false`), e a 3 a
+ * lê, porque reler o livro inteiro pede o que ele ensina e não só o que ele pergunta:
+ *
+ * - cada medalhão com o título vermelho é uma **seção** (`SECTION`), e o parágrafo, a definição, o
+ *   exemplo e o problema resolvido ("1) Hallar el m. c. d. de 18, 12 y 6") são o **corpo** dela
+ *   (`CONTENT`), na ordem do livro; o que vem antes da primeira seção é o corpo do capítulo;
+ * - o texto vem da camada do OCR. O que ela estraga (fração, fórmula, conta armada) marca `needsMath`
+ *   e vai à visão com o prompt da teoria (`aritmetica-teoria-prompt.ts`), e não com o do item;
+ * - o título vem da cor (onde está o vermelho) e do OCR (o que ele diz), e quem julga a leitura é o
+ *   vocabulário do próprio livro (`aritmetica-teoria.ts`): "NINANES" por "UNIDADES" fica sem título e
+ *   vai à revisão, em vez de virar nome de seção;
+ * - o exercício não muda: a teoria só entra onde a v2 não lia nada (fora das caixas de exercício), e
+ *   medida contra a v2 nas 640 páginas, as 4.858 questões saem com a mesma chave, o mesmo texto, o
+ *   mesmo `needsMath` e a mesma região;
+ * - só há teoria no modo colorido (a cor diz onde está a caixa de exercício) e com um capítulo aberto:
+ *   as páginas de frontispício e índice não são corpo de nada.
+ *
+ * Fora do escopo: a figura da teoria (o desenho não é texto: sai do corpo, e o parágrafo que a tinha
+ * por perto vai à visão com a instrução de não descrevê-la).
  */
 
 // ---------------------------------------------------------------------------------------------
@@ -80,6 +99,16 @@ interface Opening {
   readonly rect: Rect;
 }
 
+/**
+ * O medalhão azul-ardósia que numera um parágrafo de teoria, lido pela cor (`color-boxes.ts`), com o
+ * título vermelho que a cor achou na altura dele. Sem título, o medalhão não vale: a cor também lê
+ * como medalhão o círculo azul de uma ilustração.
+ */
+interface Medal {
+  readonly rect: Rect;
+  readonly title: Rect | null;
+}
+
 interface ReadPage {
   readonly pageNumber: number;
   readonly width: number;
@@ -92,6 +121,14 @@ interface ReadPage {
   readonly step: number;
   /** A margem direita do texto: o que passa dela é a faixa lateral colorida. */
   readonly right: number;
+  /** A margem esquerda da coluna de texto (o 5º percentil dos inícios das linhas longas). */
+  readonly left: number;
+  /** O corpo do texto da página (a mediana do tamanho dos trechos das linhas longas): título é o que passa dele. */
+  readonly bodySize: number;
+  /** Os medalhões da cor (vazio sem a análise de cor), de cima para baixo. */
+  readonly medals: readonly Medal[];
+  /** As caixas de exemplos no amarelo saturado (`color-example`), de cima para baixo. */
+  readonly examples: readonly Rect[];
   /**
    * As caixas amarelas de exercício lidas pela cor (`color-boxes.ts`), em pontos, de cima para baixo;
    * `tab` diz que a aba vermelha a abre. `null` quando a página não passou pela análise de cor
@@ -107,8 +144,6 @@ interface ColorBox {
   readonly y1: number;
   readonly tab: boolean;
 }
-
-const fold = (text: string): string => stripAccents(text).replace(/\s+/g, " ").trim();
 
 function levenshtein(a: string, b: string): number {
   const row = Array.from({ length: b.length + 1 }, (_, i) => i);
@@ -336,8 +371,33 @@ export function readPage(page: PageModel): ReadPage {
     tabs,
     step,
     right,
+    left,
+    bodySize: median(long.map((piece) => piece.size)) || 22,
+    medals: medalsOf(page),
+    examples: page.graphics
+      .filter((graphic) => graphic.kind === "color-example")
+      .map((box) => ({ x0: box.x0, y0: box.y0, x1: box.x1, y1: box.y1 }))
+      .sort((a, b) => a.y0 - b.y0),
     boxes,
   };
+}
+
+/** Os medalhões da página, cada um com o título vermelho que a cor achou na altura dele. */
+function medalsOf(page: PageModel): Medal[] {
+  const titles = page.graphics.filter((graphic) => graphic.kind === "color-title");
+  return page.graphics
+    .filter((graphic) => graphic.kind === "color-medal")
+    .map((medal) => {
+      const middle = (medal.y0 + medal.y1) / 2;
+      const title = titles
+        .filter((candidate) => Math.abs((candidate.y0 + candidate.y1) / 2 - middle) <= page.height * 0.02)
+        .sort((a, b) => Math.abs((a.y0 + a.y1) / 2 - middle) - Math.abs((b.y0 + b.y1) / 2 - middle))[0];
+      return {
+        rect: { x0: medal.x0, y0: medal.y0, x1: medal.x1, y1: medal.y1 },
+        title: title ? { x0: title.x0, y0: title.y0, x1: title.x1, y1: title.y1 } : null,
+      };
+    })
+    .sort((a, b) => a.rect.y0 - b.rect.y0);
 }
 
 /** As caixas da análise de cor, quando ela rodou nesta página. */
@@ -577,6 +637,19 @@ interface GroupDraft {
   rawBox?: { readonly pageNumber: number; readonly extent: Extent; readonly whole?: boolean }[];
 }
 
+/** Um parágrafo de teoria em construção: as linhas, onde ficam na página e por que vão à visão. */
+interface TheoryParagraph {
+  readonly parentKey: string;
+  readonly kind: "prose" | "aside";
+  readonly lines: { readonly pageNumber: number; readonly text: string; readonly y: number; readonly x1: number }[];
+  readonly slices: Map<number, Extent>;
+  readonly reasons: string[];
+  /** A última linha (ou o lixo logo depois dela) foi de fração, radical ou fórmula: o vão que vem a seguir é da fórmula. */
+  disturbed: boolean;
+  /** A margem direita do texto, para dizer se a última linha foi até o fim (parágrafo que continua). */
+  right: number;
+}
+
 type Node =
   | { readonly type: "draft"; readonly draft: DraftItem }
   | { readonly type: "group"; readonly group: GroupDraft; readonly parentKey: string | null };
@@ -633,6 +706,37 @@ const regionsOf = (slices: ReadonlyMap<number, Extent>, geometry: ReadonlyMap<nu
         ? [{ pageNumber, box: toNormalizedBox(clampToBox(padded(extent, page), page), page), role: index === 0 ? ("PRIMARY" as const) : ("CONTINUATION" as const) }]
         : [];
     });
+
+/**
+ * A região do parágrafo de teoria: o retângulo das linhas dele em cada página, com a folga de sempre e **sem**
+ * a prisão à caixa amarela — a teoria mora fora delas.
+ */
+const plainRegions = (slices: ReadonlyMap<number, Extent>, geometry: ReadonlyMap<number, PageGeometry>): ProposedRegion[] =>
+  [...slices.keys()]
+    .sort((a, b) => a - b)
+    .flatMap((pageNumber, index) => {
+      const page = geometry.get(pageNumber);
+      const extent = slices.get(pageNumber);
+      return page && extent ? [{ pageNumber, box: toNormalizedBox(padded(extent, page), page), role: index === 0 ? ("PRIMARY" as const) : ("CONTINUATION" as const) }] : [];
+    });
+
+/**
+ * Por que o parágrafo de teoria vai à visão: os sinais de conta que a camada do OCR estraga (fração
+ * empilhada, expoente, barra de fração lida como pontuação…), os mesmos do exercício. Ficam de fora os que
+ * só fazem sentido num item — o enunciado vazio e o "R." sem resposta.
+ */
+export function theorySignals(text: string): readonly string[] {
+  const reasons = mathSignals(text, 0).filter((reason) => !reason.startsWith("enunciado vazio") && !reason.startsWith('"R."'));
+  // A fração que o OCR leu como traço solto: "la fracción - Vamos…", "la raíz enésima de -" e a barra
+  // que virou "——" no meio da frase.
+  if (/[—–]{2,}|-{3,}|\s[—–-]\s*$|\s[—–-]\s+(?=[A-ZÁÉÍÓÚÑ])|\s[—–-]\s*\n/u.test(text)) reasons.push("traço solto onde havia fração ou fórmula: confira no recorte");
+  // A linha de tabela ou de símbolos que a camada leu como palavras ("ke he das £ de [94 m£", o cabeçalho de kℓ hℓ daℓ):
+  // quatro trechos ou mais e nenhuma palavra de cinco letras ou mais.
+  const tokens = text.split(/\s+/).filter((token) => token !== "");
+  const longest = Math.max(0, ...tokens.map((token) => token.replace(/[^\p{L}]/gu, "").length));
+  if (tokens.length >= 4 && longest <= 4 && !/\n/.test(text)) reasons.push("linha sem palavra de verdade (tabela ou símbolos lidos como letras): confira no recorte");
+  return reasons;
+}
 
 /**
  * Os recortes de itens vizinhos na mesma coluna não se sobrepõem: o item acaba onde o seguinte começa.
@@ -828,15 +932,56 @@ export function cleanInstruction(raw: string): Instruction {
   return { text: tokens.join(" "), issue: cleaned ? "a instrução do bloco foi limpa de lixo do OCR: confira" : null };
 }
 
-/** O título em versal e as linhas em versal logo abaixo dele ("MANERA DE HALLAR EL CUBO…" / "SE CONOCE…"). */
-function sectionAt(rows: readonly OcrLine[], at: number, step: number): { title: string; rect: Rect; last: number } | null {
+/**
+ * A linha é título em versal: o versal de 6 letras ou mais (`isCaps`), ou a palavra curta ("SUMA", "RESTA",
+ * "CUBO") em corpo maior que o do texto — o título preto que abre um assunto não tem medalhão e é curto.
+ */
+function isHeadingLine(line: OcrLine, read: ReadPage, merging = false): boolean {
+  // O versal miúdo (corpo 14; o título tem de 24 a 48) é o OCR da textura de uma ilustração, não título. O corpo
+  // que o OCR dá varia de página para página (de 19 a 39), e por isso a régua é absoluta.
+  if ((line.pieces[0]?.size ?? MIN_TEXT_SIZE) < MIN_TEXT_SIZE) return false;
+  if (isCaps(line.text)) return true;
+  if (merging) return false;
+  // O ordinal romano que o OCR lê em minúscula ("ll. RESTA" é o "II. RESTA"): o que vem depois dele é que é versal.
+  const head = line.text.split(/\s+/)[0] ?? "";
+  if (startsWithRoman(line.text)) {
+    const rest = line.text.slice(line.text.indexOf(head) + head.length).replace(/[^\p{L}]/gu, "");
+    return rest.length >= 4 && rest === rest.toUpperCase();
+  }
+  const letters = line.text.replace(/[^\p{L}]/gu, "");
+  const size = line.pieces[0]?.size ?? 0;
+  return letters.length >= 4 && letters.length < 6 && !/\d/.test(line.text) && letters === letters.toUpperCase() && size >= read.bodySize * 1.1;
+}
+
+/** O menor corpo de texto do livro (o OCR dá de 19 a 39); o que vem abaixo é a textura de uma ilustração lida como letra. */
+const MIN_TEXT_SIZE = 16;
+
+/** O rótulo em versal que acompanha um título sem ser parte dele. */
+const LABEL_WORD = /^(?:REGLA|NOTAS?|OBSERVACION|EXPLICACION|EJEMPLOS?|DEMOSTRACION|REGLA GENERAL)\W*$/;
+
+/** O ordinal romano na frente da linha ("II. LEY CONMUTATIVA"): o subtítulo que começa ali é um título só dele. */
+const startsWithRoman = (text: string): boolean => {
+  const head = text.replace(/^[^\p{L}]+/u, "").split(/\s+/)[0] ?? "";
+  return /^[IVXLl1|!]{1,4}[.,]$/.test(head) && romanPrefix(head) !== null;
+};
+
+/**
+ * O título em versal e as linhas em versal logo abaixo dele ("MANERA DE HALLAR EL CUBO…" / "SE CONOCE…").
+ * O subtítulo com ordinal romano ("V. LEY DE MONOTONÍA") não se funde ao título de cima: o livro os põe um
+ * sob o outro, e a v2 os lia como um título só ("Suma de igualdades y desigualdades v. ley de monotonía").
+ */
+function sectionAt(read: ReadPage, at: number): { raw: string; title: string; rect: Rect; last: number } | null {
+  const rows = read.lines;
+  const step = read.step;
   const first = rows[at];
-  if (!first || !isCaps(first.text)) return null;
+  if (!first || !isHeadingLine(first, read)) return null;
   let last = at;
-  while (rows[last + 1] && isCaps(rows[last + 1]!.text) && rows[last + 1]!.y - rows[last]!.y <= step * 1.7) last++;
+  while (rows[last + 1] && isHeadingLine(rows[last + 1]!, read, true) && rows[last + 1]!.y - rows[last]!.y <= step * 1.7 && !startsWithRoman(rows[last + 1]!.text)) last++;
   const lines = rows.slice(at, last + 1);
+  const raw = lines.map((line) => line.text.replace(/^[^\p{L}]+/u, "")).join(" ");
   return {
-    title: sentenceCase(lines.map((line) => line.text.replace(/^[^\p{L}]+/u, "")).join(" ")),
+    raw,
+    title: cleanTitle(raw),
     rect: {
       x0: Math.min(...lines.map((line) => line.x0)),
       x1: Math.max(...lines.map((line) => line.x1)),
@@ -1140,6 +1285,8 @@ function groupNumberEvidence(group: GroupDraft): string {
  * que a sequência decidiu sozinha fica marcado, e a confiança cai.
  */
 function buildItems(pages: readonly PageModel[]): DraftItem[] {
+  // O vocabulário do livro, da prosa de todas as páginas: diz se um título versal foi lido ou inventado pelo OCR.
+  const vocabulary: Vocabulary = buildVocabulary(pages.flatMap((page) => page.lines.map((line) => line.text)));
   const state: WalkState = {
     chapterNumber: null,
     chapterTitle: null,
@@ -1160,7 +1307,218 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
     return key;
   };
 
+  // ---- A teoria: parágrafos que viram o corpo da seção (ou do capítulo, antes da primeira seção) ----
+  let theory: TheoryParagraph | null = null;
+  /** Por que o próximo parágrafo vai à visão: o termo vermelho que o OCR perdeu e coisas assim. */
+  let carried: string[] = [];
+  let contentCount = 0;
+
+  const flushTheory = () => {
+    const paragraph = theory;
+    theory = null;
+    if (!paragraph) return;
+    const text = paragraph.lines.map((line) => line.text.trim()).join("\n");
+    if ((text.match(/\p{L}/gu) ?? []).length < 3) return;
+    const reasons = [
+      ...paragraph.reasons,
+      ...(paragraph.kind === "aside" ? ["fórmula, conta armada ou rótulo de figura em destaque: a camada de texto não garante o que leu"] : []),
+      ...theorySignals(text),
+    ];
+    const first = paragraph.lines[0]!;
+    const needsMath = reasons.length > 0;
+    nodes.push({
+      type: "draft",
+      draft: {
+        key: uniqueKey(`CONTENT:${first.pageNumber}:${++contentCount}`),
+        parentKey: paragraph.parentKey,
+        kind: "CONTENT",
+        originalLabel: null,
+        number: null,
+        title: null,
+        pageNumber: first.pageNumber,
+        printedPage: null,
+        regions: plainRegions(paragraph.slices, geometry),
+        text,
+        latex: null,
+        needsMath,
+        confidence: 0,
+        confidenceParts: { pattern: 0.9, layout: needsMath ? 0.6 : 0.9, continuity: 0.9 },
+        evidence: [
+          paragraph.kind === "aside" ? "trecho em destaque, fora da coluna do texto" : "parágrafo de teoria, fora das caixas de exercício",
+          ...reasons.map((reason) => `visão: ${reason}`),
+        ],
+        // A visão lê o trecho inteiro com o prompt de teoria (vision-prompts.ts): sem número de item e sem "R.".
+        metadata: { visionPrompt: "aritmetica-teoria" },
+        lines: [],
+      },
+    });
+  };
+
+  const STACKED_REASON = "fração ou radical embutido na linha: o OCR a leu com o corpo inflado pelo numerador (confira no recorte)";
+  const IMPOSSIBLE_REASON = "fração ou radical embutido na linha: o OCR leu palavra que o espanhol não tem (confira no recorte)";
+  const LOST_REASON = "trecho que a camada de texto não leu (fórmula em destaque, conta ou linha em duas colunas): confira no recorte";
+
+  /**
+   * Uma linha que a camada leu como lixo (ou não leu) dentro da teoria: sai do texto, mas o parágrafo de
+   * cima, se ela está perto dele, a leva ao recorte da visão — e a visão a lê onde o OCR não sabe.
+   */
+  const lose = (read: ReadPage, line: OcrLine) => {
+    const open = theory;
+    const last = open?.lines.at(-1);
+    if (!open || !last || last.pageNumber !== read.pageNumber || line.y - last.y > read.step * 4.2) return;
+    if (!open.reasons.includes(LOST_REASON)) open.reasons.push(LOST_REASON);
+    open.disturbed = true;
+    grow(open.slices, read.pageNumber, { x0: line.x0, x1: line.x1, y0: line.y - read.step * 0.8, y1: line.y + read.step * 0.45 });
+  };
+
+  /**
+   * O vão depois de uma linha que acaba em ":" ("…tendremos:") é a fórmula em destaque, desenhada, que o OCR
+   * não leu: sem linha nenhuma para ele deixar de fora, só o vão a denuncia. O parágrafo de cima a leva.
+   */
+  const gapBefore = (read: ReadPage, line: OcrLine) => {
+    const open = theory;
+    const last = open?.lines.at(-1);
+    if (!open || !last || last.pageNumber !== read.pageNumber || !/:\s*$/.test(last.text)) return;
+    if (line.y - last.y < read.step * 1.9 || line.y - last.y > read.step * 9) return;
+    if (!open.reasons.includes(LOST_REASON)) open.reasons.push(LOST_REASON);
+    grow(open.slices, read.pageNumber, { x0: read.left, x1: read.right, y0: last.y + read.step * 0.3, y1: line.y - read.step * 0.8 });
+  };
+
+  /**
+   * Põe a linha no parágrafo aberto, ou abre um. O que abre parágrafo novo: o vão maior que uma
+   * entrelinha e meia; o recuo de parágrafo (3,3% da largura) depois de uma linha que terminou; o item
+   * numerado ("1)", "a)"); a mudança entre texto e trecho em destaque; e o começo de outra seção.
+   */
+  const addTheory = (read: ReadPage, line: OcrLine, override?: string) => {
+    const parentKey = state.sectionKey ?? state.chapterKey;
+    if (parentKey === null || line.text.trim() === "") return;
+    // A página de abertura de capítulo: a legenda da ilustração (em duas colunas), o rótulo "Capítulo I" e o título versal não são teoria.
+    if (read.opening && line.y <= read.opening.rect.y1) return;
+    const W = read.width;
+    const text = (override ?? line.text).trim();
+    // A legenda de ilustração em duas colunas vira uma linha só no OCR ("…se en- como la distribución…"), e o
+    // texto miúdo de decoração (corpo 14, contra 22 do texto) é ruído: nenhum dos dois é o texto do livro.
+    const gaps = line.pieces.slice(1).map((piece, index) => ({ gap: piece.x0 - line.pieces[index]!.x1, before: line.pieces[index]!.x1 - line.x0, after: line.x1 - piece.x0 }));
+    if (gaps.some((g) => g.gap >= W * 0.045 && g.before >= W * 0.25 && g.after >= W * 0.25)) {
+      // Duas colunas com conta ("1) 3⁵ ÷ 3² = … R.   3) 2ᵐ ÷ 2ⁿ = … R."): é a linha de exemplos, que só a visão lê.
+      if (/=|\bR\./.test(text)) lose(read, line);
+      return;
+    }
+    if ((line.pieces[0]?.size ?? MIN_TEXT_SIZE) < MIN_TEXT_SIZE) return;
+    let kind = theoryLineKind(text, { x0: line.x0, x1: line.x1, left: read.left, right: read.right, width: W });
+    // Em destaque, sem palavra de verdade (minúscula, 3 letras ou mais) e sem conta: o rótulo de uma figura
+    // ("CONJUNTOS 1º CASO", "ABCD ABCDE ABC", "00 II Ne").
+    if (kind === "aside" && !/\p{Ll}{3,}/u.test(text) && !/=/.test(text)) kind = "junk";
+    if (kind === "junk") {
+      // O que a camada leu de uma fórmula em destaque sem palavra ("alada]", "A =") some do texto, mas o
+      // parágrafo de cima precisa saber que ali havia algo para a visão ler. Também o numerador e o
+      // denominador soltos ("n n a", "b b b"): linha curtíssima de letras de 1 a 2 caracteres entre linhas de texto.
+      if (/[=\d]/.test(text) || text.split(/\s+/).every((token) => token.replace(/[^\p{L}\p{N}]/gu, "").length <= 2)) lose(read, line);
+      return;
+    }
+    gapBefore(read, line);
+    // A linha com fração ou radical embutido: o OCR a lê com o corpo inflado (a altura do numerador entra na
+    // altura da linha: corpo 45 e 56 contra 22 do texto na p. 359) ou com letra que o espanhol não tem ("Ñl").
+    // O termo em versal que abre a frase vem maior (corpo 30) e não é fração: só contam os trechos com minúscula.
+    const size = Math.max(...line.pieces.filter((piece) => /\p{Ll}/u.test(piece.text)).map((piece) => piece.size), 0);
+    const pitch = Math.min(read.step, read.bodySize * 1.6);
+    // A linha que abre com o termo em versal vermelho vem inteira com o corpo do termo (30 contra 22): não é fração.
+    const inflated = size >= read.bodySize * 1.3 && capsRun(text) === null;
+    const impossible = hasImpossibleToken(text);
+    const disturbed = inflated || impossible;
+
+    const previous = theory?.lines.at(-1);
+    let fresh = theory === null || previous === undefined || theory.parentKey !== parentKey || theory.kind !== kind;
+    if (!fresh && theory && previous) {
+      const indented = line.x0 - read.left > W * 0.02;
+      const ended = /[.:;!?)]\s*$/.test(previous.text) || previous.x1 < theory.right - W * 0.07;
+      if (previous.pageNumber === read.pageNumber) {
+        fresh = line.y - previous.y > read.step * 1.45;
+        // O vão que a fórmula abre no meio da frase não parte o parágrafo: o que vem depois do vão continua a
+        // frase (começa em minúscula, ou a de cima não terminou).
+        if (fresh && (theory.disturbed || disturbed) && line.y - previous.y <= pitch * 3.2 && (/^\p{Ll}/u.test(text) || !/[.:;!?)]\s*$/.test(previous.text))) fresh = false;
+        if (!fresh && kind === "prose") fresh = ended && (indented || /^\(?\d{1,2}\)\s|^[a-z]\)\s/.test(text));
+        // A linha curta, sem pontuação no fim, e a frase que começa em maiúscula na de baixo: o subtítulo em
+        // negrito do livro ("Conjuntos finitos e infinitos"), que é um trecho só dele.
+        if (!fresh && kind === "prose") {
+          fresh = previous.x1 < theory.right - W * 0.3 && !/[.,;:)?!]\s*$/.test(previous.text) && /^[¿¡(\p{Lu}]/u.test(text) && theory.lines.length <= 2;
+        }
+      } else {
+        // A página virou: o parágrafo continua se a linha de cima ficou no meio da frase e esta não é recuada.
+        const unfinished = !/[.:;!?)]\s*$/.test(previous.text) && previous.x1 >= theory.right - W * 0.05;
+        fresh = !(kind === "prose" && unfinished && !indented);
+      }
+    }
+    if (fresh) {
+      flushTheory();
+      theory = { parentKey, kind, lines: [], slices: new Map(), reasons: carried, disturbed: false, right: read.right };
+      carried = [];
+    }
+    const current = theory!;
+    current.right = Math.max(current.right, read.right);
+    current.lines.push({ pageNumber: read.pageNumber, text, y: line.y, x1: line.x1 });
+    current.disturbed = disturbed;
+    if (disturbed) {
+      const why = inflated ? STACKED_REASON : IMPOSSIBLE_REASON;
+      if (!current.reasons.includes(why)) current.reasons.push(why);
+      // O numerador fica acima da linha de base e o denominador abaixo: o recorte sobe e desce o corpo inflado.
+      grow(current.slices, read.pageNumber, { x0: line.x0, x1: line.x1, y0: line.y - Math.max(read.step * 0.8, size * 1.1), y1: line.y + Math.max(read.step * 0.45, size * 0.6) });
+    } else {
+      grow(current.slices, read.pageNumber, { x0: line.x0, x1: line.x1, y0: line.y - read.step * 0.8, y1: line.y + read.step * 0.45 });
+    }
+  };
+
+  const EXAMPLE_REASON =
+    "caixa de exemplos com as contas em duas colunas: a camada de texto perde um dos lados e a ordem de leitura, e só a visão confere a caixa inteira";
+
+  /**
+   * A caixa de exemplos com as contas em duas colunas ("1) 3⁵ ÷ 3² = … R.     3) 2ᵐ ÷ 2ⁿ = … R."): o OCR lê a linha de
+   * baixo com um lado só, e perde o lado esquerdo da seguinte ("2)" some, e o "4)" fica sozinho). A geometria da camada
+   * não é de confiança, e nada pode sumir: a caixa inteira vira **um** trecho de teoria, com as linhas na ordem em que
+   * o OCR as deu (de cima para baixo, cada linha da esquerda para a direita), e a visão lê o recorte da caixa toda.
+   * Devolve `true` quando tomou as linhas da caixa; a caixa de uma coluna só segue o caminho normal.
+   */
+  const exampleBox = (read: ReadPage, rect: Rect, rowIndex: number, consumed: Set<number>): boolean => {
+    const parentKey = state.sectionKey ?? state.chapterKey;
+    if (parentKey === null) return false;
+    const W = read.width;
+    const width = rect.x1 - rect.x0;
+    const inside: number[] = [];
+    // O título (versal, ou com medalhão) que cai no fundo do retângulo da cor abre outra seção: a caixa acaba nele.
+    const stop = Math.min(...read.medals.map((medal) => medal.rect.y0 - read.step * 0.5).filter((y) => y > rect.y0), Infinity);
+    for (let i = rowIndex; i < read.lines.length; i++) {
+      const candidate = read.lines[i]!;
+      if (candidate.y > rect.y1 + read.step * 0.3 || candidate.y >= stop) break;
+      if (i > rowIndex && isHeadingLine(candidate, read)) break;
+      if (candidate.y >= rect.y0 && !consumed.has(i)) inside.push(i);
+    }
+    const lines = inside.map((i) => read.lines[i]!);
+    const columnar = lines.some(
+      (candidate) =>
+        candidate.pieces.slice(1).some((piece, k) => piece.x0 - candidate.pieces[k]!.x1 >= W * 0.045 && piece.x0 >= rect.x0 + width * 0.4 && candidate.pieces[0]!.x0 <= rect.x0 + width * 0.25) ||
+        (candidate.x0 >= rect.x0 + width * 0.4 && /^\d{1,2}\)/.test(candidate.text.trim())),
+    );
+    if (!columnar) return false;
+    const kept = lines.filter((candidate) => (candidate.text.match(/[\p{L}\p{N}]/gu) ?? []).length >= 2);
+    if (kept.length === 0) return false;
+    flushTheory();
+    for (const i of inside) consumed.add(i);
+    theory = {
+      parentKey,
+      kind: "prose",
+      lines: kept.map((candidate) => ({ pageNumber: read.pageNumber, text: candidate.text.trim(), y: candidate.y, x1: candidate.x1 })),
+      slices: new Map([[read.pageNumber, { x0: rect.x0, x1: rect.x1, y0: rect.y0, y1: rect.y1 }]]),
+      reasons: [EXAMPLE_REASON],
+      disturbed: false,
+      right: read.right,
+    };
+    flushTheory();
+    return true;
+  };
+
   const heading = (read: ReadPage, rect: Rect, draft: Omit<DraftItem, "regions" | "pageNumber" | "printedPage" | "lines" | "confidence" | "latex" | "needsMath" | "metadata">) => {
+    // O parágrafo de teoria que vinha aberto acaba aqui: o título é de outra seção.
+    flushTheory();
     nodes.push({
       type: "draft",
       draft: {
@@ -1273,13 +1631,23 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
       if (hasAnswerMark(item.texts.join(" "))) item.hasAnswer = true;
     };
 
-    const section = (rowIndex: number): boolean => {
-      const found = state.chapterKey ? sectionAt(read.lines, rowIndex, read.step) : null;
+    /**
+     * O título em versal que abre uma seção, fora de bloco de exercícios: `section` (criou o nó), `junk`
+     * (é versal, mas o OCR o leu com palavras que não existem no livro, ou é o título do capítulo de
+     * novo: some do texto, e não vira seção) ou `text` (não é título).
+     */
+    const section = (rowIndex: number): "section" | "junk" | "text" => {
+      const found = state.chapterKey ? sectionAt(read, rowIndex) : null;
       const line = read.lines[rowIndex]!;
       const insideOpening = read.opening !== null && line.y >= read.opening.rect.y0 && line.y <= read.opening.rect.y1;
-      if (!found || insideOpening || line.x0 > W * 0.25 || EXAMPLE_START.test(line.text)) return false;
-      if (state.chapterTitle !== null && similarity(state.chapterTitle, found.title) >= 0.8) return false;
+      // Fora da coluna do texto não é título: a letra da figura ("A B C D") e o rótulo dela vêm recuados.
+      if (!found || insideOpening || line.x0 > read.left + W * 0.16 || EXAMPLE_START.test(line.text)) return "text";
       for (let i = rowIndex; i <= found.last; i++) consumed.add(i);
+      if (state.chapterTitle !== null && similarity(state.chapterTitle, found.title) >= 0.8) return "junk";
+      // O que o tesseract inventa em versal ("Enero det ene oeo…", "Uliiflicaciun") não é título: é o OCR de
+      // uma ilustração ou de um título que ele não leu. O título que de fato existe tem medalhão, e a cor o acha.
+      const reading = titleReading(found.title, vocabulary);
+      if (!reading.credible && !reading.doubtful) return "junk";
       state.sectionKey = uniqueKey(`SECTION:${read.pageNumber}:${rowIndex}`);
       heading(read, found.rect, {
         key: state.sectionKey,
@@ -1289,10 +1657,137 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
         number: null,
         title: found.title,
         text: found.title,
-        confidenceParts: { pattern: 0.8, layout: 0.85 },
-        evidence: ["título em versal, fora de bloco de exercícios"],
+        confidenceParts: { pattern: reading.credible ? 0.8 : 0.5, layout: 0.85 },
+        evidence: [
+          "título em versal, fora de bloco de exercícios",
+          ...(reading.credible ? [] : [`palavras do título que o livro não confirma (${reading.unknown.join(", ")}): confira no recorte`]),
+        ],
       });
-      return true;
+      return "section";
+    };
+
+    /*
+      Os parágrafos numerados: cada medalhão azul-ardósia na margem, com o título vermelho ao lado, abre
+      uma seção. O título pode estar sozinho numa linha (com o filete embaixo) ou embutido, abrindo a
+      frase do parágrafo; o OCR o lê em 93% das vezes, e o que não leu (ou leu com palavra que não existe
+      no livro) fica sem título, marcado para revisão — "Ninanes" era o "UNIDADES" de p. 14.
+    */
+    interface MedalEvent {
+      readonly y: number;
+      readonly rect: Rect;
+      readonly title: string | null;
+      readonly evidence: readonly string[];
+      readonly confidence: number;
+      /** O OCR leu o corpo da linha do título e perdeu o termo vermelho: o primeiro parágrafo vai à visão. */
+      readonly lostTerm: boolean;
+    }
+    const events: MedalEvent[] = [];
+    /** O texto que vale no lugar do que o OCR leu na linha: o parágrafo embutido, sem o número do medalhão. */
+    const overrides = new Map<OcrLine, string>();
+    if (read.boxes !== null && state.chapterKey !== null) {
+      for (const medal of read.medals) {
+        const band = medal.title;
+        if (!band) continue;
+        const middle = (band.y0 + band.y1) / 2;
+        // Dentro de uma caixa de exercício, o vermelho é a resposta ("R. Almispor"), não título.
+        if (read.boxes.some((box) => middle >= box.y0 && middle <= box.y1)) continue;
+        if (read.opening && band.y0 < read.opening.rect.y0) continue;
+        const inBand = read.lines
+          .map((candidate, index) => ({ candidate, index }))
+          .filter(
+            ({ candidate, index }) =>
+              !consumed.has(index) &&
+              candidate.y >= band.y0 - read.step * 0.1 &&
+              candidate.y <= band.y1 + read.step * 0.35 &&
+              candidate.x1 >= band.x0 - W * 0.02 &&
+              candidate.x0 <= band.x1 + W * 0.02,
+          );
+        const first = inBand[0];
+        const taken: number[] = [];
+        let raw: string | null = null;
+        let lostTerm = false;
+        if (first) {
+          const run = capsRun(first.candidate.text);
+          if (run?.whole) {
+            // O título sozinho na linha, e as linhas versais que o continuam logo abaixo.
+            taken.push(first.index);
+            raw = run.title;
+            let tail = first.candidate;
+            for (let next = first.index + 1; next < read.lines.length; next++) {
+              const more = read.lines[next]!;
+              const continued = capsRun(more.text);
+              // "REGLA", "NOTA"…: o rótulo que o livro põe sob o título, e que não é parte dele.
+              if (consumed.has(next) || more.y - tail.y > read.step * 1.7 || !continued?.whole || startsWithRoman(more.text) || more.y > band.y1 + read.step * 1.2 || LABEL_WORD.test(fold(continued.title))) break;
+              taken.push(next);
+              raw += ` ${continued.title}`;
+              tail = more;
+            }
+          } else if (run) {
+            // Embutido: o termo abre a frase, e a linha segue como texto do parágrafo — sem o número do medalhão
+            // que o OCR deixou na frente ("190 || RACIONALIZAR…").
+            raw = run.title;
+            if (run.start > 0) overrides.set(first.candidate, first.candidate.text.slice(run.start));
+          } else if (first.candidate.x1 <= band.x1 + W * 0.05) {
+            // Uma linha só do tamanho do título, que o OCR leu sem versal ("Uliiflicaciun, dduú udje!i").
+            taken.push(first.index);
+            raw = first.candidate.text;
+          } else {
+            lostTerm = true;
+          }
+        }
+        for (const index of taken) consumed.add(index);
+        const cleaned = raw === null ? null : cleanTitle(raw);
+        const reading = cleaned === null ? null : titleReading(cleaned, vocabulary);
+        const credible = reading?.credible === true && cleaned !== null && cleaned.length >= 3;
+        const doubtful = reading?.doubtful === true && cleaned !== null && cleaned.length >= 3;
+        const lines = taken.map((index) => read.lines[index]!);
+        const rect: Rect = {
+          x0: Math.min(band.x0, ...lines.map((line) => line.x0)) - 4,
+          x1: Math.max(band.x1, ...lines.map((line) => line.x1)) + 4,
+          y0: band.y0 - 6,
+          y1: band.y1 + 8,
+        };
+        events.push({
+          y: middle,
+          rect,
+          title: credible || doubtful ? cleaned : null,
+          lostTerm,
+          confidence: credible ? 0.9 : doubtful ? 0.55 : 0.5,
+          evidence: [
+            "medalhão numerado e título em vermelho, lidos pela cor da página",
+            raw === null
+              ? "título em vermelho que o OCR não leu: confira no recorte"
+              : credible
+                ? "título lido pelo OCR, com palavras que existem no livro"
+                : doubtful
+                  ? `título lido pelo OCR, mas com palavras que o livro não confirma (${(reading?.unknown ?? []).join(", ")}): confira no recorte`
+                  : `o OCR leu o título como «${cleaned}», com palavras que não existem no livro (${(reading?.unknown ?? []).join(", ")}): confira no recorte`,
+          ],
+        });
+      }
+      events.sort((a, b) => a.y - b.y);
+    }
+    const emitEvents = (upTo: number) => {
+      while (events.length > 0 && events[0]!.y <= upTo) {
+        const event = events.shift()!;
+        // O parágrafo numerado abre fora de qualquer bloco: o exercício que vinha aberto acabou.
+        state.group = null;
+        open.clear();
+        currentBox = -1;
+        state.sectionKey = uniqueKey(`SECTION:${read.pageNumber}:m${Math.round(event.y)}`);
+        heading(read, event.rect, {
+          key: state.sectionKey,
+          parentKey: state.chapterKey,
+          kind: "SECTION",
+          originalLabel: null,
+          number: null,
+          title: event.title,
+          text: event.title ?? "",
+          confidenceParts: { pattern: event.confidence, layout: 0.9 },
+          evidence: [...event.evidence],
+        });
+        if (event.lostTerm) carried.push("o termo em vermelho que abre o parágrafo não foi lido pelo OCR");
+      }
     };
 
     /** O recuo do texto do bloco nesta página: onde começam as linhas que continuam um item. */
@@ -1328,6 +1823,8 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
     for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
       const row = rows[rowIndex]!;
       const line = read.lines[rowIndex]!;
+      // O parágrafo numerado que abre acima desta linha vem antes dela.
+      emitEvents(line.y + read.step * 0.1);
       if (consumed.has(rowIndex)) continue;
 
       /*
@@ -1346,7 +1843,14 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
           state.group = null;
           open.clear();
           currentBox = -1;
-          pending = section(rowIndex) ? [] : [...pending.slice(-3), line];
+          const example = read.examples.find((rect) => line.y >= rect.y0 && line.y <= rect.y1 && line.x0 >= rect.x0 - W * 0.02);
+          if (example && exampleBox(read, example, rowIndex, consumed)) {
+            previous = line;
+            continue;
+          }
+          const verdict = section(rowIndex);
+          pending = verdict === "section" ? [] : [...pending.slice(-3), line];
+          if (verdict === "text") addTheory(read, line, overrides.get(line));
           previous = line;
           continue;
         }
@@ -1384,6 +1888,7 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
             state.group = group;
             group.rawBox!.push({ pageNumber: read.pageNumber, extent: { x0: shape.x0, x1: shape.x1, y0: shape.y0, y1: shape.y1 }, whole: true });
             if (number.value !== null) state.lastExercise = number.value;
+            flushTheory();
             nodes.push({ type: "group", group, parentKey: state.sectionKey ?? state.chapterKey });
             pending = [];
             if (consumed.has(rowIndex)) continue;
@@ -1394,6 +1899,12 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
           }
         }
         if (!state.group) {
+          // A caixa amarela sem aba fora do alto da página: o exemplo resolvido, que é teoria.
+          if (exampleBox(read, read.boxes[box]!, rowIndex, consumed)) {
+            previous = line;
+            continue;
+          }
+          addTheory(read, line, overrides.get(line));
           previous = line;
           continue;
         }
@@ -1442,10 +1953,11 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
           indents.length = 0;
           hangX.length = 0;
           if (number.value !== null) state.lastExercise = number.value;
+          flushTheory();
           nodes.push({ type: "group", group, parentKey: state.sectionKey ?? state.chapterKey });
           pending = [];
         } else {
-          pending = section(rowIndex) ? [] : [...pending.slice(-3), line];
+          pending = section(rowIndex) === "section" ? [] : [...pending.slice(-3), line];
           previous = line;
           continue;
         }
@@ -1455,7 +1967,7 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
         if (verdict === "end") {
           state.group = null;
           open.clear();
-          pending = section(rowIndex) ? [] : [line];
+          pending = section(rowIndex) === "section" ? [] : [line];
           previous = line;
           continue;
         }
@@ -1538,6 +2050,8 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
       }
       previous = line;
     }
+    // Os parágrafos numerados abaixo da última linha da página.
+    emitEvents(Infinity);
     // A grade que o OCR não sustentou inteira: os itens que faltam saem pela posição dos que ele leu.
     for (const node of nodes) {
       if (node.type !== "group" || !node.group.items.some((item) => item.slices.has(read.pageNumber))) continue;
@@ -1548,6 +2062,8 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
     const lastBox = read.boxes?.at(-1);
     if (read.boxes !== null && state.group && !(lastBox && lastBox.y1 >= read.height * 0.9)) state.group = null;
   }
+
+  flushTheory();
 
   // ---- Os rascunhos, na ordem do livro ----
   const drafts: DraftItem[] = [];
@@ -1675,24 +2191,25 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
 
 const CONTAINS: Readonly<Record<string, readonly ScanKind[]>> = {
   ROOT: ["CHAPTER", "EXERCISE_GROUP", "QUESTION"],
-  CHAPTER: ["SECTION", "EXERCISE_GROUP"],
-  SECTION: ["EXERCISE_GROUP"],
+  // O parágrafo de teoria é o corpo do capítulo (antes da primeira seção) ou da seção.
+  CHAPTER: ["SECTION", "CONTENT", "EXERCISE_GROUP"],
+  SECTION: ["CONTENT", "EXERCISE_GROUP"],
   // O item é uma questão por si: o grupo só a agrupa, e a instrução vai para dentro de cada uma.
   EXERCISE_GROUP: ["QUESTION"],
 };
 
 export const bookBaldorAritmeticaV1: CaptureProfile = {
   id: "book-baldor-aritmetica-v1",
-  version: 2,
+  version: 3,
   label: "Baldor — Aritmética",
   documentKind: "BOOK",
   description:
-    'A Aritmética de Baldor (Nueva Imagen, 2012), em espanhol, lida do PDF pesquisável (OCR): capítulos, blocos "Ejercicio N" numerados de 1 a 363 pela aba vermelha, cada item uma questão com a resposta "R." no próprio texto.',
-  kinds: ["CHAPTER", "SECTION", "EXERCISE_GROUP", "QUESTION"],
+    'A Aritmética de Baldor (Nueva Imagen, 2012), em espanhol, lida do PDF pesquisável (OCR): capítulos, seções (o parágrafo numerado em medalhão e o título vermelho) com a teoria como corpo, blocos "Ejercicio N" numerados de 1 a 363 pela aba vermelha, cada item uma questão com a resposta "R." no próprio texto.',
+  kinds: ["CHAPTER", "SECTION", "CONTENT", "EXERCISE_GROUP", "QUESTION"],
   settings: {
     defaultQuestionType: "DISCURSIVE",
-    // A teoria (parágrafos numerados em medalhões) não é lida nesta versão: o foco são os exercícios.
-    emitContent: false,
+    // A teoria vira o corpo da seção (versão 3): o parágrafo, a definição, o exemplo e o problema resolvido.
+    emitContent: true,
     autoAcceptThreshold: 0.85,
   },
 
