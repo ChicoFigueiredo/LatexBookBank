@@ -33,3 +33,14 @@ export function algebraTeoriaPrompt(): string {
     "Responda apenas com a transcrição, sem cercas de código.",
   ].join(" ");
 }
+
+/** A resposta de um item, nas páginas de respostas do fim do livro: curta, só o que está no recorte. */
+export function algebraRespuestaPrompt(number: string | null): string {
+  return [
+    "A imagem é o recorte da RESPOSTA de UM item, nas páginas de respostas de um livro de álgebra, em espanhol. Nas bordas podem aparecer pedaços de respostas vizinhas: ignore-os.",
+    `Transcreva SOMENTE a resposta d${number === null ? "o item" : `o item de número ${number}`}, em LaTeX, sem o número do item. Escreva entre \`$\` toda expressão: polinômio, fração, número misto (\`2\\frac{2}{3}\`), potência, raiz, expoente (inclusive o expoente fracionário, como \`a^{1/2}\`), valor numérico e igualdade.`,
+    "Mantenha o ponto e vírgula, a vírgula e o texto em espanhol (unidades, \"o\", \"y\"), com os acentos como estão impressos. Fração é `\\frac{a}{b}`, raiz é `\\sqrt[n]{x}`.",
+    "Não simplifique, não resolva, não explique, não invente nada que não esteja na imagem e não complete o que estiver cortado.",
+    "Responda apenas com a transcrição, sem cercas de código.",
+  ].join(" ");
+}

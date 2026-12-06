@@ -18,6 +18,8 @@ import {
   type ResolutionRevertPlan,
   type WrittenResolution,
 } from "@modules/scan/domain/resolution-write";
+import { ANSWER_BOOK_TAG, ANSWER_REVISION_SOURCE, type AnswerRevertPlan, type WrittenAnswer } from "@modules/scan/domain/answer-write";
+import { CROSS_ANSWER_ANCHOR } from "./prisma-answer-approval";
 import { CROSS_RESOLUTION_ANCHOR, runTag } from "./prisma-resolution-approval";
 
 /**
@@ -171,6 +173,8 @@ export class PrismaScanImport implements ScanImportStore {
           AND: [
             { metadataJson: { contains: `"scanRunId":${JSON.stringify(runId)}` } },
             { NOT: { metadataJson: { contains: CROSS_RESOLUTION_ANCHOR } } },
+            // Nem a da resposta do fim do livro: quem a desfaz é `revertAnswers`.
+            { NOT: { metadataJson: { contains: CROSS_ANSWER_ANCHOR } } },
           ],
         },
         documentNode: {
@@ -382,6 +386,105 @@ export class PrismaScanImport implements ScanImportStore {
           await tx.questionTag.deleteMany({
             where: { questionId: entry.questionId, tag: { name: { in: [RESOLUTION_BOOK_TAG, RESOLUTION_REVIEW_TAG] } } },
           });
+          changed.push(entry.questionId);
+        }
+      },
+      { timeout: 120_000, maxWait: 10_000 },
+    );
+    return changed;
+  }
+
+  /*
+    As questões em que a execução escreveu a Resposta do fim do livro (ADR 0017): as âncoras `ANSWER` que
+    ela deixou, e o que mexeu na questão depois. "Editada depois" é a revisão de pessoa com número maior
+    que o da revisão que a aprovação gravou — a mesma regra da Resolução.
+  */
+  async listAnswerWrites(runId: string): Promise<readonly WrittenAnswer[]> {
+    const links = await prisma.documentNodeAnchor.findMany({
+      where: {
+        role: "ANSWER",
+        documentNode: { deletedAt: null, questionId: { not: null } },
+        sourceAnchor: {
+          AND: [
+            { metadataJson: { contains: `"scanRunId":${JSON.stringify(runId)}` } },
+            { metadataJson: { contains: CROSS_ANSWER_ANCHOR } },
+          ],
+        },
+      },
+      select: {
+        documentNodeId: true,
+        sourceAnchor: { select: { createdAt: true } },
+        documentNode: { select: { originalLabel: true, questionId: true, parent: { select: { originalLabel: true, kind: true } } } },
+      },
+    });
+
+    const byNode = new Map<string, { node: (typeof links)[number]["documentNode"]; createdAt: Date }>();
+    for (const link of links) {
+      const known = byNode.get(link.documentNodeId);
+      if (!known || link.sourceAnchor.createdAt < known.createdAt) byNode.set(link.documentNodeId, { node: link.documentNode, createdAt: link.sourceAnchor.createdAt });
+    }
+
+    const written: WrittenAnswer[] = [];
+    for (const [nodeId, { node, createdAt }] of byNode) {
+      const questionId = node.questionId;
+      if (questionId === null) continue;
+      const revisions = await prisma.revision.findMany({
+        where: { entityType: "QUESTION", entityId: questionId },
+        select: { revisionNumber: true, origin: true, summary: true, createdAt: true },
+      });
+      const ours = revisions
+        .filter((revision) => revision.origin === "SYSTEM" && revision.summary.startsWith(ANSWER_REVISION_SOURCE) && revision.summary.includes(runTag(runId)))
+        .sort((a, b) => b.revisionNumber - a.revisionNumber)[0];
+      const editedAfter = revisions.some(
+        (revision) => BY_HAND.includes(revision.origin) && (ours ? revision.revisionNumber > ours.revisionNumber : revision.createdAt > createdAt),
+      );
+      const own = node.originalLabel ?? "";
+      const label = node.parent?.kind === "QUESTION" ? `${node.parent.originalLabel ?? ""} ${own}`.trim() : own;
+      written.push({ questionId, nodeId, label, editedAfter });
+    }
+    return written;
+  }
+
+  /**
+   * Desfaz a escrita nas questões que a remoção liberou: a Resposta volta a ficar vazia (a revisão de antes
+   * fica no Histórico), as âncoras `ANSWER` desta execução saem, e a tag também.
+   */
+  async revertAnswers(runId: string, reverts: AnswerRevertPlan["revert"]): Promise<readonly string[]> {
+    if (reverts.length === 0) return [];
+    const changed: string[] = [];
+    await prisma.$transaction(
+      async (tx) => {
+        for (const entry of reverts) {
+          const question = await tx.question.findUnique({ where: { id: entry.questionId }, select: { answerLatex: true } });
+          if (!question) continue;
+          if (question.answerLatex !== "") {
+            await appendQuestionRevision(tx, {
+              questionId: entry.questionId,
+              origin: "SYSTEM",
+              summary: `${ANSWER_REVISION_SOURCE}: resposta retirada com a importação ${runTag(runId)}`,
+            });
+            await tx.question.update({ where: { id: entry.questionId }, data: { answerLatex: "" } });
+          }
+          const links = await tx.documentNodeAnchor.findMany({
+            where: { documentNodeId: entry.nodeId },
+            orderBy: { sortOrder: "asc" },
+            select: { sourceAnchorId: true, role: true, sourceAnchor: { select: { metadataJson: true } } },
+          });
+          const leaving = links.filter(
+            (link) =>
+              link.role === "ANSWER" &&
+              (link.sourceAnchor.metadataJson ?? "").includes(`"scanRunId":${JSON.stringify(runId)}`) &&
+              (link.sourceAnchor.metadataJson ?? "").includes(CROSS_ANSWER_ANCHOR),
+          );
+          const leavingIds = new Set(leaving.map((link) => link.sourceAnchorId));
+          const staying = links
+            .filter((link) => !leavingIds.has(link.sourceAnchorId) && isAnchorRole(link.role))
+            .map((link) => ({ sourceAnchorId: link.sourceAnchorId, role: link.role as NodeAnchorLink["role"] }));
+          await writeNodeAnchors(tx, entry.nodeId, planNodeAnchors(staying));
+          await tx.sourceAnchor.deleteMany({
+            where: { id: { in: [...leavingIds] }, nodeAnchors: { none: {} }, nodes: { none: {} }, questions: { none: {} } },
+          });
+          await tx.questionTag.deleteMany({ where: { questionId: entry.questionId, tag: { name: ANSWER_BOOK_TAG } } });
           changed.push(entry.questionId);
         }
       },

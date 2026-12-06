@@ -5,6 +5,7 @@ import {
   type ExistingAnchor,
   type ExistingNode,
 } from "@modules/scan/domain/approval-plan";
+import { isBookAnswer, planAnswerApproval, type AnswerApprovalPlan } from "@modules/scan/domain/answer-approval-plan";
 import { captureProfile } from "@modules/scan/domain/profiles";
 import {
   planResolutionApproval,
@@ -77,6 +78,19 @@ export interface ScanApprovalWriter {
     readonly items: readonly ScanItem[];
     readonly now: Date;
   }): Promise<ApprovalSummary>;
+  /**
+   * O livro da própria publicação com as questões já aprovadas, para a aprovação das respostas de fim de
+   * livro (ADR 0017). Quem não o implementa não aprova esse tipo de execução.
+   */
+  readBook?(publicationId: string): Promise<ResolvedBook | null>;
+  /** Escreve cada resposta na Resposta da questão do mesmo livro, numa transação só (ADR 0017). */
+  executeAnswers?(input: {
+    readonly run: ScanRun;
+    readonly profile: ApprovalProfile;
+    readonly plan: AnswerApprovalPlan;
+    readonly items: readonly ScanItem[];
+    readonly now: Date;
+  }): Promise<ApprovalSummary>;
 }
 
 export class DestinationNotInPublicationError extends Error {
@@ -141,6 +155,24 @@ export async function approveScan(
 
   if (command.destinationId && !context.nodes.some((node) => node.id === command.destinationId)) {
     throw new DestinationNotInPublicationError();
+  }
+
+  /*
+    As respostas de fim de livro (ADR 0017) também não criam nó: cada uma vai à Resposta da questão
+    "Ejercicio N, item k" do próprio livro, já aprovada. Como no livro de resoluções, o que não casa
+    é recusado com o motivo, e nunca vira nó.
+  */
+  if (items.some(isBookAnswer)) {
+    if (!deps.writer.readBook || !deps.writer.executeAnswers) throw new ScanRunStateError("Este escritor não aprova respostas de fim de livro.");
+    const answerPlan = planAnswerApproval({
+      items,
+      includeSuggested: command.includeSuggested,
+      book: await deps.writer.readBook(run.publicationId),
+    });
+    const empty = { createdNodes: 0, createdQuestions: 0, reusedNodes: 0, bodyAppends: 0, statementAppends: 0, answers: 0, subquestions: 0, flaggedQuestions: 0, anchors: 0, alreadyInCollection: 0, materializedItems: 0 };
+    if (answerPlan.steps.length === 0 && answerPlan.skipped.length === 0) return { summary: empty, skipped: [], flagged: [] };
+    const summary = await deps.writer.executeAnswers({ run, profile, plan: answerPlan, items, now: deps.now?.() ?? new Date() });
+    return { summary, skipped: answerPlan.skipped, flagged: [] };
   }
 
   /*

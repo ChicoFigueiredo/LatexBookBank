@@ -41,7 +41,7 @@ export async function readResolvedBook(publicationId: string): Promise<ResolvedB
       title: true,
       originalLabel: true,
       questionId: true,
-      question: { select: { solutionLatex: true } },
+      question: { select: { solutionLatex: true, answerLatex: true } },
     },
   });
   const byId = new Map(nodes.map((node) => [node.id, node]));
@@ -73,7 +73,7 @@ export async function readResolvedBook(publicationId: string): Promise<ResolvedB
     if (node.parentId === null || byId.get(node.parentId)?.kind !== "QUESTION") continue;
     childrenOf.set(node.parentId, [
       ...(childrenOf.get(node.parentId) ?? []),
-      { nodeId: node.id, questionId: node.questionId!, label: node.originalLabel, solutionLatex: node.question?.solutionLatex ?? "" },
+      { nodeId: node.id, questionId: node.questionId!, label: node.originalLabel, solutionLatex: node.question?.solutionLatex ?? "", answerLatex: node.question?.answerLatex ?? "" },
     ]);
   }
 
@@ -95,6 +95,7 @@ export async function readResolvedBook(publicationId: string): Promise<ResolvedB
         chapter: chapter?.originalLabel ?? chapter?.title ?? null,
         inExercises,
         solutionLatex: node.question?.solutionLatex ?? "",
+        answerLatex: node.question?.answerLatex ?? "",
         children: childrenOf.get(node.id) ?? [],
         group,
       };

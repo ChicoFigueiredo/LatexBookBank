@@ -6,6 +6,7 @@ import {
 import { isInProgress } from "../domain/scan-run";
 import { bodyPieceLatex } from "../domain/approval-latex";
 import { planImportRemoval, type ImportedNode, type ImportRemovalPlan } from "../domain/import-removal";
+import { planAnswerRevert, type AnswerRevertPlan, type WrittenAnswer } from "../domain/answer-write";
 import { planResolutionRevert, type ResolutionRevertPlan, type WrittenResolution } from "../domain/resolution-write";
 // O mesmo erro do resto do scan: uma execução que não existe é 404 em qualquer rota, e dois tipos
 // com o mesmo nome dariam dois caminhos para a mesma resposta.
@@ -58,6 +59,10 @@ export interface ScanImportStore {
   listResolutionWrites?(runId: string): Promise<readonly WrittenResolution[]>;
   /** Tira o trecho, as âncoras `SOLUTION` e as tags das questões liberadas; devolve as mudadas. */
   revertResolutions?(runId: string, reverts: ResolutionRevertPlan["revert"]): Promise<readonly string[]>;
+  /** As questões em que a execução escreveu a Resposta do fim do livro (ADR 0017), e se alguém mexeu nelas depois. */
+  listAnswerWrites?(runId: string): Promise<readonly WrittenAnswer[]>;
+  /** Esvazia a Resposta, tira as âncoras `ANSWER` e a tag das questões liberadas; devolve as mudadas. */
+  revertAnswers?(runId: string, reverts: AnswerRevertPlan["revert"]): Promise<readonly string[]>;
   /**
    * Quem revalida as questões que a remoção mudou (D65). É o **padrão** do caso de uso: o
    * `validation` que a rota passava era a única forma de a revalidação acontecer, e quem chamava
@@ -97,9 +102,14 @@ async function resolutionRevertOf(deps: RemoveImportDeps, runId: string): Promis
   return planResolutionRevert((await deps.imports.listResolutionWrites?.(runId)) ?? []);
 }
 
-const resolutionRemovalOf = (plan: ResolutionRevertPlan): ResolutionRemoval => ({
-  reverted: plan.revert.length,
-  refused: plan.refused.map(({ label, reason }) => ({ label, reason })),
+async function answerRevertOf(deps: RemoveImportDeps, runId: string): Promise<AnswerRevertPlan> {
+  return planAnswerRevert((await deps.imports.listAnswerWrites?.(runId)) ?? []);
+}
+
+/** O que a remoção devolve em outro livro: a Resolução (ADR 0013) e a Resposta do fim do livro (ADR 0017). */
+const resolutionRemovalOf = (plan: ResolutionRevertPlan, answers: AnswerRevertPlan = { revert: [], refused: [] }): ResolutionRemoval => ({
+  reverted: plan.revert.length + answers.revert.length,
+  refused: [...plan.refused, ...answers.refused].map(({ label, reason }) => ({ label, reason })),
 });
 
 const labelOf = (node: ImportedNode): string =>
@@ -113,7 +123,7 @@ export async function previewImportRemoval(deps: RemoveImportDeps, runId: string
   const plan = planImportRemoval(nodes);
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const appended = await deps.imports.listAppendedPieces(runId);
-  const resolutions = resolutionRemovalOf(await resolutionRevertOf(deps, runId));
+  const resolutions = resolutionRemovalOf(await resolutionRevertOf(deps, runId), await answerRevertOf(deps, runId));
 
   return {
     ...plan,
@@ -191,6 +201,12 @@ export async function removeImport(
         `Esta varredura já escreveu a Resolução de ${wrote.length} questões do livro resolvido. Apague a importação inteira: sem a execução, o que ela escreveu não pode mais ser desfeito.`,
       );
     }
+    const answered = (await deps.imports.listAnswerWrites?.(input.runId)) ?? [];
+    if (answered.length > 0) {
+      throw new ScanRunStateError(
+        `Esta varredura já escreveu a Resposta de ${answered.length} questões do livro. Apague a importação inteira: sem a execução, o que ela escreveu não pode mais ser desfeito.`,
+      );
+    }
     if (created.length > 0) {
       throw new ScanRunStateError(
         `Esta varredura já criou ${created.length} nós no acervo. Apague a importação inteira, ou deixe-a como está: sem a execução, o que ela criou não pode mais ser desfeito.`,
@@ -203,6 +219,7 @@ export async function removeImport(
   const plan = planImportRemoval(await deps.imports.listCreatedNodes(input.runId));
   const detached = await piecesToDetach(deps, input.runId);
   const resolutionPlan = await resolutionRevertOf(deps, input.runId);
+  const answerPlan = await answerRevertOf(deps, input.runId);
 
   /*
     A lixeira primeiro, a execução depois.
@@ -215,7 +232,9 @@ export async function removeImport(
   const detachedQuestions = await deps.imports.detachPieces(detached);
   // O livro de resoluções: a Resolução volta ao que era, menos nas questões que alguém editou.
   const revertedQuestions = (await deps.imports.revertResolutions?.(input.runId, resolutionPlan.revert)) ?? [];
-  const changedQuestions = [...detachedQuestions, ...revertedQuestions];
+  // As respostas do fim do livro: a Resposta volta a ficar vazia, menos nas questões que alguém editou.
+  const revertedAnswers = (await deps.imports.revertAnswers?.(input.runId, answerPlan.revert)) ?? [];
+  const changedQuestions = [...detachedQuestions, ...revertedQuestions, ...revertedAnswers];
   await deps.store.deleteRun(input.runId);
   // O enunciado que perdeu o trecho é outro texto: o selo da árvore tem de ser o dele (D65). Sempre:
   // o que a rota passa vale, e sem ele vale o do armazém da importação.
@@ -231,6 +250,6 @@ export async function removeImport(
     counts: plan.counts,
     figures: plan.figures,
     detached: detached.length,
-    resolutions: resolutionRemovalOf(resolutionPlan),
+    resolutions: resolutionRemovalOf(resolutionPlan, answerPlan),
   };
 }

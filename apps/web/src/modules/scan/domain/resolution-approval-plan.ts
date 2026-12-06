@@ -25,6 +25,8 @@ export interface ResolvableChild {
   /** O rótulo do livro: "a)", "(a)". */
   readonly label: string | null;
   readonly solutionLatex: string;
+  /** A Resposta que ela já tem (a aprovação das respostas de fim de livro não escreve por cima). */
+  readonly answerLatex?: string;
 }
 
 /** Uma questão de primeiro nível do livro resolvido. */
@@ -41,6 +43,8 @@ export interface ResolvableQuestion {
    */
   readonly inExercises: boolean;
   readonly solutionLatex: string;
+  /** A Resposta que ela já tem. */
+  readonly answerLatex?: string;
   readonly children: readonly ResolvableChild[];
   /**
    * O número do grupo (`QUESTION_GROUP`) em que a questão está — o "N" do "Ejercicio N" —, quando o

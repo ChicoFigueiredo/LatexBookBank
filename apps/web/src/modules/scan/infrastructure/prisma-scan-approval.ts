@@ -18,6 +18,7 @@ import {
   type ScanApprovalWriter,
 } from "@modules/scan/application/approve-scan";
 import type { NodeRef } from "@modules/scan/domain/approval-plan";
+import { executeAnswerApproval } from "./prisma-answer-approval";
 import { executeResolutionApproval, readResolvedBook } from "./prisma-resolution-approval";
 import type { ProposedRegion } from "@modules/scan/domain/proposal";
 
@@ -80,6 +81,16 @@ export class PrismaScanApproval implements ScanApprovalWriter {
         },
       })),
     };
+  }
+
+  /** O livro da própria publicação, com as questões já aprovadas: o destino das respostas do fim do livro (ADR 0017). */
+  readBook(publicationId: string) {
+    return readResolvedBook(publicationId);
+  }
+
+  /** A aprovação das respostas do fim do livro: escreve a Resposta das questões do mesmo livro (ADR 0017). */
+  executeAnswers(input: Parameters<NonNullable<ScanApprovalWriter["executeAnswers"]>>[0]): Promise<ApprovalSummary> {
+    return executeAnswerApproval(input);
   }
 
   /** A aprovação do livro de resoluções: escreve nas questões de outra publicação (ADR 0013). */

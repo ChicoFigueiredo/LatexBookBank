@@ -84,7 +84,7 @@ const inside = (span: TextSpan, rect: Rect, slack = 0): boolean => {
 };
 
 /** O mesmo texto na mesma posição duas vezes (o sombreado do título): fica um só. */
-function dedupe(spans: readonly TextSpan[]): TextSpan[] {
+export function dedupe(spans: readonly TextSpan[]): TextSpan[] {
   const kept: TextSpan[] = [];
   for (const span of spans) {
     if (span.text.trim() === "") continue;
