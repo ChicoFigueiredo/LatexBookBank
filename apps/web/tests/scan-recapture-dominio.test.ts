@@ -241,6 +241,21 @@ describe("o plano cria só o que falta, pelo número do item", () => {
     expect(result.items.map((item) => item.text)).toEqual(["1. verdadeiro"]);
   });
 
+  it("o número lido duas vezes com texto diferente não é criado, e o que passa do maior item conhecido é descartado", () => {
+    const two = reading("1. $a$\n2. $b$\n3. $c$\n4. $d$", {
+      boxes: [
+        { ...reading("").boxes[0]!, tiles: [{ role: "body", box, dpi: 200 }, { role: "body", box: { ...box, x: 0.5 }, dpi: 200 }] },
+      ],
+    });
+    const other = { pageNumber: 10, role: "body" as const, box: { ...box, x: 0.5 }, dpi: 200, text: "3. $INVENTADO$\n9. $longe$", durationMs: 1, recognizedAt: "x" };
+    const result = readItemsOf({ ...two, reads: [...two.reads, other] }, 5, 0);
+    expect(result.conflicts).toEqual([3]);
+    // O teto é o maior item conhecido (5) mais 5 de folga: o 9 cabe.
+    expect(result.items.map((item) => item.number)).toEqual([1, 2, 4, 9]);
+    // Com o maior item conhecido em 2, o teto é 7: o 9 é descartado.
+    expect(readItemsOf({ ...two, reads: [...two.reads, other] }, 2, 0).items.map((item) => item.number)).toEqual([1, 2, 4]);
+  });
+
   it("a questão que a captura deu como a caixa inteira é só proposta, com o que a visão leu no lugar", () => {
     const plan = planGroup(input([1, 2], 3, { collapsed: true }), reading("1. $1$\n2. $2$\n3. $3$"));
     expect(plan.create.map((item) => item.number)).toEqual([3]);

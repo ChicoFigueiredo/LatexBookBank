@@ -55,9 +55,14 @@ export interface GroupReadResult {
   readonly discarded: readonly string[];
 }
 
+/** Só letras e dígitos: a mesma leitura com espaços ou pontuação diferentes é a mesma. */
+const signature = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
 /** Os itens que a visão leu em todos os pedaços do grupo, um por número, em ordem. */
 export function readItemsOf(reading: GroupReading, solutionTop = 0, existingTop = 0): GroupReadResult {
-  const ceiling = Math.min(MAX_ITEM_NUMBER, Math.max(100, solutionTop + 20, existingTop + 20));
+  // O teto do número: o maior item que o acervo ou o livro de resoluções conhecem, com folga curta; sem nenhum, o limite do leitor.
+  const topKnown = Math.max(solutionTop, existingTop);
+  const ceiling = Math.min(MAX_ITEM_NUMBER, topKnown > 0 ? topKnown + 5 : 100);
   const byNumber = new Map<number, ReadItem>();
   const conflicts = new Set<number>();
   const discarded: string[] = [];
@@ -79,7 +84,7 @@ export function readItemsOf(reading: GroupReading, solutionTop = 0, existingTop 
         }
         const known = byNumber.get(piece.number);
         if (known) {
-          if (known.text.replace(/\s+/g, "") !== piece.text.replace(/\s+/g, "")) conflicts.add(piece.number);
+          if (signature(known.text) !== signature(piece.text)) conflicts.add(piece.number);
           continue;
         }
         byNumber.set(piece.number, { number: piece.number, text: piece.text, pageNumber: box.pageNumber, box: tile.box });
@@ -88,7 +93,9 @@ export function readItemsOf(reading: GroupReading, solutionTop = 0, existingTop 
   }
   return {
     instruction: instructions[0] ?? "",
-    items: [...byNumber.values()].sort((a, b) => a.number - b.number),
+    // O número lido duas vezes com texto diferente não se cria: um dos dois é invenção da visão (ou a caixa tem
+    // subitens que recomeçam a contagem), e a leitura não diz qual. Fica dito em `conflicts`, e o item continua faltando.
+    items: [...byNumber.values()].filter((item) => !conflicts.has(item.number)).sort((a, b) => a.number - b.number),
     conflicts: [...conflicts].sort((a, b) => a - b),
     discarded,
   };
@@ -239,6 +246,7 @@ export function recaptureItems(input: GroupInput, plan: GroupPlan, reading: Grou
   // A frase que a visão leu no cabeçalho vale; sem ela, a que a captura guardou nos irmãos.
   const instruction = plan.read.instruction.length >= 8 ? plan.read.instruction : instructionOfSiblings;
 
+  const hostOf = new Map(plan.absorbed.map((entry) => [entry.number, entry.by.number]));
   const rows: { readonly number: number; readonly existing: ExistingQuestion | null; readonly created: ReadItem | null }[] = [
     ...input.existing.filter((q) => q.number !== null).map((q) => ({ number: q.number!, existing: q, created: null })),
     ...plan.create.map((item) => ({ number: item.number, existing: null, created: item })),
@@ -278,7 +286,7 @@ export function recaptureItems(input: GroupInput, plan: GroupPlan, reading: Grou
       recaptura: 1,
       captureGuard: 1,
       visionPrompt: "aritmetica-caja",
-      captureReview: [RECAPTURE_REVIEW, ...(problem === null ? [] : [`a leitura não passou na trava (${problem}); entrou como texto`])].join("; "),
+      captureReview: [RECAPTURE_REVIEW, ...(hostOf.has(created.number) ? [`o texto também está no enunciado da questão ${hostOf.get(created.number)}, que a captura juntou`] : []), ...(problem === null ? [] : [`a leitura não passou na trava (${problem}); entrou como texto`])].join("; "),
       ...(answered ? { answerMark: "R." } : {}),
       ...(instruction !== "" ? { instruction } : {}),
     };
