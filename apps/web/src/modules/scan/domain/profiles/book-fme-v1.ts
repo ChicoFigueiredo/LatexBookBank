@@ -49,9 +49,18 @@ const SECTION_ROMAN = /^([IVXLC]{1,7})\s*\.\s*(\S.*)$/;
  * forma — dez letras separadas, em corpo de título —, então a tolerância não custa falso positivo.
  */
 const SPACED_EXERCISES = /^E\s+X\s+E\s+R\s+C\s+\S\s+C\s+I\s+O\s*S?$/i;
-/** O número no primeiro span: `135.` do exercício, `68.` do item de teoria. */
-const NUMBER_SPAN = /^(\d{1,3})\.$/;
-const NUMBER_LINE = /^(\d{1,3})\.\s*(.*)$/;
+/**
+ * O número do exercício: até três algarismos e, nos vols. 9 e 10, quatro — a numeração passa do 999
+ * (1000 a 1012 no vol. 9, a 1150 no vol. 10). O vol. 10 imprime alguns com o espaço do milhar,
+ * "1 001.", e a forma de quatro algarismos só vale com ele, para o ano ou a medida no começo da
+ * linha não virar exercício.
+ */
+const NUMBER = String.raw`\d ?\d{3}|\d{1,3}`;
+/** O número no primeiro span: `135.` do exercício, `68.` do item de teoria, `1 001.` do vol. 10. */
+const NUMBER_SPAN = new RegExp(String.raw`^(${NUMBER})\.$`);
+const NUMBER_LINE = new RegExp(String.raw`^(${NUMBER})\.\s*(.*)$`);
+/** O número sem o espaço do milhar: "1 001" é o exercício 1001. */
+const digitsOf = (printed: string): string => printed.replace(/\s/g, "");
 /** `1. (UF-RS) …` — a banca entre parênteses é o que marca a questão de vestibular. */
 const VESTIBULAR = /^(\d{1,3})\s*\.\s*\(([^)]{2,40})\)\s*(.*)$/;
 const ITEM = /^\(?([a-z])\)\s/;
@@ -60,7 +69,7 @@ const ITEM = /^\(?([a-z])\)\s/;
  * do vol. 2 em diante a camada de texto cola o número no que segue ("145.a) 3", "150.6 561").
  * O "2.5" de dentro de uma resposta não abre outra — o motor descarta o número que não avança.
  */
-const ANSWER_START = /^(\d{1,3})\s*\.(?!\.)/;
+const ANSWER_START = new RegExp(String.raw`^(${NUMBER})\s*\.(?!\.)`);
 
 const SIGLAS = "siglas das bancas";
 const SIGLAS_HEADER = "SIGNIFICADO DAS SIGLAS DE VESTIBULARES";
@@ -193,6 +202,16 @@ function prefixRatio(line: TextLine, style: PublicationStyle): number {
   return first.size / style.bodySize;
 }
 
+/**
+ * O primeiro trecho do número. O vol. 10 imprime o "1000." em dois — o "1" e o "000." —, e o
+ * trecho sozinho não é número; a junção só vale para um algarismo seguido de três e o ponto.
+ */
+function leadSpan(line: TextLine): string {
+  const first = line.spans[0]?.text.trim() ?? "";
+  const rest = line.spans[1]?.text.trim() ?? "";
+  return /^\d$/.test(first) && /^\d{3}\.$/.test(rest) ? first + rest : first;
+}
+
 const prefixBold = (line: TextLine): boolean => line.spans[0]?.bold ?? line.bold;
 
 const CONTAINS: Readonly<Record<string, readonly ScanKind[]>> = {
@@ -200,13 +219,25 @@ const CONTAINS: Readonly<Record<string, readonly ScanKind[]>> = {
   // A resposta em gráfico: "21." e o desenho logo abaixo.
   ANSWER: ["FIGURE"],
   CHAPTER: ["SECTION", "SUBSECTION", "CONTENT", "EXERCISE_GROUP", "NOTE", "FIGURE"],
-  SECTION: ["SUBSECTION", "CONTENT", "EXERCISE_GROUP", "NOTE", "FIGURE"],
+  // A seção "Exercícios gerais" (vol. 10, XIII) não tem o banner: os exercícios vêm direto sob ela.
+  SECTION: ["SUBSECTION", "CONTENT", "EXERCISE_GROUP", "EXERCISE", "NOTE", "FIGURE"],
   SUBSECTION: ["CONTENT", "EXERCISE_GROUP", "NOTE", "FIGURE"],
   // O tema da seção de vestibulares ("Lógica", "Função quadrática") agrupa questões, não exercícios.
   EXERCISE_GROUP: ["EXERCISE", "QUESTION"],
   EXERCISE: ["ITEM", "FIGURE"],
   QUESTION: ["ITEM", "FIGURE"],
 };
+
+/**
+ * A seção que é, ela mesma, o bloco de exercícios: "XIII. Exercícios gerais sobre inscrição e
+ * circunscrição" (vol. 10, p. 330) traz os exercícios 1021 a 1036 logo abaixo do título, sem o
+ * banner E X E R C Í C I O S. Só vale com a seção aberta e nenhum item de teoria depois dela.
+ */
+function inExercisesSection(context: WalkContext): boolean {
+  // O exercício aberto, os itens a), b) e a figura dele não tiram a seção de debaixo.
+  const section = [...context.open].reverse().find((element) => element.kind !== "EXERCISE" && element.kind !== "ITEM" && element.kind !== "FIGURE");
+  return section?.kind === "SECTION" && /^[IVXLC]+\.\s*Exercicios\b/i.test(stripAccents(section.anchor.text.trim()));
+}
 
 function classify(context: WalkContext): AnchorMatch | null {
   const { line, style } = context;
@@ -421,7 +452,8 @@ function classify(context: WalkContext): AnchorMatch | null {
 
   const numbered = NUMBER_LINE.exec(line.text.trim());
   if (!numbered || !prefixBold(line)) return null;
-  const number = numbered[1] ?? "";
+  const printed = numbered[1] ?? "";
+  const number = digitsOf(printed);
   const prefix = prefixRatio(line, style);
 
   /*
@@ -435,7 +467,7 @@ function classify(context: WalkContext): AnchorMatch | null {
   if (context.zone?.questionType !== undefined && prefix <= 1.1) {
     return {
       kind: "QUESTION",
-      label: `${number}.`,
+      label: `${printed}.`,
       number,
       title: null,
       extent: "until-boundary",
@@ -460,7 +492,7 @@ function classify(context: WalkContext): AnchorMatch | null {
     const named = title !== "" && ratio >= 1.2;
     return {
       kind: "SUBSECTION",
-      label: `${number}.`,
+      label: `${printed}.`,
       number,
       title: named ? title : null,
       extent: "heading",
@@ -474,7 +506,7 @@ function classify(context: WalkContext): AnchorMatch | null {
     };
   }
 
-  if (open.has("EXERCISE_GROUP") && prefix <= 1.1) {
+  if ((open.has("EXERCISE_GROUP") || inExercisesSection(context)) && prefix <= 1.1) {
     const previous = context.lastSibling("EXERCISE");
     const anterior = previous?.number ? Number.parseInt(previous.number, 10) : null;
     const atual = Number.parseInt(number, 10);
@@ -483,7 +515,7 @@ function classify(context: WalkContext): AnchorMatch | null {
     const continuity = anterior === null ? 0.8 : atual === anterior + 1 ? 0.97 : atual > anterior ? 0.85 : 0.4;
     return {
       kind: "EXERCISE",
-      label: `${number}.`,
+      label: `${printed}.`,
       number,
       extent: "until-boundary",
       title: null,
@@ -607,7 +639,7 @@ export const bookFmeV1: CaptureProfile = {
   */
   answerStart(line) {
     const match = ANSWER_START.exec(line.text.trim());
-    return match ? { number: match[1]!, label: `${match[1]}.` } : null;
+    return match ? { number: digitsOf(match[1]!), label: `${match[1]}.` } : null;
   },
 
   // "Capítulo II" (13 pt) e o título de abertura da zona (31,5 pt) fecham a resposta aberta.
@@ -655,7 +687,7 @@ export const bookFmeV1: CaptureProfile = {
     // A LEITURA da p. 211 tem o retrato do Boole logo acima, e o "LEITURA" era engolido como
     // rótulo do desenho: a seção nascia sem o rótulo.
     if (ehCapitulo(line, style) || isBanner(line, style) || ehSecaoRomana(line, style) || ehTituloDeSecao(line, style)) return true;
-    return prefixBold(line) && NUMBER_SPAN.test(line.spans[0]?.text.trim() ?? "") && relativeSize(line, style) <= 1.5;
+    return prefixBold(line) && NUMBER_SPAN.test(leadSpan(line)) && relativeSize(line, style) <= 1.5;
   },
 
   buildSemanticPrompt: (input) =>

@@ -21,7 +21,7 @@ import type { ScanItem } from "./scan-item";
  */
 
 const EXERCISE_LABEL =
-  /^\s*(?:(?:exerc[ií]cio|problema|exercise|problem)\s+\d+(?:\.\d+)*\s*[.:)]?|\d{1,3}\s*[.)])\s*/i;
+  /^\s*(?:(?:exerc[ií]cio|problema|exercise|problem)\s+\d+(?:\.\d+)*\s*[.:)]?|(?:\d ?\d{3}|\d{1,3})\s*[.)])\s*/i;
 const QUESTION_HEADER = /^\s*QUEST[AÃ]O\s+\d{1,3}\s*$/i;
 const ITEM_LABEL = /^\s*\(?([a-z]|[ivx]{1,5})\)\s*/i;
 /**
@@ -466,14 +466,16 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&
 /** Tira o rótulo do começo — "1.", "\textbf{1.}", "{\bf 1.}" —, e só ele. */
 function withoutLeadLabel(text: string, label: string | null): string {
   if (label === null) return text;
+  // O número de quatro algarismos (vols. 9 e 10) vem com ou sem o espaço do milhar: "1 001." e "1001.".
+  const escaped = escapeRegExp(label).replace(/^(\d) ?(\d{3})(?=\\\.)/, "$1 ?$2");
   const pattern = new RegExp(
-    `^\\s*(?:\\\\textbf\\{\\s*|\\{\\\\bf\\s+)?${escapeRegExp(label)}\\s*\\}?\\s*`,
+    `^\\s*(?:\\\\textbf\\{\\s*|\\{\\\\bf\\s+)?${escaped}\\s*\\}?\\s*`,
   );
   // O modelo às vezes escreve o número dentro da conta — "$423.\frac{45}{4}$ cm" (vol. 9) —, e a
   // resposta ia ao acervo como "423.45/4": o rótulo sai também logo depois do "$" que abre.
-  const insideMath = new RegExp(`^(\\s*\\$\\s*)${escapeRegExp(label)}\\s*`);
+  const insideMath = new RegExp(`^(\\s*\\$\\s*)${escaped}\\s*`);
   // O rótulo que o perfil põe sozinho na matemática: "$1)$ Simplificar…".
-  const alone = new RegExp(`^\\s*\\$\\s*${escapeRegExp(label)}\\s*\\$\\s*`);
+  const alone = new RegExp(`^\\s*\\$\\s*${escaped}\\s*\\$\\s*`);
   if (alone.test(text)) return text.replace(alone, "");
   return text.replace(pattern, "").replace(insideMath, "$1");
 }
@@ -1296,5 +1298,5 @@ export function withBookParts(
  * pôs tudo dentro do "R.". A figura do exercício não conta aqui: ela entra depois, e este é o texto.
  */
 export function isEmptyStatement(statement: string): boolean {
-  return /^(?:\d{1,3}[.)])?$/.test(statement.replace(/\\(?:textbf|mathbf|mathrm|text)|[\s${}]/g, ""));
+  return /^(?:(?:\d ?\d{3}|\d{1,3})[.)])?$/.test(statement.replace(/\\(?:textbf|mathbf|mathrm|text)|[\s${}]/g, ""));
 }
