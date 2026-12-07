@@ -461,3 +461,47 @@ A tela que diz se o app está inteiro: banco, storage, worker de render, modelo 
 host, último backup. Qualificar é obrigatório: sem "do app" ou "do item", **diagnóstico** é
 ambíguo, e as duas acepções aparecem no mesmo dia de trabalho.
 _Avoid_: health check (em texto de tela), status, diagnóstico (sem qualificar)
+
+## Math Derive
+
+**Math Derive**:
+O motor de cálculo do dono, projeto à parte, que avalia expressões, proposições e funções e devolve
+a Saída de cada uma. O LatexBookBank o usa para conferir as respostas das questões; o formato das
+células é dele.
+_Avoid_: CAS, calculadora
+
+**Conferência do Math Derive**:
+O recurso do LatexBookBank que monta as células de cada questão, roda no Math Derive e compara a
+Saída com a **resposta** da questão (ou com o **gabarito**, na questão de alternativas). Roda em lote
+depois da aprovação de uma captura e também no editor, ao abrir a questão.
+_Avoid_: plugin, verificação, correção automática
+
+**Causa da divergência**:
+O motivo, marcado por uma pessoa, de uma célula não bater com a resposta: **captura** (o texto do
+acervo está errado), **errata** (o livro está errado), **transcrição** (a célula foi mal montada) ou
+**motor** (o Math Derive não entende ou erra a conta). Um capítulo só segue para o Math Derive quando
+toda divergência tem causa. O app pode **sugerir** a causa de uma divergência já conhecida, mas
+quem a marca é sempre uma pessoa, uma a uma ou em lote.
+_Avoid_: erro, falha (sem dizer de quem)
+
+**Convenção numérica**:
+Como um livro escreve os números: qual sinal separa os decimais e qual separa os milhares. O Larson em
+espanhol escreve 2.5 e 10,000; os livros brasileiros, 2,5 e 10.000. É do livro, não da questão, e é
+o app quem traduz os números para o Math Derive, nunca a IA.
+_Avoid_: formato, locale
+
+**Célula**:
+Um passo de cálculo montado a partir de uma questão, na forma que o Math Derive lê: a fórmula como o
+livro a escreve e a resposta que o livro dá para ela. Uma questão pode render várias células, uma por
+subquestão ou por conta.
+_Avoid_: expressão, item
+
+**Célula Conferida**:
+A célula cuja Saída do Math Derive bateu com a **resposta** do livro sem ninguém olhar. É evidência
+forte, mas não é aceite humano.
+_Avoid_: confirmada, validada, aprovada
+
+**Célula Confirmada**:
+A célula que uma pessoa aceitou no editor, com o livro aberto, tenha ou não batido com a resposta.
+Vale mais que a conferida.
+_Avoid_: conferida, revisada
