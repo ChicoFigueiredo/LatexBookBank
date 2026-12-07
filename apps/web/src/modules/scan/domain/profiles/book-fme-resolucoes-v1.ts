@@ -31,8 +31,8 @@ import { decodeSymbolFontText } from "../symbol-fonts";
 const CHAPTER = /^(CAPITULO|AP[Ee]NDICE)\s+([IVXLC]+)\b\s*(?:[—–-]\s*)?(.*)$/;
 /** O sumário traz o capítulo com os pontinhos e a página; o capítulo de verdade, não. */
 const LEADERS = /\.{4,}/;
-const NUMBER_SPAN = /^(\d{1,3})\.$/;
-const NUMBER_LINE = /^(\d{1,3})\.\s*(.*)$/;
+const NUMBER_SPAN = /^(\d{1,4})\.$/;
+const NUMBER_LINE = /^(\d{1,4})\.\s*(.*)$/;
 const ITEM = /^\(?([a-z])\)\s/;
 /** O cabeçalho corrente: o mesmo nas duas faces da página, em ordem trocada. */
 const RUNNING_HEADER = /COMPLEMENTO PARA O PROFESSOR/;

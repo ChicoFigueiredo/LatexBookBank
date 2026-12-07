@@ -137,6 +137,32 @@ describe("a estrutura de um volume em miniatura", () => {
   });
 });
 
+describe("o número de quatro algarismos (vol. 10, capítulos XIV a XVI)", () => {
+  const body = [
+    header(),
+    plain("CAPÍTULO XV — Superfícies e sólidos de revolução", 80, 93, 12),
+    numbered(999, "Então V = 1.", 120),
+    plain("Logo A = 3 e B = 4.", 113.4, 134),
+    plain("Assim, a soma vale 7.", 113.4, 148),
+    numbered(1000, "ABM ⇒ m2 = 35", 170),
+    plain("Portanto vale.", 127.6, 184),
+    plain("Então h = 4 cm e r = 5 cm.", 113.4, 198),
+    numbered(1038, "Então r = 12 cm.", 230),
+  ];
+  const proposal = buildProposal([page(1, [header(), plain("a", 60, 300)]), page(2, body), page(3, [header(), plain("Fim.", 113.4, 100)])], profile);
+  const resolutions = proposal.items.filter((item) => item.kind === "RESOLUTION");
+
+  it("o 1000 abre uma resolução, e o 999 não engole o texto dele", () => {
+    expect(resolutions.map((item) => [item.number, item.originalLabel])).toEqual([
+      ["999", "999."],
+      ["1000", "1000."],
+      ["1038", "1038."],
+    ]);
+    expect(resolutions[0]!.text).not.toContain("1000");
+    expect(resolutions[1]!.text).toContain("Portanto vale.");
+  });
+});
+
 /** O vol. 1 do Complemento, no acervo desta máquina: o PDF das resoluções está fora do git. */
 const VOL1 = path.join(
   fileURLToPath(new URL("..", import.meta.url)),
