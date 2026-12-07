@@ -1,5 +1,6 @@
 import { algebraItemPrompt, algebraRespuestaPrompt, algebraTeoriaPrompt } from "./profiles/algebra-prompts";
 import { geometriaCajaPrompt, geometriaFichaPrompt, geometriaItemPrompt, geometriaTeoriaPrompt } from "./profiles/geometria-prompts";
+import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
 import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
 
@@ -10,6 +11,8 @@ import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
  */
 const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "aritmetica-item": aritmeticaItemPrompt,
+  // A recaptura aditiva da Aritmética: um pedaço da caixa de exercícios, com vários itens separados pelo número.
+  "aritmetica-caja": aritmeticaCajaPrompt,
   // A teoria da Aritmética: o parágrafo, sem número de item nem "R." (versão 3 do perfil).
   "aritmetica-teoria": () => aritmeticaTeoriaPrompt(),
   // A Álgebra: o item de exercício e a fórmula de um trecho de teoria (recorte apertado nela).

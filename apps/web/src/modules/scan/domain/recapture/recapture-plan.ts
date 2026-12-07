@@ -1,0 +1,307 @@
+import { latexToPlain, modelLatex, withLatexSymbols } from "../approval-latex";
+import { captureProblem } from "../capture-guard";
+import type { ProposedRegion } from "../proposal";
+import { snapshotOf, type MathResult, type ScanItem } from "../scan-item";
+import { readOf, type GroupReading } from "./group-reading";
+import { MAX_ITEM_NUMBER, parseTileReading } from "./tile-reading";
+import type { NormalizedBox } from "@/shared/geometry/normalized-box";
+
+/**
+ * A recaptura **aditiva** de um grupo: do que a visão leu na caixa, só o que o acervo ainda não tem.
+ *
+ * Nada existente é alterado. O item que a visão leu e o grupo já tem (pelo número) fica como está; o que falta vira
+ * um item de proposta (`ScanItem`) de uma execução nova, que a aprovação de sempre (`approveScan`) leva ao acervo —
+ * com as mesmas travas, o mesmo "R." separado e o mesmo `captura-revisar` das outras questões. Os itens que o grupo
+ * já tem entram na execução como **marcadores** (já aprovados, com o nó), só para a aprovação encaixar o novo entre
+ * os vizinhos (`placeAfter`/`placeBefore`).
+ */
+
+export interface ExistingQuestion {
+  readonly nodeId: string;
+  /** O rótulo do nó ("5"). */
+  readonly label: string;
+  readonly number: number | null;
+  readonly statement: string;
+  /** A instrução que a captura guardou no item (`metadata.instruction`), se guardou. */
+  readonly instruction: string | null;
+  /** A captura deu a caixa inteira como um item só ("o OCR não sustentou a numeração"). */
+  readonly collapsed: boolean;
+  readonly hasResolution: boolean;
+  readonly hasAnswer: boolean;
+}
+
+export interface GroupInput {
+  readonly label: string;
+  readonly groupNodeId: string;
+  readonly existing: readonly ExistingQuestion[];
+  /** O maior item que o livro de resoluções tem para o exercício (0 sem ele): a régua de "quantos itens deveria ter". */
+  readonly solutionTop: number;
+}
+
+export interface ReadItem {
+  readonly number: number;
+  /** O item como a visão o escreveu, com o número na frente. */
+  readonly text: string;
+  readonly pageNumber: number;
+  /** O pedaço em que foi lido: a âncora do item. */
+  readonly box: NormalizedBox;
+}
+
+export interface GroupReadResult {
+  readonly instruction: string;
+  readonly items: readonly ReadItem[];
+  /** O número lido em dois pedaços, com texto diferente: vale o primeiro, e a divergência é dita. */
+  readonly conflicts: readonly number[];
+  readonly discarded: readonly string[];
+}
+
+/** Os itens que a visão leu em todos os pedaços do grupo, um por número, em ordem. */
+export function readItemsOf(reading: GroupReading, solutionTop = 0, existingTop = 0): GroupReadResult {
+  const ceiling = Math.min(MAX_ITEM_NUMBER, Math.max(100, solutionTop + 20, existingTop + 20));
+  const byNumber = new Map<number, ReadItem>();
+  const conflicts = new Set<number>();
+  const discarded: string[] = [];
+  const instructions: string[] = [];
+  for (const [boxIndex, box] of reading.boxes.entries()) {
+    for (const [tileIndex, tile] of box.tiles.entries()) {
+      const read = readOf(reading, box.pageNumber, tile.box);
+      if (!read) continue;
+      const parsed = parseTileReading(read.text);
+      discarded.push(...parsed.discarded);
+      // A instrução é a do cabeçalho, ou a que abre o primeiro pedaço da caixa (a caixa de uma linha só não tem cabeçalho à parte);
+      // a frase sem número que outro pedaço escreveu é invenção da visão.
+      if ((tile.role === "header" || (boxIndex === 0 && tileIndex === 0)) && parsed.instruction !== "") instructions.push(parsed.instruction);
+      // O cabeçalho só dá a instrução: os itens que a visão inventa nele (a frase vira exemplo) não valem.
+      for (const piece of tile.role === "header" ? [] : parsed.pieces) {
+        if (piece.number > ceiling) {
+          discarded.push(piece.text);
+          continue;
+        }
+        const known = byNumber.get(piece.number);
+        if (known) {
+          if (known.text.replace(/\s+/g, "") !== piece.text.replace(/\s+/g, "")) conflicts.add(piece.number);
+          continue;
+        }
+        byNumber.set(piece.number, { number: piece.number, text: piece.text, pageNumber: box.pageNumber, box: tile.box });
+      }
+    }
+  }
+  return {
+    instruction: instructions[0] ?? "",
+    items: [...byNumber.values()].sort((a, b) => a.number - b.number),
+    conflicts: [...conflicts].sort((a, b) => a - b),
+    discarded,
+  };
+}
+
+export interface GroupPlan {
+  readonly label: string;
+  readonly groupNodeId: string;
+  readonly read: GroupReadResult;
+  /** O que o acervo não tem e a visão leu. */
+  readonly create: readonly ReadItem[];
+  /** Os números da sequência (1 até o maior que se conhece) que continuam sem item, no acervo e na leitura. */
+  readonly stillMissing: readonly number[];
+  /** A questão que a captura deu como a caixa inteira, e o que a visão leu no lugar dela. */
+  readonly collapsed: readonly { readonly existing: ExistingQuestion; readonly proposed: ReadItem | null }[];
+  /** O item novo cujo texto já está no enunciado de uma questão existente (a captura juntou os dois). */
+  readonly absorbed: readonly { readonly number: number; readonly by: ExistingQuestion }[];
+}
+
+const wordsOf = (text: string): string[] =>
+  (text
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .match(/[a-z]{4,}/g) ?? []).filter((word) => word !== "frac" && word !== "cdot");
+
+/** O texto de `piece` aparece (a maior parte das palavras) dentro de `host`. */
+function containedIn(piece: string, host: string): boolean {
+  const own = wordsOf(piece);
+  if (own.length < 5) return false;
+  const bag = new Set(wordsOf(host));
+  return own.filter((word) => bag.has(word)).length / own.length >= 0.8;
+}
+
+/** Os números da sequência (1 até o maior que o acervo ou o livro de resoluções conhecem) que o grupo não tem. */
+export function holesOf(input: GroupInput): number[] {
+  const have = new Set(input.existing.flatMap((q) => (q.number === null ? [] : [q.number])));
+  const top = Math.max(input.solutionTop, ...have, 0);
+  return Array.from({ length: top }, (_, i) => i + 1).filter((n) => !have.has(n));
+}
+
+/**
+ * O grupo vale a leitura da caixa: a sequência tem buraco, a captura deu a caixa inteira como um item só, ou a caixa
+ * continua numa página que a captura não tomou (`continues`).
+ */
+export const isCandidate = (input: GroupInput, continues: boolean): boolean =>
+  continues || holesOf(input).length > 0 || input.existing.some((q) => q.collapsed);
+
+export function planGroup(input: GroupInput, reading: GroupReading): GroupPlan {
+  const have = new Set(input.existing.flatMap((q) => (q.number === null ? [] : [q.number])));
+  const existingTop = Math.max(0, ...have);
+  const read = readItemsOf(reading, input.solutionTop, existingTop);
+  const create = read.items.filter((item) => !have.has(item.number));
+  const taken = new Set([...have, ...create.map((item) => item.number)]);
+  const top = Math.max(input.solutionTop, existingTop, ...create.map((item) => item.number));
+  const stillMissing = Array.from({ length: top }, (_, i) => i + 1).filter((n) => !taken.has(n));
+
+  const collapsed = input.existing
+    .filter((q) => q.collapsed)
+    .map((existing) => ({ existing, proposed: read.items.find((item) => item.number === existing.number) ?? null }));
+  const absorbed = create.flatMap((item) => {
+    const host = input.existing.find((q) => q.statement !== "" && containedIn(item.text.replace(/^\s*\d+\s*[.)]/, ""), q.statement));
+    return host ? [{ number: item.number, by: host }] : [];
+  });
+  return { label: input.label, groupNodeId: input.groupNodeId, read, create, stillMissing, collapsed, absorbed };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Dos itens a criar à proposta que a aprovação lê
+// ---------------------------------------------------------------------------------------------
+
+export interface RecaptureContext {
+  readonly newId: () => string;
+  readonly model: string;
+  readonly providerId: string;
+  /** Quando a visão leu (do cache) é o que vai no `mathResult`; este é só o relógio do que é novo. */
+  readonly now: string;
+}
+
+const ONE_ANSWER = /(?:^|[\s$}])R\s?\.(?=\s|$|[\d$\\(])/g;
+
+/** Por que o item vai à revisão, dito na questão (`captura-revisar`). */
+export const RECAPTURE_REVIEW = "recapturado da caixa pela visão: o OCR não leu este item, e a leitura não foi conferida; confira no recorte";
+
+const keyOf = (label: string, number: number): string => `QUESTION:recaptura:${label}:${number}`;
+
+type Metadata = Record<string, string | number | readonly string[]>;
+
+type ItemDraft = Pick<ScanItem, "id" | "key" | "parentKey" | "kind" | "originalLabel" | "number" | "pageNumber" | "regions" | "text" | "metadata" | "reviewState" | "sortOrder" | "documentNodeId"> &
+  Partial<Pick<ScanItem, "evidence" | "mathResult">>;
+
+function baseItem(partial: ItemDraft): ScanItem {
+  const item = {
+    title: null,
+    printedPage: null,
+    latex: null,
+    needsMath: false,
+    confidence: 0.6,
+    confidenceParts: { pattern: 0.7, layout: 0.5, continuity: 0.8 },
+    evidence: [] as readonly string[],
+    diagnostic: null,
+    mathResult: null,
+    ...partial,
+  };
+  return {
+    ...item,
+    proposed: snapshotOf(item),
+    origin: "SCAN",
+    aiDecision: null,
+    reviewedText: null,
+    reviewedLatex: null,
+    approvedAt: null,
+  };
+}
+
+/**
+ * Os itens da execução de recaptura de um grupo: o marcador do grupo, os marcadores das questões que ele já tem e os
+ * itens novos — tudo em ordem do número, com `sortOrder` a partir de `startOrder`.
+ */
+export function recaptureItems(input: GroupInput, plan: GroupPlan, reading: GroupReading, context: RecaptureContext, startOrder: number): ScanItem[] {
+  if (plan.create.length === 0) return [];
+  const groupKey = `EXERCISE_GROUP:recaptura:${input.label}`;
+  const items: ScanItem[] = [];
+  let order = startOrder;
+  items.push(
+    baseItem({
+      id: context.newId(),
+      key: groupKey,
+      parentKey: null,
+      kind: "EXERCISE_GROUP",
+      originalLabel: `Ejercicio ${input.label}`,
+      number: input.label,
+      pageNumber: reading.boxes[0]?.pageNumber ?? 1,
+      regions: [],
+      text: `Ejercicio ${input.label}`,
+      metadata: { recaptura: 1 },
+      reviewState: "APPROVED",
+      sortOrder: order++,
+      documentNodeId: input.groupNodeId,
+    }),
+  );
+
+  const instructionOfSiblings = (() => {
+    const counts = new Map<string, number>();
+    for (const q of input.existing) if (q.instruction) counts.set(q.instruction, (counts.get(q.instruction) ?? 0) + 1);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+  })();
+  // A frase que a visão leu no cabeçalho vale; sem ela, a que a captura guardou nos irmãos.
+  const instruction = plan.read.instruction.length >= 8 ? plan.read.instruction : instructionOfSiblings;
+
+  const rows: { readonly number: number; readonly existing: ExistingQuestion | null; readonly created: ReadItem | null }[] = [
+    ...input.existing.filter((q) => q.number !== null).map((q) => ({ number: q.number!, existing: q, created: null })),
+    ...plan.create.map((item) => ({ number: item.number, existing: null, created: item })),
+  ].sort((a, b) => a.number - b.number);
+
+  for (const row of rows) {
+    if (row.existing) {
+      items.push(
+        baseItem({
+          id: context.newId(),
+          key: keyOf(input.label, row.number),
+          parentKey: groupKey,
+          kind: "QUESTION",
+          originalLabel: `${row.number}.`,
+          number: String(row.number),
+          pageNumber: reading.boxes[0]?.pageNumber ?? 1,
+          regions: [],
+          text: "",
+          metadata: { recaptura: 1, marcador: 1 },
+          reviewState: "APPROVED",
+          sortOrder: order++,
+              documentNodeId: row.existing.nodeId,
+        }),
+      );
+      continue;
+    }
+    const created = row.created!;
+    const region: ProposedRegion = { pageNumber: created.pageNumber, box: created.box, role: "PRIMARY" };
+    const ready = withLatexSymbols(modelLatex(created.text)).trim();
+    const problem = captureProblem(created.text, "", String(created.number), false, null);
+    const usable = problem === null;
+    const mathResult: MathResult | null = usable
+      ? { latex: created.text, confidence: null, alternatives: [], providerId: context.providerId, model: context.model, durationMs: 0, recognizedAt: context.now }
+      : null;
+    const answered = (ready.match(ONE_ANSWER) ?? []).length === 1;
+    const metadata: Metadata = {
+      recaptura: 1,
+      captureGuard: 1,
+      visionPrompt: "aritmetica-caja",
+      captureReview: [RECAPTURE_REVIEW, ...(problem === null ? [] : [`a leitura não passou na trava (${problem}); entrou como texto`])].join("; "),
+      ...(answered ? { answerMark: "R." } : {}),
+      ...(instruction !== "" ? { instruction } : {}),
+    };
+    items.push(
+      baseItem({
+        id: context.newId(),
+        key: keyOf(input.label, created.number),
+        parentKey: groupKey,
+        kind: "QUESTION",
+        originalLabel: `${created.number}.`,
+        number: String(created.number),
+        pageNumber: created.pageNumber,
+        regions: [region],
+        // Sem leitura utilizável, a fatia entra como o texto do item (escapado na aprovação): é o que há.
+        text: usable ? "" : created.text.split("\n").map(latexToPlain).filter((line) => line !== "").join("\n"),
+        evidence: ["item criado pela recaptura da caixa (o OCR não o segmentou)", `lido pela visão no pedaço da página ${created.pageNumber}`],
+        metadata,
+        reviewState: "APPROVED",
+        sortOrder: order++,
+          mathResult,
+        documentNodeId: null,
+      }),
+    );
+  }
+  return items;
+}
