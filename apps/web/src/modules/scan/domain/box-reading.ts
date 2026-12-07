@@ -1,4 +1,4 @@
-import { modelLatex, withLatexSymbols } from "./approval-latex";
+import { latexToPlain, modelLatex, withLatexSymbols } from "./approval-latex";
 import { readingProblem, trimAnswer, trimInvention, withoutAnswer, type ReadingContext } from "./geometria-capture-guard";
 import type { ProposedRegion } from "./proposal";
 import { snapshotOf, type MathResult, type ScanItem } from "./scan-item";
@@ -315,8 +315,9 @@ export function reconcileBoxReadings(items: readonly ScanItem[], newId: () => st
           pageNumber: group.pageNumber,
           printedPage: null,
           regions,
-          // Sem leitura utilizável, a fatia entra como o texto do item (escapado na aprovação): é o que há.
-          text: usable ? "" : piece.text,
+          // Sem leitura utilizável, a fatia entra como o texto do item (escapado na aprovação): é o que há. Sem o
+          // LaTeX dela: o `$` que sobrasse virava `\$`, e a separação do "R." (que procura a matemática) o lia errado.
+          text: usable ? "" : piece.text.split("\n").map(latexToPlain).filter((line) => line !== "").join("\n"),
           latex: null,
           needsMath: false,
           confidence: 0.6,

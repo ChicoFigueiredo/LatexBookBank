@@ -88,7 +88,12 @@ export function mathStructureProblem(latex: string): string | null {
     let depth = 0;
     for (let i = 0; i < math.length; i++) {
       const char = math[i];
-      if (char === "\\") {
+      if (char === "_" || char === "^") {
+        // O índice e o expoente pedem o que indexar: a linha de resposta "____" lida como fórmula ("\[ Respuesta: ____ \]")
+        // era "Missing { inserted". Um `_` seguido de outro, de `}` ou do fim da fórmula não tem argumento.
+        const after = math.slice(i + 1).trimStart()[0];
+        if (after === undefined || after === "_" || after === "^" || after === "}") return `"${char}" sem o que indexar dentro da fórmula (a linha de resposta ____ não é conta)`;
+      } else if (char === "\\") {
         const command = /^[A-Za-z]+/.exec(math.slice(i + 1))?.[0] ?? "";
         if (TWO_ARGUMENTS.test(command)) {
           const first = math.slice(i + 1 + command.length).search(/\S/);

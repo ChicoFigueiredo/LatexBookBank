@@ -361,6 +361,32 @@ describe("o perfil v2: a caixa de exercícios vai inteira à visão", () => {
     expect(again.upserts).toEqual([]);
   });
 
+  it("repartir: a leitura que não vale entra como texto sem o LaTeX dela (o `$` escapado quebrava a separação do R. e o pdflatex)", () => {
+    // Os itens 1, 2, 4, 5 e 6 o OCR segmentou; o 7 não: ele nasce da leitura, e a leitura dele não compila.
+    const box = {
+      ...group,
+      mathResult: reading("Calcular:\n1. Hallar el área de un cubo de 2 cm. R. $24$\n2. Hallar el área de un cubo de 3 cm. R. $54$\n4. Hallar la arista de un cubo. R. $4$ cm\n5. Calcular el volumen del cubo. R. $8$\n6. Calcular la diagonal. R. $3$\n7. Si $\\fantasma{AB} = 3$ y $\\overline{CD} > 2$, demostrar que $x$ es mayor. R. $\\frac{2}{3}$"),
+    };
+    let n = 0;
+    const changes = reconcileBoxReadings(items.map((item) => (item.id === group.id ? box : item)), () => `novo${++n}`);
+    const bad = changes.upserts.find((item) => item.id.startsWith("novo") && item.number === "7")!;
+    expect(bad.mathResult).toBeNull();
+    expect(String(bad.metadata["captureReview"])).toMatch(/não compila/);
+    // O que entra é o texto da leitura sem `$` nem comando: o "R." continua separável do enunciado.
+    expect(bad.text).not.toMatch(/[$\\]/);
+    expect(bad.text).toBe("7. Si AB = 3 y CD > 2, demostrar que x es mayor. R. 2/3");
+  });
+
+  it("a trava da visão: a linha de resposta lida como fórmula e o acento de seta que o amsmath tem", () => {
+    const ctx = { kind: "question" as const, ocr: "", part: null, lines: null, answerless: true, number: "3" };
+    // `\[ Respuesta: ____ \]` era "Missing { inserted" no pdflatex, e a trava não via.
+    expect(readingProblem("3. ¿Cuándo se dice que dos triángulos son semejantes?\n\\[ Respuesta: ____ \\]", ctx)?.message).toMatch(/sem o que indexar/);
+    expect(readingProblem("3. Demostrar que $x_1 + y^2 = 4$ en el triángulo dado.", ctx)).toBeNull();
+    // `\overleftrightarrow` compila (amsmath): a reta AB não derruba a leitura.
+    const line = readingProblem("3. Si $E$ es la intersección de $\\overline{CD}$ con $\\overleftrightarrow{AB}$, demostrar que $x$ existe.", ctx);
+    expect(line?.message ?? "").not.toMatch(/overleftrightarrow/);
+  });
+
   it("repartir: a caixa que continua a da página anterior abre num número alto (p. 122: itens 5 a 10) e é repartida do mesmo jeito", () => {
     const box = {
       ...group,
