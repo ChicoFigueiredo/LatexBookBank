@@ -158,6 +158,21 @@ describe("a leitura da caixa, partida nos números", () => {
     expect(parseBoxReading("7. Séptimo item largo\n8. Octavo", { firstMax: 7 }).pieces).toHaveLength(2);
   });
 
+  it("a lista que recomeça no 1 guarda a instrução dela, e não apaga a da primeira", () => {
+    const parsed = parseBoxReading("Calcular:\n1. Primero item largo R. 1\n2. Segundo item largo R. 2\n3. Tercer item largo R. 3\n\nSimplificar transformando en producto:\n1. $sen(30 + x)$ R. $cos x$\n2. $sen(45 + x)$ R. $\\sqrt{2} sen x$");
+    expect(parsed.instruction).toBe("Calcular:");
+    expect(parsed.pieces.map((piece) => [piece.number, piece.list, piece.instruction])).toEqual([
+      [1, 0, "Calcular:"],
+      [2, 0, "Calcular:"],
+      [3, 0, "Calcular:"],
+      [1, 1, "Simplificar transformando en producto:"],
+      [2, 1, "Simplificar transformando en producto:"],
+    ]);
+    // Sem instrução na lista que recomeça, ela fica sem (não herda a da primeira).
+    const bare = parseBoxReading("Calcular:\n1. Primero item largo\n2. Segundo item largo\n1. Otro primero largo\n2. Otro segundo largo");
+    expect(bare.pieces.map((piece) => piece.instruction)).toEqual(["Calcular:", "Calcular:", "", ""]);
+  });
+
   it("a tabela de respostas ([TABLA]) não é item", () => {
     const parsed = parseBoxReading("Hallar las áreas de los triángulos oblicuángulos.\n[TABLA]");
     expect(parsed.table).toBe(true);
@@ -306,6 +321,44 @@ describe("o perfil v2: a caixa de exercícios vai inteira à visão", () => {
     expect(new Set(order.map((item) => item.sortOrder)).size).toBe(order.length);
     const numbers = order.filter((item) => item.kind === "QUESTION" && item.parentKey === group.key).map((item) => Number(item.number));
     expect(numbers).toEqual([...numbers].sort((a, b) => a - b));
+  });
+
+  it("repartir: a lista que recomeça no 1 repete os números, mas cada questão criada tem a chave só dela, a instrução da lista e a ordem certa (Geometría, p. 191)", () => {
+    const box = {
+      ...group,
+      mathResult: reading(
+        "Calcular:\n1. Hallar el área de un cubo de 2 cm. R. $24$\n2. Hallar el área de un cubo de 3 cm. R. $54$\n3. Calcular la arista de un cubo. R. $4$ cm\n\nConstruir:\n1. Construir un triángulo equilátero.\n2. Construir un cuadrado.\n3. Construir un pentágono regular.",
+      ),
+    };
+    const all = items.map((item) => (item.id === group.id ? box : item));
+    const existing = new Set(all.map((item) => item.key));
+    let n = 0;
+    const changes = reconcileBoxReadings(all, () => `novo${++n}`);
+    const created = changes.upserts.filter((item) => item.id.startsWith("novo"));
+    const keys = created.map((item) => item.key);
+    // Nenhuma chave repetida entre as criadas, nem contra as que já existem na execução.
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys.filter((key) => existing.has(key))).toEqual([]);
+    // Os da segunda lista nascem da leitura (a questão do OCR é do primeiro item com o número), com a instrução da lista.
+    const second = created.filter((item) => String(item.mathResult?.latex).includes("Construir"));
+    expect(second.map((item) => item.number)).toEqual(["1", "2", "3"]);
+    for (const item of second) {
+      expect(item.metadata["instruction"]).toBe("Construir:");
+      expect(item.parentKey).toBe(group.key);
+    }
+    // A primeira lista continua com a instrução dela, nas questões do OCR e nas criadas.
+    const firstList = changes.upserts.filter((item) => item.kind === "QUESTION" && item.parentKey === group.key && /^[123]\. (Hallar|Calcular)/.test(item.mathResult?.latex ?? ""));
+    expect(firstList.length).toBe(3);
+    for (const item of firstList) expect(item.metadata["instruction"]).toBe("Calcular:");
+    // A ordem: depois do 3 da primeira lista vêm o 1, o 2 e o 3 da segunda, na ordem em que a visão os leu.
+    const order = [...all.filter((item) => !changes.upserts.some((up) => up.id === item.id)), ...changes.upserts].sort((a, b) => a.sortOrder - b.sortOrder);
+    expect(new Set(order.map((item) => item.sortOrder)).size).toBe(order.length);
+    const read = order.filter((item) => item.kind === "QUESTION" && item.parentKey === group.key && item.mathResult !== null).map((item) => item.mathResult!.latex.slice(0, 12));
+    expect(read.slice(-3)).toEqual(["1. Construir", "2. Construir", "3. Construir"]);
+    expect(read.indexOf("3. Construir")).toBeGreaterThan(read.findIndex((text) => text.startsWith("3. Calcular")));
+    // Repartida uma vez: a segunda passada não cria nada de novo.
+    const again = reconcileBoxReadings(all.map((item) => changes.upserts.find((up) => up.id === item.id) ?? item).concat(created), () => `de-novo`);
+    expect(again.upserts).toEqual([]);
   });
 
   it("repartir: a caixa que continua a da página anterior abre num número alto (p. 122: itens 5 a 10) e é repartida do mesmo jeito", () => {

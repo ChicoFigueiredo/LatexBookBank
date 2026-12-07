@@ -23,10 +23,20 @@ export interface BoxPiece {
   readonly number: number;
   /** O item como a visão o escreveu, com o número na frente. */
   readonly text: string;
+  /**
+   * A lista a que o item pertence: a caixa pode ter duas ("37–40" da página anterior e a lista nova "1–10"), e a
+   * segunda recomeça no 1. 0 é a primeira.
+   */
+  readonly list: number;
+  /** A instrução da lista do item ("Simplificar transformando en producto:"), ou "" quando a lista não tem a sua. */
+  readonly instruction: string;
 }
 
 export interface BoxParse {
-  /** O texto antes do item 1: a instrução do bloco ("Hallar el valor de:"). */
+  /**
+   * A instrução do bloco ("Hallar el valor de:"): o texto antes do primeiro item; sem ele, a primeira que uma
+   * lista seguinte trouxe. Cada item guarda a da lista dele em `BoxPiece.instruction`.
+   */
   readonly instruction: string;
   readonly pieces: readonly BoxPiece[];
   /** Os números que a sequência mostra e a leitura não tem (entre o primeiro e o último lidos). */
@@ -50,7 +60,11 @@ export function parseBoxReading(reading: string, options: { readonly firstMax?: 
   const text = reading.replace(TABLE, "").trim();
   const firstMax = Math.max(3, options.firstMax ?? 3);
   const instruction: string[] = [];
-  const pieces: { number: number; lines: string[] }[] = [];
+  const pieces: { number: number; list: number; lines: string[] }[] = [];
+  /** A instrução de cada lista que recomeça (a da primeira é `instruction`). */
+  const laterInstructions: string[] = [];
+  let pendingInstruction = "";
+  let list = 0;
   const missing: number[] = [];
   const append = (chunk: string): void => {
     if (chunk === "") return;
@@ -76,21 +90,20 @@ export function parseBoxReading(reading: string, options: { readonly firstMax?: 
     }
     // Só abre item o número que é o seguinte da sequência: "2. 5 cm" no meio do enunciado é texto.
     let last = pieces.at(-1)?.number ?? null;
-    const accepted: { at: number; n: number }[] = [];
+    const accepted: { at: number; n: number; restart: boolean }[] = [];
     for (const candidate of candidates) {
       // O primeiro item de um bloco que continua o anterior abre num número alto ("37."): vale se o seguinte vem logo depois.
       const startsRun = last === null && candidate.at === 0 && candidate.n > firstMax && rows.slice(rowIndex + 1, rowIndex + 4).some((next) => leadOf(next) === candidate.n + 1);
       // A caixa com duas listas (os itens 37 a 40 que vêm da página anterior, e a lista nova "1." a "10.") recomeça no 1.
       const restarts = last !== null && last >= 2 && candidate.n === 1 && candidate.at === 0;
       if (!(follows(last, candidate.n, firstMax) || startsRun || restarts) || (last === null && candidate.at !== 0)) continue;
-      accepted.push(candidate);
+      accepted.push({ ...candidate, restart: restarts && !follows(last, candidate.n, firstMax) });
       last = candidate.n;
     }
     if (accepted.length === 0) {
       // "Simplificar transformando en producto:" logo antes do recomeço em 1: é a instrução da lista nova, e não do item anterior.
       if (pieces.length > 0 && /:\s*$/.test(line.trim()) && line.trim().length <= 140 && leadOf(rows[rowIndex + 1] ?? "") === 1) {
-        instruction.length = 0;
-        instruction.push(line.trim());
+        pendingInstruction = line.trim();
         continue;
       }
       append(line.trim());
@@ -100,12 +113,23 @@ export function parseBoxReading(reading: string, options: { readonly firstMax?: 
     for (const [index, cut] of accepted.entries()) {
       const before = pieces.at(-1)?.number;
       if (before !== undefined && cut.n === before + 2) missing.push(before + 1);
-      pieces.push({ number: cut.n, lines: [line.slice(cut.at, accepted[index + 1]?.at ?? line.length).trim()] });
+      if (cut.restart) {
+        list++;
+        laterInstructions[list - 1] = pendingInstruction;
+        pendingInstruction = "";
+      }
+      pieces.push({ number: cut.n, list, lines: [line.slice(cut.at, accepted[index + 1]?.at ?? line.length).trim()] });
     }
   }
+  const first = instruction.join(" ").trim();
   return {
-    instruction: instruction.join(" ").trim(),
-    pieces: pieces.map((piece) => ({ number: piece.number, text: piece.lines.join("\n").trim() })),
+    instruction: first !== "" ? first : (laterInstructions.find((later) => later !== "") ?? ""),
+    pieces: pieces.map((piece) => ({
+      number: piece.number,
+      text: piece.lines.join("\n").trim(),
+      list: piece.list,
+      instruction: piece.list === 0 ? first : (laterInstructions[piece.list - 1] ?? ""),
+    })),
     missing,
     table,
   };
@@ -147,6 +171,14 @@ const withReview = (metadata: ScanItem["metadata"], note: string): Metadata => {
   return { ...metadata, captureReview: typeof known === "string" && known !== "" && !known.includes(note) ? `${known}; ${note}` : note };
 };
 
+/** A chave que ninguém usa ainda (a da execução inteira): repetida, ganha um sufixo, e fica registrada. */
+function uniqueKey(wanted: string, taken: Set<string>): string {
+  let key = wanted;
+  for (let attempt = 2; taken.has(key); attempt++) key = `${wanted}~${attempt}`;
+  taken.add(key);
+  return key;
+}
+
 /** O "R." sem resposta no fim ("R.:"): a página não o tem, a visão o escreveu. */
 const EMPTY_ANSWER = /(?:^|\s)R\s?\.\s*:?\s*$/;
 const ONE_ANSWER = /(?:^|[\s$}])R\s?\.(?=\s|$|[\d$\\(])/g;
@@ -165,6 +197,8 @@ export function reconcileBoxReadings(items: readonly ScanItem[], newId: () => st
   if (groups.length === 0) return { upserts: [], deletedIds: [] };
 
   const next = new Map<string, ScanItem>();
+  // A chave é única na execução (runId, key): as que já existem e as que esta repartição cria não se repetem.
+  const keys = new Set(items.map((item) => item.key));
   let insertions: { readonly item: ScanItem; readonly after: string }[] = [];
   const get = (item: ScanItem): ScanItem => next.get(item.id) ?? item;
 
@@ -206,17 +240,31 @@ export function reconcileBoxReadings(items: readonly ScanItem[], newId: () => st
     const perItemMs = Math.round(result.durationMs / pieces.length);
     // A instrução do bloco vale a que a visão leu; sem ela, fica a do OCR (que pode ser lixo), dita na revisão.
     const instruction = parsed.instruction;
-    const instructionNote =
+    const groupNote =
       instruction === "" && typeof group.metadata["instruction"] === "string" ? "a instrução do bloco veio do OCR (a visão não a leu): confira no recorte" : null;
     let previous: ScanItem | null = null;
+    // Quantas vezes o número já abriu um item nesta caixa: a lista que recomeça no 1 repete os números da primeira.
+    const occurrences = new Map<number, number>();
     for (const piece of pieces) {
-      const child = byNumber.get(piece.number);
+      const occurrence = (occurrences.get(piece.number) ?? 0) + 1;
+      occurrences.set(piece.number, occurrence);
+      // A questão que o OCR segmentou é do primeiro item com aquele número; o da lista seguinte nasce da leitura.
+      const child = occurrence === 1 ? byNumber.get(piece.number) : undefined;
+      // A instrução vale a da lista do item. A primeira lista, sem ela, fica com a do OCR (dita na revisão); a lista
+      // que recomeça e não traz a sua não herda a da primeira: seria a instrução de outro exercício.
+      const instruction = piece.instruction;
+      const firstList = piece.list === 0;
+      const instructionNote =
+        firstList && instruction === "" && typeof group.metadata["instruction"] === "string"
+          ? "a instrução do bloco veio do OCR (a visão não a leu): confira no recorte"
+          : null;
+      const restartNote = firstList || instruction !== "" ? null : "lista que recomeça no 1 sem instrução própria na leitura: confira no recorte";
       const ctx: ReadingContext = { kind: "question", ocr: child?.text ?? "", part: null, lines: null, answerless, number: String(piece.number) };
       const cut = trimInvention(piece.text, ctx);
       const answer = trimAnswer(cut.text, ctx);
       const emptied = EMPTY_ANSWER.test(answer.text) ? withoutAnswer(answer.text) : null;
       const text = emptied ?? answer.text;
-      const notes = [...cut.problems, ...answer.problems, ...(emptied === null ? [] : ['a visão escreveu um "R." sem resposta: tirei']), ...(instructionNote === null ? [] : [instructionNote])];
+      const notes = [...cut.problems, ...answer.problems, ...(emptied === null ? [] : ['a visão escreveu um "R." sem resposta: tirei']), ...(instructionNote === null ? [] : [instructionNote]), ...(restartNote === null ? [] : [restartNote])];
       const problem = readingProblem(text, ctx);
       const usable = problem === null || problem.soft;
       if (problem !== null) notes.push(problem.message + (problem.soft ? "" : child ? "; ficou o texto do OCR" : "; a leitura entra como texto, confira"));
@@ -254,11 +302,11 @@ export function reconcileBoxReadings(items: readonly ScanItem[], newId: () => st
           geoGuard: 1,
           ...(answerless ? { answerless: 1 } : {}),
           ...(answered ? { answerMark: "R." } : {}),
-          ...(instruction !== "" ? { instruction } : typeof group.metadata["instruction"] === "string" ? { instruction: group.metadata["instruction"] } : {}),
+          ...(instruction !== "" ? { instruction } : firstList && typeof group.metadata["instruction"] === "string" ? { instruction: group.metadata["instruction"] } : {}),
           captureReview: ["o OCR não segmentou este item: ele saiu da leitura da caixa, e o recorte é a caixa inteira", ...notes].join("; "),
         };
         const proposed = {
-          key: `QUESTION:${group.pageNumber}:${group.key}:${piece.number}:caja`,
+          key: uniqueKey(`QUESTION:${group.pageNumber}:${group.key}:${piece.number}:caja${occurrence > 1 ? occurrence : ""}`, keys),
           parentKey: group.key,
           kind: "QUESTION" as const,
           originalLabel: `${piece.number}.`,
@@ -313,7 +361,9 @@ export function reconcileBoxReadings(items: readonly ScanItem[], newId: () => st
         const base = get(existing);
         next.set(existing.id, { ...base, metadata: withReview(base.metadata, note) });
       } else {
-        insertions = insertions.map((entry) => (entry.item.number === String(before) ? { ...entry, item: { ...entry.item, metadata: withReview(entry.item.metadata, note) } } : entry));
+        // A questão criada desta caixa com aquele número (a última, se a lista recomeçou): a de outra caixa não é a dela.
+        const at = insertions.findLastIndex((entry) => entry.item.parentKey === group.key && entry.item.number === String(before));
+        insertions = insertions.map((entry, index) => (index === at ? { ...entry, item: { ...entry.item, metadata: withReview(entry.item.metadata, note) } } : entry));
       }
     }
 
@@ -322,7 +372,7 @@ export function reconcileBoxReadings(items: readonly ScanItem[], newId: () => st
     delete metadata["captureReview"];
     delete metadata["missingItems"];
     if (instruction !== "") metadata["instruction"] = instruction;
-    const groupNotes: string[] = instructionNote === null ? [] : [instructionNote];
+    const groupNotes: string[] = groupNote === null ? [] : [groupNote];
     if (missing.length > 0) {
       metadata["missingItems"] = missing.join(",");
       groupNotes.push(`a leitura da caixa não tem os itens ${numbers(missing)}: confira no recorte`);
