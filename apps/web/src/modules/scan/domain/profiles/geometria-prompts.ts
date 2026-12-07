@@ -51,7 +51,7 @@ export function geometriaItemPrompt(number: string | null): string {
 const BOX_COMMON = [
   "Cada item começa pelo seu número impresso, em cinza e miúdo, na margem esquerda (\"1.\", \"2.\", \"3.\"...): escreva UM item por linha, começando por esse número e um ponto, na ordem em que aparecem, sem pular nem juntar itens.",
   "Se o recorte começar num item que não é o 1 (o bloco continua o anterior), comece pelo número que está impresso.",
-  "Se houver uma instrução antes do primeiro item (\"Hallar el valor de:\"), transcreva-a primeiro, numa linha sem número.",
+  "Se a imagem tiver uma frase de instrução impressa antes do primeiro item, transcreva-a primeiro, numa linha sem número; se NÃO houver instrução impressa, não escreva nenhuma e comece direto pelo item.",
   "Transcreva SOMENTE os itens que aparecem inteiros ou cortados na imagem: NÃO continue a numeração além do último item visível e NÃO invente itens, Hipótesis, Tesis, Demostración nem texto de teoria.",
   "A aba vertical \"Ejercicios\", a marca d'água e as figuras NÃO são texto.",
 ];

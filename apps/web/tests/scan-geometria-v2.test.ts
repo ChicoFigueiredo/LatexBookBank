@@ -11,7 +11,7 @@ import { guardCapture } from "@modules/scan/domain/capture-guard";
 import { readingProblem, trimAnswer, trimInvention, unitsOf, type ReadingContext } from "@modules/scan/domain/geometria-capture-guard";
 import { buildLines, type PageModel, type RawPage } from "@modules/scan/domain/page";
 import { captureProfile } from "@modules/scan/domain/profiles";
-import { blockRegions, splitBlocks } from "@modules/scan/domain/profiles/book-baldor-geometria-v1";
+import { blockRegions, caseHeading, splitBlocks } from "@modules/scan/domain/profiles/book-baldor-geometria-v1";
 import { geometriaCajaPrompt, geometriaFichaPrompt } from "@modules/scan/domain/profiles/geometria-prompts";
 import { buildProposal } from "@modules/scan/domain/structure";
 import type { ScanItem } from "@modules/scan/domain/scan-item";
@@ -43,7 +43,7 @@ describe("a trava corta o que a visão inventa além do recorte, e não descarta
     expect(cut.text).toContain("Los cuerpos sólidos tienen tres dimensiones:");
     expect(cut.text).not.toMatch(/Hip[oó]tesis|Tesis|Demostraci/);
     expect(cut.problems).toHaveLength(1);
-    expect(cut.problems[0]).toMatch(/Hipótesis.*não está na página/);
+    expect(cut.problems[0]).toMatch(/Hipótesis.*não é deste recorte/);
   });
 
   it("o subtítulo que o próprio recorte tem não é invenção: a demostración da p. 197 fica inteira", () => {
@@ -146,7 +146,15 @@ describe("a leitura da caixa, partida nos números", () => {
 
   it("o bloco que continua a caixa começa pelo número impresso (até o 3 abre a leitura; fora disso é texto)", () => {
     expect(parseBoxReading("2. Segundo item largo\n3. Tercer item largo").pieces.map((piece) => piece.number)).toEqual([2, 3]);
-    expect(parseBoxReading("7. Séptimo item largo\n8. Octavo").pieces).toHaveLength(0);
+    // O número alto abre a leitura só se o seguinte vem logo depois (a caixa que continua a da página anterior).
+    expect(parseBoxReading("7. Séptimo item largo\n8. Octavo").pieces).toHaveLength(2);
+    expect(parseBoxReading("7. Séptimo item largo\nOtra frase del mismo trozo").pieces).toHaveLength(0);
+    // A caixa que traz os itens 37 a 40 da página anterior e uma lista nova de 1 a 3 (p. 372): as duas listas saem, e a
+    // instrução da lista nova não cola no item 40.
+    const twoLists = parseBoxReading("37. $\\frac{a}{b} = 1$\n38. $\\cos 50 = 2$\n39. $\\sen 60 = 3$\n40. $\\sen 35 = 4$\n\nSimplificar transformando en producto:\n1. $sen(30 + x)$ R. $cos x$\n2. $sen(45 + x)$ R. $\\sqrt{2} sen x$\n3. $cos(45 + x)$ R. $\\sqrt{2} cos x$");
+    expect(twoLists.pieces.map((piece) => piece.number)).toEqual([37, 38, 39, 40, 1, 2, 3]);
+    expect(twoLists.pieces[3]!.text).not.toMatch(/Simplificar/);
+    expect(twoLists.instruction).toBe("Simplificar transformando en producto:");
     expect(parseBoxReading("7. Séptimo item largo\n8. Octavo", { firstMax: 7 }).pieces).toHaveLength(2);
   });
 
@@ -228,6 +236,16 @@ describe("o perfil v2: a caixa de exercícios vai inteira à visão", () => {
     expect(regions.map((region) => region.role)).toEqual(regions.map((_, i) => (i === 0 ? "PRIMARY" : "CONTINUATION")));
   });
 
+  it("o OCR que leu poucas linhas não faz o corte cair entre duas linhas do mesmo item (p. 122)", () => {
+    // y em pt: "5." (19), "6." (57), "lados homólogos." (60), "8." (103), "establecer" (100): o vão de 3 pt é de um item só.
+    const ys = [19, 57, 60, 100, 103];
+    const loose = splitBlocks(15, 140, ys, 48);
+    expect(loose.map(([, end]) => end)).toContain(58.5);
+    const careful = splitBlocks(15, 140, ys, 48, 7);
+    expect(careful.map(([, end]) => end)).not.toContain(58.5);
+    for (const [a, b] of careful) expect(b - a).toBeLessThanOrEqual(48 * 1.2 + 0.01);
+  });
+
   it("a ficha do guia pede o prompt da ficha e não tem resposta", () => {
     const guide = [fixture(100), ...Array.from({ length: 396 }, (_, i) => buildLines({ pageNumber: 101 + i, width: 108, height: 160.08, spans: [{ text: "Texto del cuerpo del libro de geometría", x0: 14, x1: 60, baseline: 40, size: 2, fontName: "GlyphLessFont", endsLine: false }], graphics: [] })), fixture(497), fixture(498), fixture(500), fixture(502)];
     const sheets = scanItems(guide).filter((item) => item.kind === "EXERCISE_GROUP" && item.pageNumber >= 497);
@@ -288,6 +306,46 @@ describe("o perfil v2: a caixa de exercícios vai inteira à visão", () => {
     expect(new Set(order.map((item) => item.sortOrder)).size).toBe(order.length);
     const numbers = order.filter((item) => item.kind === "QUESTION" && item.parentKey === group.key).map((item) => Number(item.number));
     expect(numbers).toEqual([...numbers].sort((a, b) => a - b));
+  });
+
+  it("repartir: a caixa que continua a da página anterior abre num número alto (p. 122: itens 5 a 10) e é repartida do mesmo jeito", () => {
+    const box = {
+      ...group,
+      mathResult: reading("5. Si $\\angle A = 1R$, demostrar que $\\triangle ABE \\sim \\triangle ACD$.\n6. Si $\\overline{EA} \\perp \\overline{AC}$, demostrar que $\\triangle ABE \\sim \\triangle CDB$.\n7. Si $\\overline{CA} \\perp \\overline{AD}$, demostrar que $\\triangle ABD \\sim \\triangle ACD$.\n8. Si tenemos: $\\angle A = 1R$."),
+    };
+    let n = 0;
+    const changes = reconcileBoxReadings(items.map((item) => (item.id === group.id ? box : item)), () => `novo${++n}`);
+    const updated = changes.upserts.find((item) => item.id === group.id)!;
+    expect(String(updated.metadata["captureReview"] ?? "")).not.toMatch(/nenhum item numerado/);
+    const read = changes.upserts.filter((item) => item.kind === "QUESTION" && item.mathResult !== null).map((item) => item.number);
+    expect(read).toEqual(expect.arrayContaining(["5", "6", "7", "8"]));
+  });
+
+  it("repartir: a ficha só de figuras (p. 624) não vira item: a visão leu valores soltos do desenho", () => {
+    const sheet = { ...group, metadata: { ...group.metadata, answerless: 1 }, mathResult: reading("4. $2.5$\n5.\n\n1. $12 \\text{ cm}$\n2. $30 \\text{ cm}$\n3. $18 \\text{ cm}$") };
+    let n = 0;
+    const changes = reconcileBoxReadings(items.map((item) => (item.id === group.id ? sheet : item)), () => `novo${++n}`);
+    expect(changes.upserts.filter((item) => item.id.startsWith("novo"))).toEqual([]);
+    expect(changes.upserts.every((item) => item.kind !== "QUESTION" || item.mathResult === null)).toBe(true);
+    expect(String(changes.upserts.find((item) => item.id === group.id)!.metadata["captureReview"])).toMatch(/só tem figuras/);
+  });
+
+  it("repartir: a tabela de respostas que a visão leu como itens (p. 391) não vira item", () => {
+    const table = { ...group, mathResult: reading("Hallar las áreas de los triángulos.\n1. $310.68$ R. 405\n2. $28.5$ R. 1,655\n3. 345 R. 345\n4. 2,590 R. 2,590") };
+    let n = 0;
+    const changes = reconcileBoxReadings(items.map((item) => (item.id === group.id ? table : item)), () => `novo${++n}`);
+    expect(changes.upserts.filter((item) => item.id.startsWith("novo"))).toEqual([]);
+    expect(String(changes.upserts.find((item) => item.id === group.id)!.metadata["captureReview"])).toMatch(/tabela de respostas/);
+  });
+
+  it("repartir: a instrução da visão vale mais que a do OCR; sem ela, a do OCR fica dita como tal", () => {
+    const withInstruction = { ...group, metadata: { ...group.metadata, instruction: "En el ndiente de acuerdo" }, mathResult: reading("Hallar el valor de:\n1. Un cubo de arista 2 cm. R. $24$\n2. Un cubo de arista 3 cm. R. $54$") };
+    const a = reconcileBoxReadings(items.map((item) => (item.id === group.id ? withInstruction : item)), () => "x");
+    expect(a.upserts.find((item) => item.id === group.id)!.metadata["instruction"]).toBe("Hallar el valor de:");
+    expect(a.upserts.find((item) => item.id === children[0]!.id)!.metadata["instruction"]).toBe("Hallar el valor de:");
+    const without = { ...withInstruction, mathResult: reading("1. Un cubo de arista 2 cm. R. $24$\n2. Un cubo de arista 3 cm. R. $54$") };
+    const b = reconcileBoxReadings(items.map((item) => (item.id === group.id ? without : item)), () => "y");
+    expect(String(b.upserts.find((item) => item.id === group.id)!.metadata["captureReview"])).toMatch(/instrução do bloco veio do OCR/);
   });
 
   it("repartir: a leitura da caixa que é tabela de respostas não vira item", () => {
@@ -409,5 +467,28 @@ describe("a visão lê a 600 dpi só quem pede", () => {
     const { dpis } = await run([plain]);
     expect(dpis.length).toBeGreaterThan(0);
     expect(dpis.every((dpi) => dpi === 200)).toBe(true);
+  });
+});
+
+describe("os títulos: o vocabulário do próprio livro, e título duvidoso fica em revisão", () => {
+  it("o caso lido como está impresso: ordinal ou romano, e o teorema que vem junto", () => {
+    expect(caseHeading("SEGUNDO CASO. TEOREMA 22")).toBe("Segundo caso. Teorema 22");
+    expect(caseHeading("PRIMER CASO.")).toBe("Primer caso");
+    expect(caseHeading("CASO II")).toBe("Caso II");
+    expect(caseHeading("CASO XIV")).toBeNull();
+    expect(caseHeading("Casos de semejanza de triángulos")).toBeNull();
+    expect(caseHeading("DÉCIMO CASO")).toBeNull();
+  });
+
+  it("p. 72: o SEGUNDO CASO. TEOREMA 22 vira o título, sem o lixo do desenho que o OCR leu na linha de cima", () => {
+    const section = buildProposal([fixture(72)], profile).items.filter((item) => item.kind === "SECTION").find((item) => /caso/i.test(item.title ?? ""));
+    expect(section?.title).toBe("Segundo caso. Teorema 22");
+  });
+
+  it("título com sinal solto do OCR entra em revisão, e não como certo", () => {
+    const sections = buildProposal([fixture(14), fixture(15), fixture(16)], profile).items.filter((item) => item.kind === "SECTION");
+    for (const section of sections) {
+      if (section.title !== null && !/duvidoso/.test(String(section.metadata["captureReview"] ?? ""))) expect(section.title).not.toMatch(/[)|=\\\][(<>{}]/);
+    }
   });
 });

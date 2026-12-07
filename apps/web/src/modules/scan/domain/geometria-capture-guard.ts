@@ -172,7 +172,7 @@ export function trimInvention(ready: string, ctx: ReadingContext): Trimmed {
     const key = ctx.kind === "content" ? subheadKey(unit.text) : null;
     if (key !== null && !(kept.length === 0 && key === ctx.part) && !ocrHas(ctx.ocr, key)) {
       const label = SUBHEADS.find((head) => head.key === key)?.label ?? key;
-      problems.push(`a visão continuou depois do recorte: apareceu "${label}", que não está na página; cortei daí`);
+      problems.push(`a visão continuou depois do recorte: apareceu "${label}", que não é deste recorte (o OCR dele não o tem); cortei daí`);
       break;
     }
     const words = wordsIn(unit.text);
@@ -256,6 +256,6 @@ export function readingProblem(text: string, ctx: ReadingContext): ReadingProble
     const confirmed = long.filter((word) => bag.has(word)).length;
     if (confirmed / long.length < 0.2) return hard(`a leitura da visão confirma só ${confirmed} das ${long.length} palavras longas do OCR: leu outro trecho`);
   }
-  if (novel.length >= 4 && novel.length >= own.length * 0.12) return { message: `a leitura da visão tem palavras que nem o OCR nem o livro confirmam (${novel.slice(0, 4).join(", ")}): confira no recorte`, soft: true };
+  if (novel.length >= 5 && novel.length >= own.length * 0.2) return { message: `a leitura da visão tem palavras que nem o OCR nem o livro confirmam (${novel.slice(0, 4).join(", ")}): confira no recorte`, soft: true };
   return null;
 }

@@ -59,8 +59,13 @@ export function parseBoxReading(reading: string, options: { readonly firstMax?: 
     else instruction.push(chunk);
   };
 
-  for (const line of text.split("\n")) {
-    if (line.trim() === "") continue;
+  const rows = text.split("\n").filter((line) => line.trim() !== "");
+  /** O número que abre a linha, ou null. */
+  const leadOf = (line: string): number | null => {
+    const lead = LEAD.exec(line);
+    return lead ? Number.parseInt(lead[1]!, 10) : null;
+  };
+  for (const [rowIndex, line] of rows.entries()) {
     const masked = maskMath(line);
     const candidates: { at: number; n: number }[] = [];
     const lead = LEAD.exec(line);
@@ -73,11 +78,21 @@ export function parseBoxReading(reading: string, options: { readonly firstMax?: 
     let last = pieces.at(-1)?.number ?? null;
     const accepted: { at: number; n: number }[] = [];
     for (const candidate of candidates) {
-      if (!follows(last, candidate.n, firstMax) || (last === null && candidate.at !== 0)) continue;
+      // O primeiro item de um bloco que continua o anterior abre num número alto ("37."): vale se o seguinte vem logo depois.
+      const startsRun = last === null && candidate.at === 0 && candidate.n > firstMax && rows.slice(rowIndex + 1, rowIndex + 4).some((next) => leadOf(next) === candidate.n + 1);
+      // A caixa com duas listas (os itens 37 a 40 que vêm da página anterior, e a lista nova "1." a "10.") recomeça no 1.
+      const restarts = last !== null && last >= 2 && candidate.n === 1 && candidate.at === 0;
+      if (!(follows(last, candidate.n, firstMax) || startsRun || restarts) || (last === null && candidate.at !== 0)) continue;
       accepted.push(candidate);
       last = candidate.n;
     }
     if (accepted.length === 0) {
+      // "Simplificar transformando en producto:" logo antes do recomeço em 1: é a instrução da lista nova, e não do item anterior.
+      if (pieces.length > 0 && /:\s*$/.test(line.trim()) && line.trim().length <= 140 && leadOf(rows[rowIndex + 1] ?? "") === 1) {
+        instruction.length = 0;
+        instruction.push(line.trim());
+        continue;
+      }
       append(line.trim());
       continue;
     }
@@ -117,6 +132,12 @@ export const isUnreconciledBox = (item: ScanItem): boolean =>
 /** A caixa lida pela visão: o grupo alvo da passada de reconhecimento (`geometria-caja`, `geometria-ficha`). */
 export const isBoxGroup = (item: Pick<ScanItem, "kind" | "metadata">): boolean => item.kind === "EXERCISE_GROUP" && item.metadata["boxRead"] !== undefined;
 
+/** O "item" é só número: "3. 345 R. 345" — uma célula de tabela de respostas, e não um exercício. */
+const numericOnly = (text: string): boolean => text.replace(/^\s*\d{1,3}\s*[.)]/, "").replace(/\bR\s?\./g, " ").replace(/[$\s]/g, "").replace(/[\d.,]/g, "") === "";
+
+/** O item tem enunciado em texto (e não só números e símbolos de um desenho). */
+const hasStatement = (text: string): boolean => /\p{L}{4,}/u.test(text.replace(/\$\$[\s\S]*?\$\$|\$[^$]*\$/g, " ").replace(/^\s*\d{1,3}\s*[.)]/, ""));
+
 const numbers = (list: readonly number[]): string => list.join(", ");
 
 type Metadata = Record<string, string | number | readonly string[]>;
@@ -153,34 +174,49 @@ export function reconcileBoxReadings(items: readonly ScanItem[], newId: () => st
     const byNumber = new Map(children.filter((child) => child.number !== null).map((child) => [Number.parseInt(child.number!, 10), child]));
     const answerless = group.metadata["answerless"] === 1;
     const ready = withLatexSymbols(modelLatex(result.latex));
-    const parsed = parseBoxReading(ready);
+    // A caixa que continua a da página anterior abre num número alto ("5. Demostrar…"): sem nenhum item no começo,
+    // vale o primeiro número que abre uma linha, e a sequência dali em diante é conferida do mesmo jeito.
+    const first = parseBoxReading(ready);
+    const parsed = first.table || first.pieces.length > 0 ? first : parseBoxReading(ready, { firstMax: 999 });
 
-    if (parsed.table || parsed.pieces.length === 0) {
-      const why = parsed.table
+    // A ficha de figuras (nenhum enunciado em texto): o que a visão leu são valores soltos do desenho ("4. $2.5$"), não itens.
+    const pieces = answerless ? parsed.pieces.filter((piece) => hasStatement(piece.text)) : parsed.pieces;
+    const onlyFigures = answerless && parsed.pieces.length > 0 && pieces.length === 0;
+    // A tabela de respostas que a visão leu como itens ("3. 345 R. 345"): células de número, e nenhum enunciado.
+    const isTable = parsed.table || (pieces.length >= 3 && pieces.filter((piece) => numericOnly(piece.text)).length >= pieces.length * 0.6);
+
+    if (isTable || pieces.length === 0) {
+      const why = isTable
         ? "a caixa é uma tabela de respostas, fora do escopo: nenhum item foi lido"
-        : "a visão não leu nenhum item numerado na caixa: os itens ficam com o texto do OCR";
+        : onlyFigures
+          ? "a ficha só tem figuras (a visão leu apenas valores soltos do desenho): fora do escopo, nenhum item foi criado"
+          : "a visão não leu nenhum item numerado na caixa: os itens ficam com o texto do OCR";
       next.set(group.id, { ...group, metadata: { ...withReview(group.metadata, why), boxReconciled: 1 } });
       for (const child of children) {
         // A leitura da caixa não deu itens: o item volta à fila da visão item a item.
-        next.set(child.id, { ...child, needsMath: parsed.table ? child.needsMath : true, metadata: withReview(child.metadata, why) });
+        next.set(child.id, { ...child, needsMath: isTable || onlyFigures ? child.needsMath : true, metadata: withReview(child.metadata, why) });
       }
       continue;
     }
 
-    const read = new Set(parsed.pieces.map((piece) => piece.number));
-    const last = parsed.pieces.at(-1)!.number;
+    const read = new Set(pieces.map((piece) => piece.number));
+    const last = pieces.at(-1)!.number;
     const missing = [...new Set([...parsed.missing, ...[...byNumber.keys()].filter((n) => n > last && !read.has(n))])].sort((a, b) => a - b);
 
-    const perItemMs = Math.round(result.durationMs / parsed.pieces.length);
+    const perItemMs = Math.round(result.durationMs / pieces.length);
+    // A instrução do bloco vale a que a visão leu; sem ela, fica a do OCR (que pode ser lixo), dita na revisão.
+    const instruction = parsed.instruction;
+    const instructionNote =
+      instruction === "" && typeof group.metadata["instruction"] === "string" ? "a instrução do bloco veio do OCR (a visão não a leu): confira no recorte" : null;
     let previous: ScanItem | null = null;
-    for (const piece of parsed.pieces) {
+    for (const piece of pieces) {
       const child = byNumber.get(piece.number);
       const ctx: ReadingContext = { kind: "question", ocr: child?.text ?? "", part: null, lines: null, answerless, number: String(piece.number) };
       const cut = trimInvention(piece.text, ctx);
       const answer = trimAnswer(cut.text, ctx);
       const emptied = EMPTY_ANSWER.test(answer.text) ? withoutAnswer(answer.text) : null;
       const text = emptied ?? answer.text;
-      const notes = [...cut.problems, ...answer.problems, ...(emptied === null ? [] : ['a visão escreveu um "R." sem resposta: tirei'])];
+      const notes = [...cut.problems, ...answer.problems, ...(emptied === null ? [] : ['a visão escreveu um "R." sem resposta: tirei']), ...(instructionNote === null ? [] : [instructionNote])];
       const problem = readingProblem(text, ctx);
       const usable = problem === null || problem.soft;
       if (problem !== null) notes.push(problem.message + (problem.soft ? "" : child ? "; ficou o texto do OCR" : "; a leitura entra como texto, confira"));
@@ -198,6 +234,7 @@ export function reconcileBoxReadings(items: readonly ScanItem[], newId: () => st
         delete metadata["notSegmented"];
         if (usable) delete metadata["captureReview"];
         if (answered) metadata["answerMark"] = "R.";
+        if (instruction !== "") metadata["instruction"] = instruction;
         const updated: ScanItem = {
           ...base,
           mathResult: base.reviewedLatex === null && base.reviewedText === null ? mathResult : base.mathResult,
@@ -217,7 +254,7 @@ export function reconcileBoxReadings(items: readonly ScanItem[], newId: () => st
           geoGuard: 1,
           ...(answerless ? { answerless: 1 } : {}),
           ...(answered ? { answerMark: "R." } : {}),
-          ...(typeof group.metadata["instruction"] === "string" ? { instruction: group.metadata["instruction"] } : {}),
+          ...(instruction !== "" ? { instruction } : typeof group.metadata["instruction"] === "string" ? { instruction: group.metadata["instruction"] } : {}),
           captureReview: ["o OCR não segmentou este item: ele saiu da leitura da caixa, e o recorte é a caixa inteira", ...notes].join("; "),
         };
         const proposed = {
@@ -281,17 +318,17 @@ export function reconcileBoxReadings(items: readonly ScanItem[], newId: () => st
     }
 
     // O que o OCR disse que faltava (a sequência dos números que ele leu) vale menos que a leitura da caixa.
-    const metadata: Metadata = { ...group.metadata, boxReconciled: 1, boxItems: parsed.pieces.length };
+    const metadata: Metadata = { ...group.metadata, boxReconciled: 1, boxItems: pieces.length };
     delete metadata["captureReview"];
     delete metadata["missingItems"];
-    if (parsed.instruction !== "" && typeof metadata["instruction"] !== "string") metadata["instruction"] = parsed.instruction;
-    const groupNotes: string[] = [];
+    if (instruction !== "") metadata["instruction"] = instruction;
+    const groupNotes: string[] = instructionNote === null ? [] : [instructionNote];
     if (missing.length > 0) {
       metadata["missingItems"] = missing.join(",");
       groupNotes.push(`a leitura da caixa não tem os itens ${numbers(missing)}: confira no recorte`);
     }
     const reviewed: Metadata = groupNotes.length > 0 ? { ...withReview(metadata, groupNotes.join("; ")) } : metadata;
-    next.set(group.id, { ...get(group), metadata: reviewed, evidence: [...group.evidence, `a visão leu a caixa inteira e a repartiu em ${parsed.pieces.length} itens`, ...groupNotes] });
+    next.set(group.id, { ...get(group), metadata: reviewed, evidence: [...group.evidence, `a visão leu a caixa inteira e a repartiu em ${pieces.length} itens`, ...groupNotes] });
   }
 
   return placed(items, next, insertions);

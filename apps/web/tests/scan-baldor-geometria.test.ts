@@ -460,6 +460,40 @@ describe.skipIf(OCR_PDF === "" || !existsSync(OCR_PDF))("a Geometría de Baldor 
     // As tabelas T-nn e os repasos R-nn não entram.
     expect(items.some((item) => item.pageNumber >= 431 && item.pageNumber <= 492)).toBe(false);
   });
+
+  it("v2: a caixa de cada um dos 145 grupos vai inteira à visão, a 600 dpi, e os títulos melhoram sem inventar", { timeout: 600_000 }, async () => {
+    const pdf = await new PdfjsDocumentReader().open(new Uint8Array(readFileSync(OCR_PDF)));
+    const pages: PageModel[] = [];
+    try {
+      for (let n = 1; n <= pdf.pageCount; n++) {
+        const raw = await pdf.readPage(n);
+        const colors = profile.pixelGraphics!;
+        const pixels = await pdf.readPixels!(n, colors.dpi);
+        pages.push(buildLines({ ...raw, graphics: [...raw.graphics, ...colors.analyze(pixels, raw)] }));
+      }
+    } finally {
+      await pdf.close();
+    }
+    const { items } = buildProposal(pages, profile);
+    const groups = items.filter((item) => item.kind === "EXERCISE_GROUP");
+    expect(groups).toHaveLength(145);
+    for (const group of groups) {
+      expect(group.needsMath).toBe(true);
+      expect(group.metadata["boxRead"]).toBe(1);
+      expect(group.metadata["visionDpi"]).toBe(600);
+      expect(["geometria-caja", "geometria-ficha"]).toContain(group.metadata["visionPrompt"]);
+    }
+    // As caixas do corpo vão em blocos de até 0,3 da página, as fichas do guia em blocos de até 0,5 (mais a folga do corte entre linhas).
+    for (const group of groups) for (const region of group.regions) expect(region.box.height).toBeLessThanOrEqual(0.6);
+    expect(groups.reduce((n, group) => n + group.regions.length, 0)).toBe(437);
+    // As questões que o OCR segmentou só vão sozinhas à visão quando a leitura da caixa falha.
+    expect(items.filter((item) => item.kind === "QUESTION" && item.needsMath)).toHaveLength(0);
+    const sections = items.filter((item) => item.kind === "SECTION");
+    expect(sections).toHaveLength(410);
+    // v1: 175 sem título. O vocabulário do próprio livro ("Segundo caso. Teorema 22") recupera alguns; o resto fica em revisão.
+    expect(sections.filter((item) => item.title === null).length).toBeLessThanOrEqual(171);
+    expect(sections.filter((item) => item.title !== null && /[)|=\\[\](<>{}]/.test(item.title) && !/duvidoso/.test(String(item.metadata["captureReview"] ?? "")))).toEqual([]);
+  });
 });
 
 function romanOf(value: number): string {

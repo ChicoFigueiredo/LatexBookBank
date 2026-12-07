@@ -442,27 +442,35 @@ export function columnRegions(slices: ReadonlyMap<number, Extent>, geometry: Rea
  * Onde cortar a faixa de uma caixa que não cabe numa leitura só: nos vãos entre as linhas que o OCR leu, para não
  * partir um item ao meio. Cada bloco tem no máximo `maxHeight` (a visão lê melhor um recorte de poucos itens);
  * o corte é o meio do maior vão que cai na parte final do bloco, e, sem linha nenhuma ali, a 90% do máximo.
+ *
+ * Com `minGap`, só vale como vão o espaço de pelo menos essa altura (uns dois espaços de linha): o OCR que leu só
+ * algumas linhas da página deixa "vãos" de uma linha para outra do mesmo item, e cortar ali parte o enunciado. A
+ * procura então vai até 1,2 vez o máximo, que é o que o bloco aguenta sem ficar grande demais.
  */
-export function splitBlocks(y0: number, y1: number, ys: readonly number[], maxHeight: number): [number, number][] {
+export function splitBlocks(y0: number, y1: number, ys: readonly number[], maxHeight: number, minGap = 0): [number, number][] {
   const sorted = [...ys].sort((a, b) => a - b);
   const out: [number, number][] = [];
   let start = y0;
   while (y1 - start > maxHeight * 1.2) {
-    const lo = start + maxHeight * 0.55;
-    const hi = start + maxHeight;
-    let best: number | null = null;
-    let bestGap = 0;
     const lines = sorted.filter((y) => y >= start);
-    for (let i = 0; i + 1 < lines.length; i++) {
-      const a = lines[i]!;
-      const b = lines[i + 1]!;
-      const mid = (a + b) / 2;
-      if (mid >= lo && mid <= hi && b - a > bestGap) {
-        best = mid;
-        bestGap = b - a;
+    const pick = (lo: number, hi: number, least: number): number | null => {
+      let best: number | null = null;
+      let bestGap = 0;
+      for (let i = 0; i + 1 < lines.length; i++) {
+        const a = lines[i]!;
+        const b = lines[i + 1]!;
+        const mid = (a + b) / 2;
+        if (mid >= lo && mid <= hi && b - a >= least && b - a > bestGap) {
+          best = mid;
+          bestGap = b - a;
+        }
       }
-    }
-    const cut = best ?? start + maxHeight * 0.9;
+      return best;
+    };
+    const cut =
+      (minGap > 0 ? pick(start + maxHeight * 0.45, start + maxHeight * 1.2, minGap) : null) ??
+      pick(start + maxHeight * 0.55, start + maxHeight, 0) ??
+      start + maxHeight * 0.9;
     out.push([start, cut]);
     start = cut;
   }
@@ -482,7 +490,7 @@ export function blockRegions(extents: ReadonlyMap<number, Extent>, ys: ReadonlyM
     if (!page || !extent) continue;
     const x0 = Math.min(extent.x0, page.left) - COLUMN_PAD;
     const x1 = Math.max(extent.x1, page.right) + COLUMN_PAD;
-    for (const [y0, y1] of splitBlocks(extent.y0, extent.y1, ys.get(pageNumber) ?? [], page.height * maxFraction)) {
+    for (const [y0, y1] of splitBlocks(extent.y0, extent.y1, ys.get(pageNumber) ?? [], page.height * maxFraction, page.step * 1.8)) {
       regions.push({ pageNumber, box: toNormalizedBox({ x0, x1, y0, y1 }, page), role: regions.length === 0 ? "PRIMARY" : "CONTINUATION" });
     }
   }
@@ -500,6 +508,29 @@ export const itemAnchor = (text: string): number | null => {
   const match = ITEM_ANCHOR.exec(text);
   return match ? Number.parseInt(match[1]!, 10) : null;
 };
+
+const ORDINALS = ["primer", "primero", "segundo", "tercer", "tercero", "cuarto", "quinto"];
+
+/**
+ * O título de um caso ("SEGUNDO CASO. TEOREMA 22", "CASO II"), do vocabulário do próprio livro: o ordinal ou o numeral
+ * romano e a palavra "caso", e o "TEOREMA N" que vem junto. Só o que está impresso; nada é completado.
+ */
+export function caseHeading(raw: string): string | null {
+  const text = fold(raw.replace(/^[^\p{L}]+/u, "")).replace(/\s+/g, " ").trim();
+  const ordinal = /^(\p{L}+)\s+CASO\b\.?\s*(.*)$/iu.exec(text);
+  const roman = /^CASO\s+(I{1,3}|IV|V)\b\.?\s*(.*)$/i.exec(text);
+  let head: string;
+  let rest: string;
+  if (ordinal && ORDINALS.includes(ordinal[1]!.toLowerCase())) {
+    head = `${ordinal[1]![0]!.toUpperCase()}${ordinal[1]!.slice(1).toLowerCase()} caso`;
+    rest = ordinal[2] ?? "";
+  } else if (roman) {
+    head = `Caso ${roman[1]!.toUpperCase()}`;
+    rest = roman[2] ?? "";
+  } else return null;
+  const theorem = /^TEOREMAS?\s*(\d{1,3})\b/i.exec(rest.trim());
+  return theorem ? `${head}. Teorema ${theorem[1]}` : head;
+}
 
 const REVIEW_TITLE_NOTE = "título do medalhão não lido ou não confirmado pelo vocabulário do livro: confira no recorte";
 
@@ -560,6 +591,11 @@ export function buildItems(pages: readonly PageModel[]): DraftItem[] {
     if ((text.match(/\p{L}/gu) ?? []).length < 3 && !open.lost) return;
     // Letras soltas da marca d'água ("ye / TE. / A / RL"): sem uma palavra de 3 letras, sem dígito e sem sinal, não há texto nem fórmula.
     if (!open.lost && !/\p{L}{3}/u.test(text) && !/[\d=+<>]/.test(text)) return;
+    // O mesmo com uma ou outra palavra de 3 letras no meio ("AN SEA TN TU AL LN"): quase só fragmentos, nenhuma palavra de 4 letras.
+    if (!open.lost && !/[\d=+<>]/.test(text)) {
+      const tokens = text.match(/\p{L}+/gu) ?? [];
+      if (tokens.length >= 6 && tokens.filter((token) => token.length >= 4).length < tokens.length * 0.2) return;
+    }
     let expected = 0;
     for (const [pageNumber, extent] of open.slices) expected += (extent.y1 - extent.y0) / (open.steps.get(pageNumber) ?? 4);
     // O primeiro trecho da seção que começa em minúscula, em travessão ou em vírgula: a frase perdeu o começo (o enunciado em negrito, que o OCR lê mal).
@@ -896,11 +932,15 @@ export function buildItems(pages: readonly PageModel[]): DraftItem[] {
       if (line.y < skipAbove || used.has(line)) return false;
       const text = line.text.trim();
       // O título é versal: "TEOREMA 31" (com dígito, que `isCaps` recusa), e não a frase "Teorema de Tales. Si varias…".
-      return text.length <= 90 && (isCaps(text) || (theoremHeading(text) !== null && text.length <= 40 && text === text.toUpperCase()));
+      return text.length <= 90 && (isCaps(text) || caseHeading(text) !== null || (theoremHeading(text) !== null && text.length <= 40 && text === text.toUpperCase()));
     };
     for (const medal of read.medals) {
       const cy = (medal.y0 + medal.y1) / 2;
-      const candidates = read.lines.filter((line) => line.y >= cy - read.height * 0.016 && line.y <= cy + read.height * 0.02 && titleLine(line));
+      // O versal vermelho fica ao lado do medalhão, às vezes acima do centro dele (títulos de duas linhas): a janela
+      // sobe até ~9 pt, e vale o grupo de linhas em versal mais próximo do centro.
+      const window = read.lines.filter((line) => line.y >= cy - read.height * 0.056 && line.y <= cy + read.height * 0.02 && titleLine(line));
+      const nearest = [...window].sort((a, b) => Math.abs(a.y - cy) - Math.abs(b.y - cy))[0];
+      const candidates = nearest === undefined ? [] : window.filter((line) => Math.abs(line.y - nearest.y) <= read.step * 1.7 || Math.abs(line.y - cy) <= read.height * 0.016);
       const consumed: OcrLine[] = [];
       for (const line of candidates) consumed.push(line);
       let next = consumed.at(-1);
@@ -913,7 +953,8 @@ export function buildItems(pages: readonly PageModel[]): DraftItem[] {
       }
       for (const line of consumed) used.add(line);
       const raw = consumed.map((line) => line.text.replace(/^[^\p{L}]+/u, "")).join(" ");
-      starts.push({ y: cy - read.step * 0.9, title: null, raw, consumed, heading: raw ? theoremHeading(raw) : null, medal: true });
+      const top = consumed.length > 0 ? Math.min(cy, ...consumed.map((line) => line.y)) : cy;
+      starts.push({ y: top - read.step * 0.9, title: null, raw, consumed, heading: raw ? theoremHeading(raw) : null, medal: true });
     }
     // O título de teorema sem medalhão (a cor não o achou): "TEOREMA 17" em versal no meio da página.
     for (const line of read.lines) {
@@ -937,13 +978,19 @@ export function buildItems(pages: readonly PageModel[]): DraftItem[] {
         const rest = start.raw.replace(/^\S+\s*\d*\s*/, "").trim();
         if (rest !== "" && isCaps(rest)) title = cleanTitle(start.raw);
         else if (start.heading.number === null) notes.push("número do teorema não lido pelo OCR");
+      } else if (start.consumed.some((line) => caseHeading(line.text) !== null)) {
+        // "SEGUNDO CASO. TEOREMA 22", "CASO II": o vocabulário do próprio livro, lido como está impresso. Só a linha do
+        // caso vale: o que o OCR leu na linha de cima ("AABC=AA'B'C", do desenho) não é título.
+        title = caseHeading(start.consumed.find((line) => caseHeading(line.text) !== null)!.text);
       } else if (start.raw !== "") {
         const clean = cleanTitle(start.raw);
         const reading = titleReading(clean, vocabulary);
-        if (reading.credible) title = clean;
-        else if (reading.doubtful) {
+        // Título certo é título em que o livro confirma todas as palavras e o OCR não deixou sinal solto dentro dele.
+        const stray = /[)|=\\\][(<>{}]/.test(clean);
+        if (reading.credible && reading.unknown.length === 0 && !stray) title = clean;
+        else if (reading.credible || reading.doubtful) {
           title = clean;
-          notes.push(`título duvidoso (${reading.unknown.join(", ")}): confira`);
+          notes.push(`título duvidoso (${stray ? "sinal solto do OCR" : reading.unknown.join(", ")}): confira`);
         } else notes.push(`título lido pelo OCR ("${start.raw.slice(0, 50)}") não confere com o vocabulário do livro: fica sem título`);
       } else notes.push(REVIEW_TITLE_NOTE);
       const key = uniqueKey(`SECTION:${read.pageNumber}:${++sectionCount}`);
@@ -1123,7 +1170,10 @@ export function buildItems(pages: readonly PageModel[]): DraftItem[] {
     });
 
     const answered = g.items.filter((item) => findAnswerMark(item.texts.join(" ")) !== null).length;
-    const printsAnswers = answered >= 2 && answered >= g.items.length * 0.4;
+    // Só a ficha do guia sabe que não tem resposta. O corpo do livro imprime "R." em coluna vermelha que o OCR quase não
+    // lê (trigonometria: nenhum "R." lido e todos impressos): a ausência no OCR não prova que a página não tem, e a
+    // visão, que lê a caixa com o prompt "R. só onde está impresso", é quem decide.
+    const printsAnswers = g.lessonPages === undefined || (answered >= 2 && answered >= g.items.length * 0.4);
     for (const item of [...g.items].sort((a, b) => a.number - b.number)) {
       const text = item.texts.join("\n");
       const mark = findAnswerMark(text.replace(/\s+/g, " ")) !== null;
