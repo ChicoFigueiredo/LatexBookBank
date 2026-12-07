@@ -160,6 +160,8 @@ describe("o número de quatro algarismos (vol. 10, capítulos XIV a XVI)", () =>
     ]);
     expect(resolutions[0]!.text).not.toContain("1000");
     expect(resolutions[1]!.text).toContain("Portanto vale.");
+    // O número é do nó, e não do texto: o LaTeX montado pela geometria não o repete.
+    expect(resolutions[1]!.latex ?? "").not.toMatch(/1000/);
   });
 });
 
@@ -183,6 +185,7 @@ describe("o ponto do número em outro trecho (vol. 10, p. 14: \"32\" em negrito 
   it("a resolução 32 abre, mesmo com o ponto fora do trecho em negrito", () => {
     expect(resolutions.map((item) => item.number)).toEqual(["32", "33"]);
     expect(resolutions[0]!.text).toContain("ABCD é um quadrilátero reverso.");
+    expect(resolutions[0]!.latex ?? "").not.toMatch(/32/);
   });
 });
 

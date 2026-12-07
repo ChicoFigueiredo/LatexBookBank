@@ -270,6 +270,44 @@ const withVision = (over: Partial<ScanItem> = {}) =>
     ...over,
   });
 
+describe("o número da resolução não entra no LaTeX montado pela geometria", () => {
+  /** A conta do 82, com o número dado (inteiro, ou o algarismo e o ponto em trechos separados). */
+  const pageWith = (label: readonly RawSpan[]): RawPage => ({
+    pageNumber: 1,
+    width: 482,
+    height: 680,
+    spans: [
+      header(),
+      ...label,
+      span("4", 120.2, 126.2, 166.9),
+      span("5", 128.9, 137.3, 166.9, { fontName: "ABCDEF+MathematicalPi-One" }),
+      span("3", 140.2, 146.2, 166.9),
+    ],
+    graphics: [],
+    pieces: [piece(113.4, 154.6, 147, 167.2)],
+  });
+  const latexOf = (label: readonly RawSpan[], wanted: string) =>
+    buildProposal(volume(pageWith(label)), profile).items.find((item) => item.kind === "RESOLUTION" && item.number === wanted)!;
+
+  it("o número de quatro algarismos (1000.) fica fora do texto da faixa", () => {
+    const item = latexOf([number("1000.", 166.6)], "1000");
+    expect(item.latex).toContain("\\sqrt{");
+    expect(item.latex).not.toMatch(/1000/);
+  });
+
+  it("o algarismo em negrito e o ponto em outro trecho (32 + .) também", () => {
+    const item = latexOf(
+      [
+        span("32", 73.7, 83, 166.6, { fontName: "ABCDEF+FranklinGothic-Demi" }),
+        span(".", 83, 85.5, 166.6),
+      ],
+      "32",
+    );
+    expect(item.latex).toContain("\\sqrt{");
+    expect(item.latex).not.toMatch(/32/);
+  });
+});
+
 describe("as travas na hora de usar o reconhecimento (sem chamar a IA de novo)", () => {
   it("a faixa lida pela visão entra no lugar do marcador", () => {
     const body = resolutionBody(

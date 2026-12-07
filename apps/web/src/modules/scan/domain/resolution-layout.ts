@@ -245,6 +245,17 @@ function classify(band: Band, spans: readonly MathSpan[]): { bars: MathBar[]; bo
   return { bars, boxes, unexplained };
 }
 
+/**
+ * O trecho do número da resolução, na linha que o tem: "48.", "1000.", ou o algarismo e o ponto em
+ * trechos separados ("32" e "."). O algarismo sem ponto só conta se o ponto vem logo depois.
+ */
+const isNumberPart = (line: DocLine, index: number): boolean => {
+  const text = line.spans[index]?.text.trim() ?? "";
+  if (/^\d{1,4}\.$/.test(text)) return true;
+  if (index === 0) return /^\d{1,4}$/.test(text) && line.spans[1]?.text.trim() === ".";
+  return index === 1 && text === "." && /^\d{1,4}$/.test(line.spans[0]?.text.trim() ?? "");
+};
+
 /** Os trechos da faixa, sem o número da resolução e sem o rótulo de letra ("a)") do começo. */
 function spansOf(band: Band): { spans: MathSpan[]; label: string | null } {
   const spans: MathSpan[] = [];
@@ -252,7 +263,7 @@ function spansOf(band: Band): { spans: MathSpan[]; label: string | null } {
     line.spans.forEach((span, index) => {
       if (span.text.trim() === "") return;
       // O número da resolução é do nó, e não do texto dela.
-      if (band.number === line && index <= 1 && /^\d{1,3}\.$/.test(span.text.trim())) return;
+      if (band.number === line && index <= 1 && isNumberPart(line, index)) return;
       spans.push({ text: span.text, x0: span.x0, x1: span.x1, baseline: span.baseline, size: span.size, prose: false });
     });
   }
@@ -548,7 +559,7 @@ export function layoutResolutions(
       const r = rendered.get(band)!;
       if (!r.failed) return r.latex;
       const model = pageModels.get(band.page)!;
-      const labelEnd = band.number ? Math.max(...band.number.spans.filter((s) => /^\d{1,3}\.$/.test(s.text.trim())).map((s) => s.x1), band.rect.x0) : band.rect.x0;
+      const labelEnd = band.number ? Math.max(...band.number.spans.filter((_, i) => isNumberPart(band.number!, i)).map((s) => s.x1), band.rect.x0) : band.rect.x0;
       const crop: Rect = {
         x0: Math.max(0, (band.number ? labelEnd + 1 : band.rect.x0) - 2),
         y0: Math.max(0, band.rect.y0 - 1.5),
