@@ -352,6 +352,10 @@ export function guardDigital(item: ScanItem): DigitalGuarded {
   return { item: current, problems };
 }
 
+/** O motivo da questão da Geometría que entrou com a leitura da visão e não teve outro problema. */
+export const GEOMETRIA_VISION_REVIEW =
+  "lida pela IA num escaneado de baixa resolução: confira raízes, frações e expoentes contra a página";
+
 /**
  * As travas da leitura por visão da *Geometría* (`geometria-capture-guard.ts`) aplicadas ao item: o que a pessoa revisou
  * fica como ela deixou; o que a visão escreveu além do recorte é **cortado** (o resto da leitura fica), e a leitura que
@@ -391,6 +395,9 @@ export function guardGeometria(item: ScanItem): DigitalGuarded {
       if (problem !== null) problems.push(problem.message);
       if (answer.text !== ready) current = { ...current, mathResult: { ...item.mathResult, latex: answer.text } };
     }
+    // Decisão do dono (2026-12-06): no escaneado ruim da Geometría a visão erra raiz e fração sem que as travas vejam,
+    // então toda questão que entra com a leitura da visão é marcada, mesmo sem outro motivo.
+    if (question && current.mathResult !== null && problems.length === 0) problems.push(GEOMETRIA_VISION_REVIEW);
   } else if (item.needsMath || item.metadata["boxRead"] !== undefined || item.metadata["captureNeedsVision"] !== undefined) {
     problems.push(
       question

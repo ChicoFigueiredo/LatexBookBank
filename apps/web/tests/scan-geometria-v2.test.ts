@@ -5,7 +5,7 @@ import type { MathRecognitionProvider, MathRecognitionRequest } from "@shared/po
 
 import { createMathPass } from "@modules/scan/application/math-recognition";
 import type { OpenedPdf } from "@modules/scan/application/pdf-document";
-import { bodyPieceLatex } from "@modules/scan/domain/approval-latex";
+import { bodyPieceLatex, GEOMETRIA_VISION_REVIEW } from "@modules/scan/domain/approval-latex";
 import { isUnreconciledBox, parseBoxReading, reconcileBoxReadings } from "@modules/scan/domain/box-reading";
 import { guardCapture } from "@modules/scan/domain/capture-guard";
 import { readingProblem, trimAnswer, trimInvention, unitsOf, type ReadingContext } from "@modules/scan/domain/geometria-capture-guard";
@@ -398,7 +398,12 @@ describe("a aprovação usa a trava da Geometría", () => {
     const base = scanItems([fixture(121), fixture(122)]).find((item) => item.kind === "QUESTION")!;
     const q = (latex: string, extra: Record<string, number> = {}): ScanItem => ({ ...base, number: "2", mathResult: reading(latex), metadata: { ...base.metadata, answerless: 0, ...extra } });
 
-    expect(guardCapture(q("2. Hallar $x$ R. $4$")).problems.filter((problem) => !/sequência|OCR não/.test(problem))).toEqual([]);
+    expect(guardCapture(q("2. Hallar $x$ R. $4$")).problems.filter((problem) => !/sequência|OCR não|lida pela IA/.test(problem))).toEqual([]);
+
+    // A leitura boa da visão, sem nenhum outro motivo, também é marcada (decisão do dono): a trava não vê raiz e fração erradas.
+    const clean = guardCapture({ ...q("2. Hallar $x$ R. $4$"), metadata: { ...base.metadata, answerless: 0, captureReview: "" } });
+    expect(clean.item.mathResult?.latex).toBe("2. Hallar $x$ R. $4$");
+    expect(clean.problems).toEqual([GEOMETRIA_VISION_REVIEW]);
 
     const sheet = guardCapture(q("2. Circunferencias exteriores\n\nR. 3", { answerless: 1 }));
     expect(sheet.problems.join(";")).toMatch(/não tem resposta impressa/);
