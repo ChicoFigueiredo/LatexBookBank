@@ -16,6 +16,13 @@
  * imagem: sem `--ia`, o script só lê o cache e para na primeira leitura que faltar.
  *
  * Sem `--aplicar`, o script recusa um banco que não tenha "copia" no nome: é o ensaio.
+ *
+ * No banco real (com o app parado, depois de um backup do banco), lendo só o cache, sem IA:
+ *
+ *   cd apps/web && DATABASE_URL=file:<banco real> STORAGE_ROOT=<storage real> \
+ *     mise exec -- bun --conditions=react-server run scripts/apply-fme-1000.ts --vol all --aplicar
+ *
+ * Uma leitura que falte no cache para o script antes de aprovar; só `--ia` chama o modelo.
  */
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -276,6 +283,46 @@ async function topQuestions(publicationId: string) {
 
 const itemOf = (item: ProposedItem): AdditiveItem => item;
 
+/** A interseção sobre a união de duas caixas normalizadas. */
+function iou(a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }): number {
+  const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+  if (w <= 0 || h <= 0) return 0;
+  const inter = w * h;
+  return inter / (a.width * a.height + b.width * b.height - inter);
+}
+
+/**
+ * Desliga de um título (capítulo, seção, bloco) as figuras que, na captura antiga, ficaram coladas a ele por falta
+ * de um exercício. Só mexe em âncora de ilustração de nó que não é questão, no mesmo lugar da figura da varredura.
+ */
+async function releaseIllustrations(publicationId: string, sourceAssetId: string, figures: readonly ProposedItem[]): Promise<number> {
+  let released = 0;
+  for (const figure of figures) {
+    for (const region of figure.regions) {
+      const links = await prisma.documentNodeAnchor.findMany({
+        where: {
+          role: "ILLUSTRATION",
+          documentNode: { publicationId, deletedAt: null, kind: { not: "QUESTION" } },
+          sourceAnchor: { sourceAssetId, pageNumber: region.pageNumber, cropAssetId: { not: null } },
+        },
+        select: {
+          documentNodeId: true,
+          sourceAnchorId: true,
+          sourceAnchor: { select: { xNormalized: true, yNormalized: true, widthNormalized: true, heightNormalized: true } },
+        },
+      });
+      for (const link of links) {
+        const box = { x: link.sourceAnchor.xNormalized, y: link.sourceAnchor.yNormalized, width: link.sourceAnchor.widthNormalized, height: link.sourceAnchor.heightNormalized };
+        if (iou(box, region.box) < 0.8) continue;
+        await prisma.documentNodeAnchor.delete({ where: { documentNodeId_sourceAnchorId: { documentNodeId: link.documentNodeId, sourceAnchorId: link.sourceAnchorId } } });
+        released++;
+      }
+    }
+  }
+  return released;
+}
+
 // ─── 1. Questões ────────────────────────────────────────────────────────────
 
 async function addQuestions(config: VolumeConfig, report: Record<string, unknown>) {
@@ -321,6 +368,11 @@ async function addQuestions(config: VolumeConfig, report: Record<string, unknown
   await store.saveItemChanges(run.id, { upserts, deletedIds: [] });
 
   const kept = items.filter((item) => item.reviewState === "APPROVED");
+
+  // Figuras que a captura antiga já deixou no acervo, coladas ao título (não havia exercício para recebê-las):
+  // a aprovação as trataria como "já no acervo". Solta o vínculo com o título; a aprovação recorta de novo e
+  // liga a figura à questão certa.
+  report["figurasSoltasDoTitulo"] = await releaseIllustrations(publicationId, source.assetId, kept.filter((item) => item.kind === "FIGURE"));
   const exercises = kept.filter((item) => item.kind === "EXERCISE");
   report["questoes"] = {
     varredura: run.id,
@@ -468,7 +520,11 @@ async function addResolutions(config: VolumeConfig, report: Record<string, unkno
     suja999: dirty999,
   };
   log("resoluções:", JSON.stringify(report["resolucoes"]));
-  if (resolutions.length === 0) return;
+  if (resolutions.length === 0) {
+    // Nada a escrever: a varredura não vira lixo na lista do livro.
+    await prisma.scanRun.delete({ where: { id: run.id } });
+    return;
+  }
 
   // A Resolução do 999 é refeita: sai o trecho antigo (e as âncoras dele), e a aprovação escreve o novo.
   const oldSolution = q999.question.solutionLatex;
