@@ -362,7 +362,7 @@ export function reconcileBoxReadings(items: readonly ScanItem[], newId: () => st
         next.set(existing.id, { ...base, metadata: withReview(base.metadata, note) });
       } else {
         // A questão criada desta caixa com aquele número (a última, se a lista recomeçou): a de outra caixa não é a dela.
-        const at = insertions.findLastIndex((entry) => entry.item.parentKey === group.key && entry.item.number === String(before));
+        const at = insertions.map((entry) => entry.item.parentKey === group.key && entry.item.number === String(before)).lastIndexOf(true);
         insertions = insertions.map((entry, index) => (index === at ? { ...entry, item: { ...entry.item, metadata: withReview(entry.item.metadata, note) } } : entry));
       }
     }

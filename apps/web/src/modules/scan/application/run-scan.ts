@@ -3,6 +3,7 @@ import { asStorageKey, type StorageProvider } from "@shared/ports/storage-provid
 import { buildLinesWith } from "@modules/scan/domain/page";
 import { captureProfile } from "@modules/scan/domain/profiles";
 import { applyInheritedReview } from "@modules/scan/domain/inherit-review";
+import { carryRecognition } from "@modules/scan/domain/carry-recognition";
 import { buildProposal } from "@modules/scan/domain/structure";
 import type { ScanItem } from "@modules/scan/domain/scan-item";
 import type { MathRecognitionPolicy } from "@modules/scan/domain/scan-run";
@@ -183,13 +184,24 @@ export async function runScan(deps: RunScanDeps, runId: string): Promise<void> {
 
     await store.updateRun(runId, { state: "STRUCTURING", heartbeatAt: now() });
     const proposal = buildProposal(pages, profile);
+    // Retomar refaz a proposta do zero, e o item novo nasce sem a leitura da visão: o que já foi lido é guardado antes
+    // e devolvido onde chave, tipo, texto e recortes batem (`domain/carry-recognition.ts`).
+    const earlier = await store.listItems(runId);
     await store.replaceItems(runId, proposal.items);
+    const carry = earlier.some((item) => item.mathResult !== null) ? carryRecognition(earlier, await store.listItems(runId)) : null;
+    if (carry && carry.changed.length > 0) await store.saveItemChanges(runId, { upserts: carry.changed, deletedIds: [] });
 
     const progress: StepProgress = async (stepDone, stepTotal) => {
       await store.updateRun(runId, { stepDone, stepTotal, heartbeatAt: now() });
     };
 
     const warnings = [...proposal.warnings];
+    if (carry && (carry.carried > 0 || carry.dropped > 0)) {
+      warnings.push(
+        `Retomada: ${carry.carried} leituras da visão foram reaproveitadas` +
+          (carry.dropped > 0 ? `; ${carry.dropped} não batiam mais com a proposta (chave, texto ou recorte mudou) e voltam à visão.` : "."),
+      );
+    }
 
     /*
       Trocar de perfil não joga fora a revisão (`domain/inherit-review.ts`).
