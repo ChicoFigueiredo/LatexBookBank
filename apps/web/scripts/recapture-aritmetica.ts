@@ -23,6 +23,8 @@ import { asStorageKey } from "../src/shared/ports/index.ts";
  *     bun --conditions=react-server run scripts/recapture-aritmetica.ts plan
  *     # 2. a leitura pela visão (UMA vez; grava o cache, um JSON por grupo; espera a máquina esfriar)
  *     bun --conditions=react-server run scripts/recapture-aritmetica.ts read [--only 145,114]
+ *     # 2b. medir o vermelho de cada pedaço lido (a resposta impressa é vermelha; sem IA, só o PDF; roda uma vez)
+ *     bun --conditions=react-server run scripts/recapture-aritmetica.ts annotate
  *     # 3. aplicar o que o cache leu: relatório sem gravar (dry-run) ou gravando (CONFIRM=yes), sem chamar a IA
  *     bun --conditions=react-server run scripts/recapture-aritmetica.ts apply
  *     CONFIRM=yes bun --conditions=react-server run scripts/recapture-aritmetica.ts apply
@@ -162,6 +164,35 @@ async function commandRead(planOnly: boolean): Promise<void> {
   console.log(`Tempo: ${Math.round((Date.now() - started) / 1000)} s, dos quais ${Math.round(waitedMs / 1000)} s esperando a máquina esfriar.`);
 }
 
+/** Mede o vermelho de cada pedaço já lido (sem IA: só o PDF) e grava no cache; o que já foi medido não é refeito. */
+async function commandAnnotate(): Promise<void> {
+  const pdf = await openPdf();
+  const images = new CanvasTileImages();
+  let measured = 0;
+  let groups = 0;
+  try {
+    for (const label of await cache.labels()) {
+      const reading = await cache.load(label);
+      if (!reading || reading.reads.every((read) => read.redPixels !== undefined)) continue;
+      const reads = [];
+      for (const read of reading.reads) {
+        if (read.redPixels !== undefined) {
+          reads.push(read);
+          continue;
+        }
+        const png = await pdf.renderRegion(read.pageNumber, read.box, 80);
+        reads.push({ ...read, redPixels: await images.redPixels(png) });
+        measured++;
+      }
+      await cache.save({ ...reading, reads });
+      groups++;
+    }
+  } finally {
+    await pdf.close();
+  }
+  console.log(`${measured} pedaços medidos em ${groups} grupos.`);
+}
+
 async function commandApply(): Promise<void> {
   const confirmed = process.env["CONFIRM"] === "yes";
   const groups = await readGroups(PUBLICATION, BOOK_RUN, SOLUTIONS_RUN);
@@ -190,6 +221,7 @@ async function commandApply(): Promise<void> {
       create: plan?.create.map((item) => item.number) ?? [],
       stillMissing: plan?.stillMissing ?? [],
       conflicts: plan?.read.conflicts ?? [],
+      invented: plan?.read.invented ?? [],
       absorbed: plan?.absorbed.map((entry) => ({ number: entry.number, by: entry.by.label })) ?? [],
       collapsed:
         plan?.collapsed.map((entry) => ({
@@ -224,8 +256,9 @@ async function main(): Promise<void> {
   const command = process.argv[2];
   if (command === "plan") await commandRead(true);
   else if (command === "read") await commandRead(false);
+  else if (command === "annotate") await commandAnnotate();
   else if (command === "apply") await commandApply();
-  else throw new Error("Uso: recapture-aritmetica.ts plan | read [--only 145,114] | apply");
+  else throw new Error("Uso: recapture-aritmetica.ts plan | read [--only 145,114] | annotate | apply");
 }
 
 main()

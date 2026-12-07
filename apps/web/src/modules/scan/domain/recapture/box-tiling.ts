@@ -35,6 +35,24 @@ export function inkGridOf(rgba: ArrayLike<number>, width: number, height: number
   return { width, height, ink };
 }
 
+/**
+ * Quantos pixels vermelhos (o "R." das respostas impressas do livro) o recorte tem. O livro imprime toda resposta em
+ * vermelho: o pedaço sem nenhum não tem resposta, e o "R." que a visão leu nele é invenção.
+ */
+export function redPixelsOf(rgba: ArrayLike<number>, width: number, height: number): number {
+  let count = 0;
+  for (let i = 0; i < width * height; i++) {
+    const r = rgba[i * 4] ?? 0;
+    const g = rgba[i * 4 + 1] ?? 0;
+    const b = rgba[i * 4 + 2] ?? 0;
+    if (r > 150 && g < 100 && b < 100 && r - g > 80) count++;
+  }
+  return count;
+}
+
+/** Abaixo disto o pedaço não tem tinta vermelha: sem resposta impressa. */
+export const MIN_RED_PIXELS = 25;
+
 /** Um pedaço da caixa, em frações dela (0 a 1). */
 export interface Tile {
   readonly x0: number;

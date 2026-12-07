@@ -22,6 +22,8 @@ export interface TileRead {
   readonly text: string;
   readonly durationMs: number;
   readonly recognizedAt: string;
+  /** Pixels vermelhos do recorte (ver `redPixelsOf`): ausente quando ainda não foi medido. */
+  readonly redPixels?: number;
 }
 
 export interface BoxRead {

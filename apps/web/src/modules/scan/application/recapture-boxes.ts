@@ -34,6 +34,8 @@ export interface TileImages {
   inkOf(png: Uint8Array): Promise<InkGrid>;
   /** O PNG numa imagem quadrada, com o fundo do próprio recorte: o modelo achata a imagem num quadrado. */
   square(png: Uint8Array): Promise<Uint8Array>;
+  /** Os pixels vermelhos de um PNG (a resposta impressa é vermelha). Opcional: o leitor de teste não mede. */
+  redPixels?(png: Uint8Array): Promise<number>;
 }
 
 export interface GroupToRead {
@@ -121,8 +123,8 @@ export async function readGroup(deps: RecaptureReadDeps, group: GroupToRead): Pr
         failures.push(`p. ${box.pageNumber} ${tileKey(box.pageNumber, tile.box)}: sem leitura no cache`);
         continue;
       }
-      const keep = async (text: string, durationMs: number): Promise<void> => {
-        const read: TileRead = { pageNumber: box.pageNumber, role: tile.role, box: tile.box, dpi: tile.dpi, text, durationMs, recognizedAt: now().toISOString() };
+      const keep = async (text: string, durationMs: number, redPixels?: number): Promise<void> => {
+        const read: TileRead = { pageNumber: box.pageNumber, role: tile.role, box: tile.box, dpi: tile.dpi, text, durationMs, recognizedAt: now().toISOString(), ...(redPixels === undefined ? {} : { redPixels }) };
         reading = { ...reading, reads: [...reading.reads, read] };
         await deps.cache.save(reading);
       };
@@ -131,7 +133,7 @@ export async function readGroup(deps: RecaptureReadDeps, group: GroupToRead): Pr
         const image = await deps.images.square(png);
         calls++;
         const result = await deps.recognizer.recognize({ image, mimeType: "image/png", mode: "mixed", prompt });
-        await keep(result.latex.trim(), result.durationMs);
+        await keep(result.latex.trim(), result.durationMs, deps.images.redPixels ? await deps.images.redPixels(png) : undefined);
       } catch (error) {
         if (error instanceof BlankRegionError) {
           await keep("", 0);

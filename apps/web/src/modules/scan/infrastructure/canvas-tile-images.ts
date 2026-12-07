@@ -1,4 +1,4 @@
-import { inkGridOf, type InkGrid } from "../domain/recapture/box-tiling";
+import { inkGridOf, redPixelsOf, type InkGrid } from "../domain/recapture/box-tiling";
 import type { TileImages } from "../application/recapture-boxes";
 
 /**
@@ -13,6 +13,15 @@ export class CanvasTileImages implements TileImages {
     const context = canvas.getContext("2d");
     context.drawImage(image, 0, 0);
     return inkGridOf(context.getImageData(0, 0, image.width, image.height).data, image.width, image.height);
+  }
+
+  async redPixels(png: Uint8Array): Promise<number> {
+    const { createCanvas, loadImage } = await import("@napi-rs/canvas");
+    const image = await loadImage(Buffer.from(png));
+    const canvas = createCanvas(image.width, image.height);
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0);
+    return redPixelsOf(context.getImageData(0, 0, image.width, image.height).data, image.width, image.height);
   }
 
   async square(png: Uint8Array): Promise<Uint8Array> {

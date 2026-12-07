@@ -143,6 +143,18 @@ describe("a recaptura cria só o que falta, entre as questões que já existem",
     expect(again.created).toBe(0);
   });
 
+  it("o item que entra como texto (sem fórmula) leva só o próprio enunciado, e não o texto dos vizinhos", async () => {
+    const seeded = await seed("recaptura-e");
+    const result = await apply(seeded, "\n8. Un hotel de dos pisos tiene 48 habitaciones. ¿Cuántas hay en cada piso? R. 21 y 27");
+    expect(result.created).toBe(3);
+    const children = await childrenOf(seeded.prisma, seeded.group.id);
+    const eight = children.find((child) => child.originalLabel === "8")!;
+    expect(eight.question!.statementLatex).toContain("Un hotel de dos pisos");
+    expect(eight.question!.statementLatex).not.toContain("Enunciado");
+    expect(eight.question!.statementLatex).not.toContain("frac");
+    expect(eight.question!.statementLatex.length).toBeLessThan(120);
+  });
+
   it("apagar a execução da recaptura tira só as questões que ela criou", async () => {
     const seeded = await seed("recaptura-c");
     const result = await apply(seeded);

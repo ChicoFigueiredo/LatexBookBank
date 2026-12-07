@@ -94,5 +94,5 @@ export async function applyRecapture(
 }
 
 function emptyPlan(label: string): GroupPlan {
-  return { label, groupNodeId: "", read: { instruction: "", items: [], conflicts: [], discarded: [] }, create: [], stillMissing: [], collapsed: [], absorbed: [] };
+  return { label, groupNodeId: "", read: { instruction: "", items: [], conflicts: [], discarded: [], invented: [] }, create: [], stillMissing: [], collapsed: [], absorbed: [] };
 }

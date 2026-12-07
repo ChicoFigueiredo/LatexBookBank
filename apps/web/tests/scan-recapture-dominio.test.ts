@@ -256,6 +256,31 @@ describe("o plano cria só o que falta, pelo número do item", () => {
     expect(readItemsOf({ ...two, reads: [...two.reads, other] }, 2, 0).items.map((item) => item.number)).toEqual([1, 2, 4]);
   });
 
+  it("o \"R.\" lido onde o recorte não tem tinta vermelha é invenção da visão, e o pedaço inteiro não vale", () => {
+    const text = "1. $2 = \\frac{6}{2}$ R. 3\n2. $3 = \\frac{9}{3}$ R. 3";
+    const base = reading(text);
+    const red = (redPixels: number) => ({ ...base, reads: [{ ...base.reads[0]!, redPixels }] });
+    expect(readItemsOf(red(4000), 5, 0).items.map((item) => item.number)).toEqual([1, 2]);
+    const none = readItemsOf(red(0), 5, 0);
+    expect(none.items).toEqual([]);
+    expect(none.invented).toEqual([1, 2]);
+    // Sem a medida (cache antigo), nada muda.
+    expect(readItemsOf(base, 5, 0).items.map((item) => item.number)).toEqual([1, 2]);
+  });
+
+  it("o item com duas respostas \"R.\" é a leitura de vários itens juntos, e não se cria", () => {
+    const joined = reading("1. $a$ R. 1\n2. Hallar $b$ R. 2 Hallar $c$ R. 3\n3. $d$");
+    const result = readItemsOf(joined, 5, 0);
+    expect(result.items.map((item) => item.number)).toEqual([1, 3]);
+    expect(result.discarded.length).toBe(1);
+  });
+
+  it("o texto sem número que abre o primeiro pedaço (itens lidos sem o número, com \"R.\") não é a instrução", () => {
+    const loose = readItemsOf(reading("La suma de dos números es 1,250. Hallar los números. R. 1,000 y 250\n6. $a$ R. 1"), 6, 0);
+    expect(loose.instruction).toBe("");
+    expect(readItemsOf(reading("Reducir a su mínima expresión:\n1. $a$ R. 1"), 6, 0).instruction).toBe("Reducir a su mínima expresión:");
+  });
+
   it("a questão que a captura deu como a caixa inteira é só proposta, com o que a visão leu no lugar", () => {
     const plan = planGroup(input([1, 2], 3, { collapsed: true }), reading("1. $1$\n2. $2$\n3. $3$"));
     expect(plan.create.map((item) => item.number)).toEqual([3]);

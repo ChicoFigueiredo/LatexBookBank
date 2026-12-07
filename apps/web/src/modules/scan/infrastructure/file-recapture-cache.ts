@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { RecaptureCache } from "../application/recapture-boxes";
@@ -21,6 +21,18 @@ export class FileRecaptureCache implements RecaptureCache {
       return JSON.parse(await readFile(this.fileOf(label), "utf8")) as GroupReading;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
+    }
+  }
+
+  /** Os exercícios que têm arquivo no cache, em ordem. */
+  async labels(): Promise<string[]> {
+    try {
+      return (await readdir(this.directory))
+        .flatMap((name) => /^g(\d{1,4})\.json$/.exec(name)?.[1] ?? [])
+        .sort((a, b) => Number(a) - Number(b));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
       throw error;
     }
   }

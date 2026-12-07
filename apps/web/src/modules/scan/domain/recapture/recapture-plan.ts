@@ -2,6 +2,7 @@ import { latexToPlain, modelLatex, withLatexSymbols } from "../approval-latex";
 import { captureProblem } from "../capture-guard";
 import type { ProposedRegion } from "../proposal";
 import { snapshotOf, type MathResult, type ScanItem } from "../scan-item";
+import { MIN_RED_PIXELS } from "./box-tiling";
 import { readOf, type GroupReading } from "./group-reading";
 import { MAX_ITEM_NUMBER, parseTileReading } from "./tile-reading";
 import type { NormalizedBox } from "@/shared/geometry/normalized-box";
@@ -55,6 +56,8 @@ export interface GroupReadResult {
   /** O número lido em dois pedaços, com texto diferente: vale o primeiro, e a divergência é dita. */
   readonly conflicts: readonly number[];
   readonly discarded: readonly string[];
+  /** Os números lidos num pedaço sem tinta vermelha que trazia "R.": a visão inventou a resposta, e o pedaço inteiro vale nada. */
+  readonly invented: readonly number[];
 }
 
 /** Só letras e dígitos: a mesma leitura com espaços ou pontuação diferentes é a mesma. */
@@ -69,6 +72,7 @@ export function readItemsOf(reading: GroupReading, solutionTop = 0, existingTop 
   const conflicts = new Set<number>();
   const discarded: string[] = [];
   const instructions: string[] = [];
+  const invented: number[] = [];
   for (const [boxIndex, box] of reading.boxes.entries()) {
     for (const [tileIndex, tile] of box.tiles.entries()) {
       const read = readOf(reading, box.pageNumber, tile.box);
@@ -77,10 +81,24 @@ export function readItemsOf(reading: GroupReading, solutionTop = 0, existingTop 
       discarded.push(...parsed.discarded);
       // A instrução é a do cabeçalho, ou a que abre o primeiro pedaço da caixa (a caixa de uma linha só não tem cabeçalho à parte);
       // a frase sem número que outro pedaço escreveu é invenção da visão.
-      if ((tile.role === "header" || (boxIndex === 0 && tileIndex === 0)) && parsed.instruction !== "") instructions.push(parsed.instruction);
+      // Uma "instrução" longa, ou com "R.", é o texto de itens que a visão leu sem o número: não é a frase do cabeçalho.
+      if ((tile.role === "header" || (boxIndex === 0 && tileIndex === 0)) && parsed.instruction !== "" && isInstruction(parsed.instruction)) instructions.push(parsed.instruction);
+      // O livro imprime a resposta em vermelho: "R." lido onde não há vermelho é invenção da visão, e o resto do pedaço,
+      // que ela preencheu junto, também não é de confiança.
+      const answered = parsed.pieces.some((piece) => /(?:^|[\s$}])R\s?\.(?=\s|$|[\d$\\(])/.test(piece.text));
+      if (read.redPixels !== undefined && read.redPixels < MIN_RED_PIXELS && answered) {
+        invented.push(...parsed.pieces.map((piece) => piece.number));
+        continue;
+      }
       // O cabeçalho só dá a instrução: os itens que a visão inventa nele (a frase vira exemplo) não valem.
       for (const piece of tile.role === "header" ? [] : parsed.pieces) {
         if (piece.number > ceiling) {
+          discarded.push(piece.text);
+          continue;
+        }
+        // Um item tem uma resposta só: com duas ou mais "R.", a visão juntou vários itens (a caixa de linha curta, a coluna de
+        // respostas) num número, e o texto inteiro vale nada.
+        if ((piece.text.match(ONE_ANSWER) ?? []).length > 1) {
           discarded.push(piece.text);
           continue;
         }
@@ -100,6 +118,7 @@ export function readItemsOf(reading: GroupReading, solutionTop = 0, existingTop 
     items: [...byNumber.values()].filter((item) => !conflicts.has(item.number)).sort((a, b) => a.number - b.number),
     conflicts: [...conflicts].sort((a, b) => a - b),
     discarded,
+    invented,
   };
 }
 
@@ -176,6 +195,10 @@ export interface RecaptureContext {
   /** Quando a visão leu (do cache) é o que vai no `mathResult`; este é só o relógio do que é novo. */
   readonly now: string;
 }
+
+/** A frase que abre a caixa é curta e não traz resposta: o que passa disso são itens lidos sem número. */
+const MAX_INSTRUCTION = 200;
+const isInstruction = (text: string): boolean => text.length <= MAX_INSTRUCTION && !/\bR\.\s*\S/.test(text);
 
 const ONE_ANSWER = /(?:^|[\s$}])R\s?\.(?=\s|$|[\d$\\(])/g;
 
