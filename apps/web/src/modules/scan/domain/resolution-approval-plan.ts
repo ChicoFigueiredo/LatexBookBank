@@ -153,7 +153,61 @@ const shownOf = (item: Pick<ScanItem, "metadata">, number: string): string => {
 const sameChapter = (a: string | null, b: string | null): boolean =>
   a !== null && b !== null && foldText(a).replace(/\s+/g, "") === foldText(b).replace(/\s+/g, "");
 
+/**
+ * O plano da aprovação cruzada, com o que sobra: toda figura que nenhuma resolução escrita leva
+ * fica de fora **com o motivo** (`unownedFigures`). Antes, ela sumia sem aviso, e a varredura ficava
+ * pronta para sempre, sem ninguém saber por quê.
+ */
 export function planResolutionApproval(input: ResolutionApprovalInput): ResolutionApprovalPlan {
+  const plan = planResolutionSteps(input);
+  const skipped = [...plan.skipped, ...unownedFigures(input.items, plan)];
+  return { ...plan, skipped };
+}
+
+/**
+ * As figuras sem dono: as que a aprovação não leva para lugar nenhum e que não estavam rejeitadas
+ * nem aprovadas. Três causas, cada uma com o seu motivo:
+ *
+ * - **sem resolução**: a figura está sob o capítulo (ou solta), porque nenhuma resolução a abre — o
+ *   texto da página não foi lido como resolução;
+ * - **resolução recusada**: a dona não foi escrita, e o motivo dela é o da figura;
+ * - **resolução já aprovada**: a dona entrou antes, sem a figura, e a aprovação não reescreve texto.
+ */
+function unownedFigures(
+  items: readonly ScanItem[],
+  plan: ResolutionApprovalPlan,
+): { itemId: string; reason: string }[] {
+  const byKey = new Map(items.map((item) => [item.key, item]));
+  const carried = new Set(plan.steps.flatMap((step) => step.itemIds));
+  const refused = new Map(plan.skipped.map((entry) => [entry.itemId, entry.reason]));
+
+  const out: { itemId: string; reason: string }[] = [];
+  for (const figure of [...items].sort((a, b) => a.sortOrder - b.sortOrder)) {
+    if (figure.kind !== "FIGURE" || figure.documentNodeId || figure.reviewState === "REJECTED") continue;
+    if (carried.has(figure.id) || refused.has(figure.id)) continue;
+
+    const what = `a figura da p. ${figure.pageNumber}`;
+    const owner = figure.parentKey === null ? undefined : byKey.get(figure.parentKey);
+    let reason: string;
+    if (owner?.kind === "RESOLUTION") {
+      const shown = shownOf(owner, numberOf(owner.number ?? owner.originalLabel) ?? "?");
+      const why = refused.get(owner.id);
+      reason = owner.documentNodeId
+        ? `${what} é da resolução ${shown}, que já foi aprovada sem ela`
+        : why !== undefined
+          ? `${what} é da resolução ${shown}, que não foi escrita: ${why}`
+          : `${what} é da resolução ${shown}, que ainda não foi aceita`;
+    } else if (owner?.kind === "CHAPTER") {
+      reason = `${what} está sob o capítulo ${owner.number ?? owner.title ?? "?"} e nenhuma resolução a abre: o texto dessa página não foi lido como resolução`;
+    } else {
+      reason = `${what} não tem resolução: nenhuma resolução a abre`;
+    }
+    out.push({ itemId: figure.id, reason });
+  }
+  return out;
+}
+
+function planResolutionSteps(input: ResolutionApprovalInput): ResolutionApprovalPlan {
   const { items, resolved } = input;
   const steps: ResolutionStep[] = [];
   const skipped: { itemId: string; reason: string }[] = [];

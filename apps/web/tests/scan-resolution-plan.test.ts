@@ -274,6 +274,70 @@ describe("planResolutionApproval", () => {
   });
 });
 
+describe("as figuras sem dono", () => {
+  const chapter = (number: string) =>
+    item({ kind: "CHAPTER", number, originalLabel: `CAPÍTULO ${number}`, text: `CAPÍTULO ${number}` });
+  const figure = (parentKey: string | null, page: number, over: Partial<ScanItem> = {}) =>
+    item({ kind: "FIGURE", parentKey, pageNumber: page, text: "", metadata: { figureAsset: `asset-${page}` }, ...over });
+
+  it("a figura sob o capítulo, sem resolução que a abra, fica de fora e diz por quê", () => {
+    const cap = chapter("XV");
+    const orphan = figure(cap.key, 126);
+    const result = plan([resolution("48", "texto"), cap, orphan], book(question("48")));
+
+    expect(result.steps).toHaveLength(1);
+    expect(result.steps[0]!.itemIds).not.toContain(orphan.id);
+    expect(result.skipped).toEqual([
+      { itemId: orphan.id, reason: expect.stringMatching(/figura da p\. 126.*capítulo XV.*nenhuma resolução/) },
+    ]);
+  });
+
+  it("a figura de uma resolução que não foi escrita herda o motivo dela", () => {
+    const main = resolution("700", "texto");
+    const orphan = figure(main.key, 9);
+    const result = plan([main, orphan], book(question("48")));
+
+    expect(result.skipped.map((entry) => entry.itemId)).toEqual([main.id, orphan.id]);
+    expect(result.skipped[1]!.reason).toMatch(/figura da p\. 9.*resolução 700.*não há exercício 700/);
+  });
+
+  it("a figura de uma resolução já aprovada, que não a levou, diz que a resolução já entrou sem ela", () => {
+    const main = resolution("48", "texto", { documentNodeId: "n48" });
+    const late = figure(main.key, 9);
+    const result = plan([main, late], book(question("48")));
+
+    expect(result.steps).toEqual([]);
+    expect(result.skipped).toEqual([{ itemId: late.id, reason: expect.stringMatching(/figura da p\. 9.*resolução 48.*já foi aprovada/) }]);
+  });
+
+  it("a figura rejeitada, a já aprovada e a que a resolução escrita leva não entram na lista", () => {
+    const main = resolution("48", "texto");
+    const own = figure(main.key, 8);
+    const cap = chapter("II");
+    const rejected = figure(cap.key, 9, { reviewState: "REJECTED" });
+    const done = figure(cap.key, 10, { documentNodeId: "n-fig" });
+    const result = plan([main, own, cap, rejected, done], book(question("48")));
+
+    expect(result.steps).toHaveLength(1);
+    expect(result.skipped).toEqual([]);
+  });
+
+  it("sem livro resolvido, a figura também é recusada, com o motivo", () => {
+    const cap = chapter("XV");
+    const orphan = figure(cap.key, 126);
+    const result = plan([cap, orphan], null);
+
+    expect(result.skipped).toEqual([{ itemId: orphan.id, reason: expect.stringContaining("figura da p. 126") }]);
+  });
+
+  it("a figura solta, sem pai nenhum, também diz que não tem resolução", () => {
+    const loose = figure(null, 5);
+    const result = plan([resolution("48", "texto"), loose], book(question("48")));
+
+    expect(result.skipped).toEqual([{ itemId: loose.id, reason: expect.stringMatching(/figura da p\. 5.*nenhuma resolução/) }]);
+  });
+});
+
 describe("planResolutionRevert", () => {
   const written = (label: string, editedAfter: boolean) => ({
     questionId: `q${label}`,
