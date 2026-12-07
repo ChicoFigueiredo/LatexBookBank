@@ -67,8 +67,8 @@ describe("a recaptura cria só o que falta, entre as questões que já existem",
     return { prisma, book, group, nodes: [q1, q2, q5], run };
   }
 
-  function readingOf(bookId: string, groupId: string) {
-    const text = "Reducir a su mínima expresión:\n1. $\\frac{1}{2}$ R. $\\frac{1}{2}$\n2. $\\frac{2}{4}$ R. $\\frac{1}{2}$\n3. $\\frac{3}{6}$ R. $\\frac{1}{2}$\n4. $\\frac{4}{8}$ R. $\\frac{1}{2}$\n5. $\\frac{5}{10}$ R. $\\frac{1}{2}$";
+  function readingOf(bookId: string, groupId: string, extra = "") {
+    const text = "Reducir a su mínima expresión:\n1. $\\frac{1}{2}$ R. $\\frac{1}{2}$\n2. $\\frac{2}{4}$ R. $\\frac{1}{2}$\n3. $\\frac{3}{6}$ R. $\\frac{1}{2}$\n4. $\\frac{4}{8}$ R. $\\frac{1}{2}$\n5. $\\frac{5}{10}$ R. $\\frac{1}{2}$" + extra;
     return {
       version: 1 as const,
       promptVersion: 1,
@@ -81,13 +81,13 @@ describe("a recaptura cria só o que falta, entre as questões que já existem",
     };
   }
 
-  async function apply(seeded: Awaited<ReturnType<typeof seed>>) {
+  async function apply(seeded: Awaited<ReturnType<typeof seed>>, extra = "") {
     const { PrismaScanStore } = await import("@modules/scan/infrastructure/prisma-scan-store");
     const { RecaptureApprovalWriter, readGroups } = await import("@modules/scan/infrastructure/prisma-recapture");
     const { applyRecapture } = await import("@modules/scan/application/recapture-apply");
     const store = new PrismaScanStore();
     const sourceRun = (await store.findRun(seeded.run.id))!;
-    const groups = (await readGroups(seeded.book.id, seeded.run.id, null)).map((entry) => ({ input: { ...entry.input, solutionTop: 5 }, reading: readingOf(seeded.book.id, seeded.group.id) }));
+    const groups = (await readGroups(seeded.book.id, seeded.run.id, null)).map((entry) => ({ input: { ...entry.input, solutionTop: 5 }, reading: readingOf(seeded.book.id, seeded.group.id, extra) }));
     let counter = 0;
     return applyRecapture({ store, writer: new RecaptureApprovalWriter(), newId: () => `r${seeded.run.id}-${++counter}` }, { sourceRun, groups, model: "gemma3:12b", providerId: "vision" });
   }
@@ -132,6 +132,15 @@ describe("a recaptura cria só o que falta, entre as questões que já existem",
     expect(again.created).toBe(0);
     expect(again.runId).toBeNull();
     expect(await prisma_count(seeded)).toBe(total);
+  });
+
+  it("o teto do número não cresce com o que a própria recaptura criou: rodar de novo não cria mais", async () => {
+    const seeded = await seed("recaptura-d");
+    // O maior item conhecido é o 5 (teto 10): o 8 entra, o 12 não — e depois de criado o 8 o 12 continua fora.
+    const first = await apply(seeded, "\n8. $\\frac{8}{16}$\n12. $\\frac{12}{24}$");
+    expect(first.created).toBe(3);
+    const again = await apply(seeded, "\n8. $\\frac{8}{16}$\n12. $\\frac{12}{24}$");
+    expect(again.created).toBe(0);
   });
 
   it("apagar a execução da recaptura tira só as questões que ela criou", async () => {
