@@ -5,6 +5,7 @@ import type { ApprovalContext } from "@modules/scan/application/approve-scan";
 import type { NormalizedBox } from "@/shared/geometry/normalized-box";
 
 import type { Sheet } from "../domain/recapture/box-chain";
+import { RECAPTURE_ENGINE } from "../domain/recapture/group-reading";
 import { sheetOf } from "../domain/recapture/box-chain";
 import type { ExistingQuestion, GroupInput } from "../domain/recapture/recapture-plan";
 import { PrismaScanApproval } from "./prisma-scan-approval";
@@ -57,11 +58,12 @@ export async function readGroups(publicationId: string, bookRunId: string, solut
   });
   const children = await prisma.documentNode.findMany({
     where: { publicationId, kind: "QUESTION", deletedAt: null, parentId: { not: null } },
-    select: { id: true, parentId: true, originalLabel: true, question: { select: { statementLatex: true, solutionLatex: true, answerLatex: true } } },
+    select: { id: true, parentId: true, originalLabel: true, createdByScanRunId: true, question: { select: { statementLatex: true, solutionLatex: true, answerLatex: true } } },
   });
   const scanItems = await prisma.scanItem.findMany({ where: { runId: bookRunId, kind: "QUESTION", documentNodeId: { not: null } }, select: { documentNodeId: true, metadataJson: true } });
   const metaOf = new Map(scanItems.map((item) => [item.documentNodeId!, JSON.parse(item.metadataJson) as Record<string, unknown>]));
 
+  const recaptureRuns = new Set((await prisma.scanRun.findMany({ where: { engineVersion: RECAPTURE_ENGINE }, select: { id: true } })).map((run) => run.id));
   const byParent = new Map<string, ExistingQuestion[]>();
   for (const child of children) {
     const label = child.originalLabel ?? "";
@@ -76,6 +78,7 @@ export async function readGroups(publicationId: string, bookRunId: string, solut
       collapsed: COLLAPSED.test(review),
       hasResolution: (child.question?.solutionLatex ?? "") !== "",
       hasAnswer: (child.question?.answerLatex ?? "") !== "",
+      recaptured: child.createdByScanRunId !== null && recaptureRuns.has(child.createdByScanRunId),
     };
     byParent.set(child.parentId!, [...(byParent.get(child.parentId!) ?? []), existing]);
   }

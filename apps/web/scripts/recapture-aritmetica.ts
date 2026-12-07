@@ -204,7 +204,7 @@ async function commandApply(): Promise<void> {
   };
   const total = report.perGroup.reduce((sum, group) => sum + group.create.length, 0);
   console.log(`Questões a criar: ${total} em ${report.perGroup.filter((g) => g.create.length > 0).length} grupos.`);
-  writeFileSync(path.join(CACHE_DIR, confirmed ? "relatorio-aplicacao.json" : "relatorio-dry-run.json"), JSON.stringify(report, null, 1));
+  writeFileSync(path.join(CACHE_DIR, confirmed ? `relatorio-aplicacao-${new Date().toISOString().replace(/[:.]/g, "-")}.json` : "relatorio-dry-run.json"), JSON.stringify(report, null, 1));
 
   if (!confirmed) {
     console.log("Nada gravado. CONFIRM=yes para gravar (com o dev server parado e backup do banco).");

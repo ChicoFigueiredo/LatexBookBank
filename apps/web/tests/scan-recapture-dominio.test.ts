@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { groupBoxes, type Sheet } from "@modules/scan/domain/recapture/box-chain";
 import { inkGridOf, joinSilentTiles, packRuns, planTiles, tileDpi, type InkGrid } from "@modules/scan/domain/recapture/box-tiling";
 import { isComplete, tileKey, type GroupReading, type TilePlanned } from "@modules/scan/domain/recapture/group-reading";
-import { holesOf, isCandidate, planGroup, recaptureItems, readItemsOf, RECAPTURE_REVIEW, type ExistingQuestion, type GroupInput } from "@modules/scan/domain/recapture/recapture-plan";
+import { holesOf, isCandidate, planGroup, recaptureItems, readItemsOf, RECAPTURE_REVIEW, unsafeLatex, type ExistingQuestion, type GroupInput } from "@modules/scan/domain/recapture/recapture-plan";
 import { fixAtop, parseTileReading } from "@modules/scan/domain/recapture/tile-reading";
 
 /**
@@ -311,6 +311,21 @@ describe("os itens da execução de recaptura", () => {
       expect(item.text).toBe("");
       expect(item.regions).toEqual([]);
     }
+  });
+
+  it("a leitura que o pdflatex recusaria (cifrão de dinheiro sem par, % sem escape) entra como texto", () => {
+    expect(unsafeLatex("Al vender en \\$1,213,800 ¿cuánto?$")).toBe("cifrão sem par");
+    expect(unsafeLatex("se rebajan 15% y 5%")).toBe("% sem escape");
+    expect(unsafeLatex("Al vender en \\$5 gané \\$3")).toBe("sem fórmula (texto corrido)");
+    expect(unsafeLatex("Simplificar: $1 - 5\\frac{3}{4} - 1 \\frac{4^{1/5}}$")).toBe("\\frac sem os dois argumentos");
+    expect(unsafeLatex("$\\frac{1}{2}$ R. $\\frac{1}{2}$ y \\$5 al 5\\%")).toBeNull();
+    const group = input([1], 3);
+    const text = "2. Si una camisa marca \\$300 y se rebaja 15% y 5%, ¿a cuánto se vende?$ R. $242.25\n3. $\\frac{1}{2}$";
+    const items = recaptureItems(group, planGroup(group, reading(text)), reading(text), context, 0).filter((item) => item.documentNodeId === null);
+    expect(items[0]!.mathResult).toBeNull();
+    expect(items[0]!.text).not.toContain("%$");
+    expect(String(items[0]!.metadata["captureReview"])).toContain("entrou como texto");
+    expect(items[1]!.mathResult).not.toBeNull();
   });
 
   it("sem nada a criar, nenhum item", () => {

@@ -9,6 +9,9 @@ import type { NormalizedBox, Rect } from "@/shared/geometry/normalized-box";
  */
 export const RECAPTURE_CACHE_VERSION = 1;
 
+/** A versão do motor que marca a execução da recaptura (`ScanRun.engineVersion`): quem a criou é reconhecível depois. */
+export const RECAPTURE_ENGINE = "recaptura-aritmetica@1";
+
 export interface TileRead {
   readonly pageNumber: number;
   readonly role: "header" | "body";

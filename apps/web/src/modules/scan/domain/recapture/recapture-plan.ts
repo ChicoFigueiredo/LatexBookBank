@@ -28,6 +28,8 @@ export interface ExistingQuestion {
   readonly collapsed: boolean;
   readonly hasResolution: boolean;
   readonly hasAnswer: boolean;
+  /** Criada por uma execução da recaptura: não conta para o teto do número (rodar de novo não pode ampliá-lo). */
+  readonly recaptured?: boolean;
 }
 
 export interface GroupInput {
@@ -146,11 +148,11 @@ export const isCandidate = (input: GroupInput, continues: boolean): boolean =>
 
 export function planGroup(input: GroupInput, reading: GroupReading): GroupPlan {
   const have = new Set(input.existing.flatMap((q) => (q.number === null ? [] : [q.number])));
-  const existingTop = Math.max(0, ...have);
+  const existingTop = Math.max(0, ...input.existing.flatMap((q) => (q.number === null || q.recaptured ? [] : [q.number])));
   const read = readItemsOf(reading, input.solutionTop, existingTop);
   const create = read.items.filter((item) => !have.has(item.number));
   const taken = new Set([...have, ...create.map((item) => item.number)]);
-  const top = Math.max(input.solutionTop, existingTop, ...create.map((item) => item.number));
+  const top = Math.max(input.solutionTop, existingTop, ...have, ...create.map((item) => item.number));
   const stillMissing = Array.from({ length: top }, (_, i) => i + 1).filter((n) => !taken.has(n));
 
   const collapsed = input.existing
@@ -179,6 +181,54 @@ const ONE_ANSWER = /(?:^|[\s$}])R\s?\.(?=\s|$|[\d$\\(])/g;
 
 /** Por que o item vai à revisão, dito na questão (`captura-revisar`). */
 export const RECAPTURE_REVIEW = "recapturado da caixa pela visão: o OCR não leu este item, e a leitura não foi conferida; confira no recorte";
+
+/**
+ * O que a visão escreve e o pdflatex recusa sem a trava de captura notar: o cifrão de dinheiro que abre uma fórmula
+ * (`$300 ... $`) e o `%` sem escape, que comenta o resto da linha. A leitura com um deles entra como texto.
+ */
+export function unsafeLatex(text: string): string | null {
+  const bare = text.replace(/\\[$%]/g, "").replace(/\$\$/g, "");
+  if (bare.includes("%")) return "% sem escape";
+  if ((bare.match(/\$/g) ?? []).length % 2 !== 0) return "cifrão sem par";
+  // Sem nenhuma fórmula entre cifrões, é texto: a trava de LaTeX embrulharia as letras acentuadas em \text{}.
+  if (!bare.includes("$")) return "sem fórmula (texto corrido)";
+  if (!bracesBalanced(text)) return "chaves sem par";
+  if (!fractionsComplete(text)) return "\\frac sem os dois argumentos";
+  return null;
+}
+
+/** As chaves abrem e fecham na ordem (as escapadas não contam). */
+function bracesBalanced(text: string): boolean {
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (char === "\\") i++;
+    else if (char === "{") depth++;
+    else if (char === "}" && --depth < 0) return false;
+  }
+  return depth === 0;
+}
+
+/** Todo `\frac` é seguido de dois grupos entre chaves. */
+function fractionsComplete(text: string): boolean {
+  const group = (from: number): number => {
+    let at = from;
+    while (text[at] === " ") at++;
+    if (text[at] !== "{") return -1;
+    let depth = 0;
+    for (let i = at; i < text.length; i++) {
+      if (text[i] === "\\") i++;
+      else if (text[i] === "{") depth++;
+      else if (text[i] === "}" && --depth === 0) return i + 1;
+    }
+    return -1;
+  };
+  for (const match of text.matchAll(/\\[dt]?frac(?![a-zA-Z])/g)) {
+    const first = group(match.index + match[0].length);
+    if (first < 0 || group(first) < 0) return false;
+  }
+  return true;
+}
 
 const keyOf = (label: string, number: number): string => `QUESTION:recaptura:${label}:${number}`;
 
@@ -276,7 +326,7 @@ export function recaptureItems(input: GroupInput, plan: GroupPlan, reading: Grou
     const created = row.created!;
     const region: ProposedRegion = { pageNumber: created.pageNumber, box: created.box, role: "PRIMARY" };
     const ready = withLatexSymbols(modelLatex(created.text)).trim();
-    const problem = captureProblem(created.text, "", String(created.number), false, null);
+    const problem = captureProblem(created.text, "", String(created.number), false, null) ?? unsafeLatex(created.text);
     const usable = problem === null;
     const mathResult: MathResult | null = usable
       ? { latex: created.text, confidence: null, alternatives: [], providerId: context.providerId, model: context.model, durationMs: 0, recognizedAt: context.now }

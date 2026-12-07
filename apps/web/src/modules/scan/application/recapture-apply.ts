@@ -1,6 +1,6 @@
 import { approveScan, type ApprovalSummary, type ScanApprovalWriter } from "./approve-scan";
 import type { ScanRun, ScanStore } from "./scan-store";
-import { isComplete, type GroupReading } from "../domain/recapture/group-reading";
+import { isComplete, RECAPTURE_ENGINE, type GroupReading } from "../domain/recapture/group-reading";
 import { planGroup, recaptureItems, type GroupInput, type GroupPlan } from "../domain/recapture/recapture-plan";
 import type { ScanItem } from "../domain/scan-item";
 
@@ -35,7 +35,6 @@ export interface RecaptureApplyDeps {
   readonly now?: () => Date;
 }
 
-export const RECAPTURE_ENGINE = "recaptura-aritmetica@1";
 
 /** Os planos, sem gravar nada: é o que o ensaio e o "dry-run" mostram. */
 export function planRecapture(groups: readonly GroupToApply[]): { readonly label: string; readonly plan: GroupPlan | null; readonly skipped: string | null }[] {
