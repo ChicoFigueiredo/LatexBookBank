@@ -57,7 +57,7 @@ function placeFigures(template: string, figures: readonly ScanItem[]): { latex: 
 const decodedFallback = (item: ScanItem): string =>
   item.text
     .split("\n")
-    .map((line, index) => escapeLatexText(index === 0 ? line.replace(/^\s*\d{1,4}\.\s*/, "") : line).trim())
+    .map((line, index) => escapeLatexText(index === 0 ? line.replace(/^\s*\d{1,4}\s?\.\s*/, "") : line).trim())
     .filter((line) => line !== "")
     .join("\n\n");
 
@@ -172,7 +172,7 @@ export function guardedLatex(raw: string, item: ScanItem, figures: readonly Scan
 export function lettersOfDecoded(item: Pick<ScanItem, "text">): ReadonlySet<string> {
   const letters = new Set<string>();
   item.text.split("\n").forEach((line, index) => {
-    const body = index === 0 ? line.replace(/^\s*\d{1,4}\.\s*/, "") : line;
+    const body = index === 0 ? line.replace(/^\s*\d{1,4}\s?\.\s*/, "") : line;
     const found = /^\s*\(?([a-z])\)(?:\s|$)/.exec(body);
     if (found) letters.add(found[1]!);
   });

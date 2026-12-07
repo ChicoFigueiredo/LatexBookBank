@@ -32,7 +32,9 @@ const CHAPTER = /^(CAPITULO|AP[Ee]NDICE)\s+([IVXLC]+)\b\s*(?:[—–-]\s*)?(.*)$
 /** O sumário traz o capítulo com os pontinhos e a página; o capítulo de verdade, não. */
 const LEADERS = /\.{4,}/;
 const NUMBER_SPAN = /^(\d{1,4})\.$/;
-const NUMBER_LINE = /^(\d{1,4})\.\s*(.*)$/;
+const NUMBER_LINE = /^(\d{1,4})\s?\.\s*(.*)$/;
+/** Em alguns números ("32." do vol. 10, p. 14) o algarismo é um trecho em negrito e o ponto, outro. */
+const NUMBER_DIGITS = /^\d{1,4}$/;
 const ITEM = /^\(?([a-z])\)\s/;
 /** O cabeçalho corrente: o mesmo nas duas faces da página, em ordem trocada. */
 const RUNNING_HEADER = /COMPLEMENTO PARA O PROFESSOR/;
@@ -57,8 +59,11 @@ function prefixRatio(line: TextLine, style: PublicationStyle): number {
 const prefixBold = (line: TextLine): boolean => line.spans[0]?.bold ?? line.bold;
 
 /** "48." em negrito, sozinho no primeiro trecho da linha: o número da resolução. */
-const isNumberLine = (line: TextLine, style: PublicationStyle): boolean =>
-  prefixBold(line) && NUMBER_SPAN.test(line.spans[0]?.text.trim() ?? "") && prefixRatio(line, style) <= 1.1;
+const isNumberLine = (line: TextLine, style: PublicationStyle): boolean => {
+  if (!prefixBold(line) || prefixRatio(line, style) > 1.1) return false;
+  const first = line.spans[0]?.text.trim() ?? "";
+  return NUMBER_SPAN.test(first) || (NUMBER_DIGITS.test(first) && (line.spans[1]?.text.trim().startsWith(".") ?? false));
+};
 
 const CONTAINS: Readonly<Record<string, readonly ScanKind[]>> = {
   ROOT: ["CHAPTER", "RESOLUTION", "FIGURE"],

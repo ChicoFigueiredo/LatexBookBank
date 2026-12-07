@@ -199,7 +199,7 @@ interface Rendered {
 
 const plainOf = (band: Band): string =>
   band.lines
-    .map((line) => (line === band.number ? line.text.replace(/^\s*\d{1,4}\.\s*/, "") : line.text))
+    .map((line) => (line === band.number ? line.text.replace(/^\s*\d{1,4}\s?\.\s*/, "") : line.text))
     .join(" ")
     .replace(/\s+/g, " ")
     .trim();
@@ -588,7 +588,7 @@ export function layoutResolutions(
         !rendered.get(previous)!.failed &&
         previous.rect.x1 >= edge - 12 &&
         Math.abs(previous.rect.x0 - band.rect.x0) <= 4.5 &&
-        !LABEL.test(plainOf(band).replace(/^\d{1,4}\.\s*/, "")) &&
+        !LABEL.test(plainOf(band).replace(/^\d{1,4}\s?\.\s*/, "")) &&
         r.latex !== "" &&
         !/^\\\[/.test(r.latex);
       if (!continues) close();

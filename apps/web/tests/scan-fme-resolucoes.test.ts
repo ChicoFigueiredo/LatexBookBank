@@ -163,6 +163,29 @@ describe("o número de quatro algarismos (vol. 10, capítulos XIV a XVI)", () =>
   });
 });
 
+describe("o ponto do número em outro trecho (vol. 10, p. 14: \"32\" em negrito e \".\" em fonte comum)", () => {
+  const split = (n: number, y0: number) =>
+    line([span(String(n), { bold: true, fontName: "FranklinGothic-Demi" }), span(".")], 73.7, y0);
+  const body = [
+    header(),
+    plain("CAPÍTULO II — Paralelismo", 52, 92, 12),
+    split(32, 128),
+    plain("ABCD é um quadrilátero reverso.", 255, 139),
+    plain("Vamos provar que MNPQ é um paralelogramo.", 255, 153),
+    plain("Demonstração", 113.4, 170),
+    plain("No triângulo ABD: MN // BD, MN = BD/2.", 113.4, 184),
+    numbered(33, "Então MN // PQ.", 200),
+    plain("Logo vale.", 113.4, 214),
+  ];
+  const proposal = buildProposal([page(1, [header(), plain("a", 60, 300)]), page(2, body), page(3, [header(), plain("Fim.", 113.4, 100)])], profile);
+  const resolutions = proposal.items.filter((item) => item.kind === "RESOLUTION");
+
+  it("a resolução 32 abre, mesmo com o ponto fora do trecho em negrito", () => {
+    expect(resolutions.map((item) => item.number)).toEqual(["32", "33"]);
+    expect(resolutions[0]!.text).toContain("ABCD é um quadrilátero reverso.");
+  });
+});
+
 /** O vol. 1 do Complemento, no acervo desta máquina: o PDF das resoluções está fora do git. */
 const VOL1 = path.join(
   fileURLToPath(new URL("..", import.meta.url)),
