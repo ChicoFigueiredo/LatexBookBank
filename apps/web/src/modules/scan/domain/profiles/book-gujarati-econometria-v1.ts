@@ -325,7 +325,7 @@ function forExamples(drafts: readonly DraftItem[]): DraftItem[] {
       current = { ...current, text, latex: current.latex === null ? null : escapeLatexText(text) };
     }
     if (current.kind === "EXAMPLE" && !current.needsMath) {
-      current = { ...current, needsMath: true, latex: null, evidence: [...current.evidence, "visão: exemplo em caixa com legenda lateral e tabela"], metadata: { ...current.metadata, visionPrompt: "estat-texto" } };
+      current = { ...current, needsMath: true, latex: null, evidence: [...current.evidence, "visão: exemplo em caixa com legenda lateral e tabela"], metadata: { ...current.metadata, visionPrompt: "estat-exemplo" } };
     }
     out.push(current);
   }
@@ -370,7 +370,7 @@ export const bookGujaratiEconometriaV1: CaptureProfile = {
   zones: zonesOf,
 
   refineDrafts(drafts) {
-    return forExamples(applyVisionCriterion(withoutLabel(withGroups(drafts)), { item: "estat-item", teoria: "estat-texto" }));
+    return forExamples(applyVisionCriterion(withoutLabel(withGroups(drafts)), { item: "estat-item", teoria: "estat-texto", exemplo: "estat-exemplo" }));
   },
 
   buildSemanticPrompt: (input) =>

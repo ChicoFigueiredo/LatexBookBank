@@ -93,7 +93,7 @@ export function itemMath(lines: readonly TextLine[], body: number): MathVerdict 
  * O gancho `refineDrafts` dos dois perfis: aplica o critério de visão aos itens que a visão pode ler (questão,
  * teoria, exemplo, nota) e marca o prompt. O que o motor já marcou (`needsMath`) fica marcado.
  */
-export function applyVisionCriterion(drafts: readonly DraftItem[], prompts: { readonly item: string; readonly teoria: string }): readonly DraftItem[] {
+export function applyVisionCriterion(drafts: readonly DraftItem[], prompts: { readonly item: string; readonly teoria: string; readonly exemplo?: string }): readonly DraftItem[] {
   const all = drafts.flatMap((draft) => draft.lines as readonly DocLine[]);
   const body = bodySizeOf(all);
   return drafts.map((draft) => {
@@ -106,7 +106,7 @@ export function applyVisionCriterion(drafts: readonly DraftItem[], prompts: { re
       needsMath: true,
       latex: null,
       evidence: [...draft.evidence, `visão: ${verdict.reasons.length > 0 ? verdict.reasons.join("; ") : "o motor achou matemática na linha"}`],
-      metadata: { ...draft.metadata, visionPrompt: draft.kind === "QUESTION" ? prompts.item : prompts.teoria },
+      metadata: { ...draft.metadata, visionPrompt: draft.kind === "QUESTION" ? prompts.item : draft.kind === "EXAMPLE" && prompts.exemplo ? prompts.exemplo : prompts.teoria },
     };
   });
 }

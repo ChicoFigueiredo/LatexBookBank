@@ -34,3 +34,12 @@ export function estatTextoPrompt(): string {
     ...COMMON,
   ].join(" ");
 }
+
+/** O exemplo resolvido (caixa com legenda lateral no Gujarati, bloco com sinal de fim no Pinheiro): a prosa, a conta e a tabela do exemplo. */
+export function estatExemploPrompt(): string {
+  return [
+    "A imagem é o recorte de UM exemplo resolvido de um livro de probabilidade, estatística ou econometria, em português: um enunciado com dados, contas e a conclusão, às vezes com uma tabela de dados, uma figura ou uma legenda na lateral.",
+    "Transcreva SOMENTE o que está no recorte, na ordem em que está impresso, em LaTeX. A prosa fica como texto, sem `$`; a conta em destaque fica numa linha própria. O texto da legenda lateral entra uma vez só, antes do corpo do exemplo.",
+    ...COMMON,
+  ].join(" ");
+}

@@ -75,6 +75,12 @@ const COUNT_ONLY = flag("contar");
 const APPLY = flag("aplicar");
 const CACHE_DIR = option("cache") ?? "/mnt/bak/LatexBookBank/ensaios/estatistica-cache";
 const OUT = option("saida");
+/**
+ * `--tipos questao,exemplo,teoria`: quais itens a visão lê NESTA rodada (padrão: questao,exemplo,teoria). Os outros ficam
+ * sem leitura (aviso "adiada"), sem gastar a placa e sem gravar nada no cache; a rodada seguinte lê o que faltou, e o que já
+ * está no cache vem de graça. A tabela com moldura (FIGURE com tabularRows) NUNCA vai à visão aqui: vem do módulo de tabelas.
+ */
+const KINDS = new Set((option("tipos") ?? "questao,exemplo,teoria").split(",").map((kind) => kind.trim()).filter((kind) => kind !== ""));
 const PAGES = option("paginas")?.split("-").map(Number);
 
 const DATABASE_URL = process.env["DATABASE_URL"] ?? "";
@@ -130,6 +136,14 @@ async function waitCool(): Promise<void> {
 const callLog = path.join(CACHE_DIR, "chamadas.jsonl");
 const stats = { hits: 0, calls: 0, misses: 0, ms: 0 };
 
+/** O tipo do item pelo prompt (cada tipo tem o seu): questão, exemplo, teoria — e `tabela` para o que não é de nenhum deles. */
+function kindOfRequest(prompt: string | undefined): string {
+  if (prompt?.includes("recorte de UM exercício")) return "questao";
+  if (prompt?.includes("recorte de UM exemplo resolvido")) return "exemplo";
+  if (prompt?.includes("recorte de UM trecho")) return "teoria";
+  return "tabela";
+}
+
 /** O reconhecedor com cache: a chave é o conteúdo da imagem, o modo e o prompt. */
 function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitionProvider {
   return {
@@ -141,6 +155,8 @@ function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitio
         stats.hits++;
         return JSON.parse(readFileSync(file, "utf8")).result;
       }
+      const kind = kindOfRequest(request.prompt);
+      if (!KINDS.has(kind)) throw new MathRecognitionError(`leitura adiada (${kind}) pelo filtro de tipos`, "filtro", undefined);
       stats.misses++;
       if (COUNT_ONLY) {
         // Ensaio do cache: conta o que não casa com o código de agora, sem IA e sem aprovar leitura inventada.
