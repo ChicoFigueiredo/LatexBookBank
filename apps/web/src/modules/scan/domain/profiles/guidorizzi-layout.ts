@@ -61,17 +61,17 @@ export interface GPage {
 const byPosition = (a: Rect, b: Rect): number => a.y0 - b.y0 || a.x0 - b.x0;
 
 /**
- * Os ícones do e-book que não são do livro: o botão de "play" ao lado de uma conta (vídeo da aula; quadrado de 16, 25
- * ou 32 pt, conforme o volume) e o ícone de imagem quebrada do quadro cinza que a página trouxe no lugar do applet
- * (quadrado de 58 pt). A visão lia o recorte e devolvia "não há texto na imagem" (ou inventava uma conta), e o
+ * Os ícones do e-book que não são do livro: o botão de "play" ao lado de uma conta (vídeo da aula; quadrado de 12, 21
+ * ou 28 pt, ou 12 pt no vol. 3) e o ícone de imagem quebrada do quadro cinza que a página trouxe no lugar do applet
+ * (quadrado de 54 pt). A visão lia o recorte e devolvia "não há texto na imagem" (ou inventava uma conta), e o
  * `\fbox{?}` ficava no enunciado. Medido nos 4 volumes: cada tamanho é quadrado, com menos de 1 pt de diferença.
  */
-const ICON_SIDES_PT = [16, 25, 32, 58];
+const ICON_SIDES_PT = [10, 12, 21, 28, 54];
 export function isEbookIcon(box: Rect, pageWidth: number): boolean {
   const unit = pageWidth / 595;
   const width = (box.x1 - box.x0) / unit;
   const height = (box.y1 - box.y0) / unit;
-  return Math.abs(width - height) <= 1 && ICON_SIDES_PT.some((side) => Math.abs(width - side) <= 1);
+  return Math.abs(width - height) <= 1 && ICON_SIDES_PT.some((side) => Math.abs(width - side) <= 1.3);
 }
 
 /**

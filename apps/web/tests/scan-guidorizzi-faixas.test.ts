@@ -83,10 +83,10 @@ describe("o item montado por faixas", () => {
 });
 
 describe("os ícones do e-book", () => {
-  it("o play e o ícone de imagem quebrada (quadrados de 16, 25, 32 e 58 pt) não são fórmula", () => {
+  it("o play e o ícone de imagem quebrada (quadrados de 12, 21, 28 e 54 pt) não são fórmula", () => {
     const box = (side: number) => ({ x0: 100, y0: 100, x1: 100 + side, y1: 100 + side });
-    for (const side of [16, 25, 32, 58]) expect(isEbookIcon(box(side), 595)).toBe(true);
-    expect(isEbookIcon(box(19), 595)).toBe(false);
+    for (const side of [10, 12, 21, 28, 54]) expect(isEbookIcon(box(side), 595)).toBe(true);
+    expect(isEbookIcon(box(16), 595)).toBe(false);
     expect(isEbookIcon({ x0: 0, y0: 0, x1: 25, y1: 40 }, 595)).toBe(false);
   });
 });
