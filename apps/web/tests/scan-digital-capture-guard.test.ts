@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { bodyPieceLatex, contentLatex, guardDigital, questionLatex } from "@modules/scan/domain/approval-latex";
 import { planApproval } from "@modules/scan/domain/approval-plan";
 import { CAPTURE_REVIEW_TAG, guardCapture } from "@modules/scan/domain/capture-guard";
-import { isDigitalBook } from "@modules/scan/domain/digital-capture-guard";
+import { isDigitalBook, mathStructureProblem } from "@modules/scan/domain/digital-capture-guard";
 import type { ScanItem } from "@modules/scan/domain/scan-item";
 
 /**
@@ -149,6 +149,25 @@ describe("exercício lido pela visão", () => {
   it("o número de outro item cai, e a leitura sem número cai", () => {
     expect(guardDigital(question("4", "4. 3x 9x 2 5", "5. $3x + 9x$")).problems.join(" ")).toContain("começa no item 5");
     expect(guardDigital(question("4", "4. 3x 9x 2 5", "$3x + 9x$")).problems.join(" ")).toContain("perdeu o número");
+  });
+
+  it("o número com a seção ('1.5') vale inteiro: o '1.' do capítulo não é o item 1, e o '1.6.' no meio é o item seguinte", () => {
+    const sectioned = (read: string) => question("1.5", "1.5. Dados u = (1, 2, 3), v = (3, 2, 0) e w = (2, 0, 0), ache números", read, { originalLabel: "1.5." });
+    expect(guardDigital(sectioned("1.5. Dados $u = (1, 2, 3)$, $v = (3, 2, 0)$ e $w = (2, 0, 0)$, ache números")).problems).toEqual([]);
+    expect(guardDigital(sectioned("1.4. Dados $u = (1, 2, 3)$, $v = (3, 2, 0)$ e $w = (2, 0, 0)$, ache números")).problems.join(" ")).toContain("começa no item 1.4");
+    expect(guardDigital(sectioned("1.5. Dados $u = (1, 2, 3)$, ache números 1.6. Dados $v$")).problems.join(" ")).toContain("juntou itens");
+  });
+
+  it("o exercício que perdeu as partes (item que atravessa a página, 20.15) cai com strictCoverage, e sem ele a leitura curta passa", () => {
+    const text = "4. Sejam A, B operadores lineares não-negativos e X a raiz quadrada não-negativa de A. Prove: (a) AB e XBX têm o mesmo polinômio característico. (b) O operador XBX é não-negativo e determinante produto autovalores positivos operador. (c) Conclua que determinante maior ou igual unidade, particular, invertível, sempre.";
+    const read = "4. Sejam $A, B$ operadores lineares não-negativos e $X$ a raiz quadrada não-negativa de $A$. Prove:\n\n(a) $AB$ e $XBX$ têm o mesmo polinômio característico.";
+    expect(guardDigital(question("4", text, read, { metadata: { digitalGuard: 1, visionPrompt: "alglin-item", answerless: 1, strictCoverage: 1 } })).problems.join(" ")).toContain("perdeu texto do item");
+    expect(guardDigital(question("4", text, read)).problems).toEqual([]);
+  });
+
+  it("o fechamento que sobra depois da conta já fechada cai (Bad math environment delimiter)", () => {
+    expect(mathStructureProblem("a \\[ x = 1 \\] \\]")).toContain("não foi aberta");
+    expect(mathStructureProblem("a \\[ x = 1 \\\\ y = 2 \\] e $z$")).toBeNull();
   });
 
   it('um "R." cai: o livro não imprime a resposta no item', () => {

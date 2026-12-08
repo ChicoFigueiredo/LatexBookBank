@@ -104,7 +104,29 @@ function repairStrayAmpersands(latex: string): string {
   return out;
 }
 
+/** Os delimitadores de cada ambiente de matriz, para escrevê-la como `array` quando ela passa do limite de colunas. */
+const MATRIX_FENCES: Readonly<Record<string, readonly [string, string]>> = {
+  matrix: ["", ""],
+  pmatrix: ["\\left(", "\\right)"],
+  bmatrix: ["\\left[", "\\right]"],
+  Bmatrix: ["\\left\\{", "\\right\\}"],
+  vmatrix: ["\\left|", "\\right|"],
+  Vmatrix: ["\\left\\|", "\\right\\|"],
+};
+
+/** O `amsmath` só aceita 10 colunas numa matriz ("Extra alignment tab"): o sistema `x + y + … = 0` lido como matriz passa disso. */
+const MAX_MATRIX_COLUMNS = 10;
+
+function repairWideMatrices(latex: string): string {
+  return latex.replace(/\\begin\{(matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix)\}([\s\S]*?)\\end\{\1\}/g, (whole, name: string, body: string) => {
+    const columns = Math.max(...body.split("\\\\").map((row) => (row.match(/(?<!\\)&/g) ?? []).length + 1));
+    if (columns <= MAX_MATRIX_COLUMNS) return whole;
+    const [open, close] = MATRIX_FENCES[name]!;
+    return `${open}\\begin{array}{${"c".repeat(columns)}}${body}\\end{array}${close}`;
+  });
+}
+
 /** Conserta o que tem conserto e devolve o LaTeX como está quando não há o que consertar. */
 export function repairLatex(latex: string): string {
-  return repairStrayAmpersands(repairTables(repairDelimiters(latex)));
+  return repairStrayAmpersands(repairTables(repairWideMatrices(repairDelimiters(latex))));
 }

@@ -1,7 +1,7 @@
 import { algebraItemPrompt, algebraRespuestaPrompt, algebraTeoriaPrompt } from "./profiles/algebra-prompts";
 import { geometriaCajaPrompt, geometriaFichaPrompt, geometriaItemPrompt, geometriaTeoriaPrompt } from "./profiles/geometria-prompts";
 import { guidorizziFormulaPrompt, guidorizziItemPrompt, guidorizziRespostaPrompt, guidorizziTextoPrompt } from "./profiles/guidorizzi-prompts";
-import { elonItemPrompt, elonRespostaPrompt, elonTeoriaPrompt } from "./profiles/elon-prompts";
+import { alglinItemContPrompt, alglinItemPrompt, alglinTeoriaPrompt, elonItemPrompt, elonRespostaPrompt, elonTeoriaPrompt } from "./profiles/elon-prompts";
 import { estatItemPrompt, estatRespostaPrompt, estatTeoriaPrompt } from "./profiles/estat-prompts-larson-devore";
 import { stewartItemPrompt, stewartRespostaPrompt, stewartTeoriaPrompt } from "./profiles/stewart-prompts";
 import { estatPgExemploPrompt, estatPgItemPrompt, estatPgTextoPrompt } from "./profiles/estat-prompts-pinheiro-gujarati";
@@ -33,6 +33,10 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "elon-item": elonItemPrompt,
   "elon-teoria": () => elonTeoriaPrompt(),
   "elon-resposta": elonRespostaPrompt,
+  // A Álgebra Linear e a Geometria Analítica do Elon: o item e o trecho de teoria, com matrizes.
+  "alglin-item": alglinItemPrompt,
+  "alglin-item-cont": alglinItemContPrompt,
+  "alglin-teoria": () => alglinTeoriaPrompt(),
   "stewart-item": stewartItemPrompt,
   "stewart-teoria": () => stewartTeoriaPrompt(),
   "stewart-resposta": stewartRespostaPrompt,

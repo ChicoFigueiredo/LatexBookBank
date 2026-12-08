@@ -423,7 +423,7 @@ export function guardDigital(item: ScanItem): DigitalGuarded {
     current = { ...current, latex: composed.latex, mathResult: null };
   } else if (item.mathResult !== null) {
     const ready = withLatexSymbols(readyLatex(item) ?? "");
-    const reading = { ready, reference: { text: item.text, latex: item.latex }, number: item.number, answerless: item.metadata["answerless"] === 1 };
+    const reading = { ready, reference: { text: item.text, latex: item.latex }, number: item.number, answerless: item.metadata["answerless"] === 1, strictCoverage: item.metadata["strictCoverage"] === 1 };
     const loose = mathOutsideDollars(ready);
     const problem = (question ? questionReadingProblem(reading) : contentReadingProblem(reading)) ?? (loose === null ? null : { message: loose, soft: false });
     if (problem !== null && problem.soft && profile === null) {

@@ -115,6 +115,7 @@ export const UNICODE_MATH: Readonly<Record<string, string>> = {
   "⇔": "\\Leftrightarrow",
   "∞": "\\infty",
   "∘": "\\circ",
+  "◦": "\\circ",
   "±": "\\pm",
   ℕ: "\\mathbb{N}",
   ℤ: "\\mathbb{Z}",
