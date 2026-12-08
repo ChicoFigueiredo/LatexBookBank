@@ -3,11 +3,13 @@ import type { Graphic, PageModel, TextSpan } from "../page";
 import type { ProposedRegion, ScanKind } from "../proposal";
 import { decodeStewartText } from "../stewart-symbols";
 import { toNormalizedBox } from "@/shared/geometry/normalized-box";
-import { extentOf, firstWordOf, isBold, joinText, plainOf, type Band, type Rect, type Rendered } from "./algebra-layout";
+import { extentOf, isBold, joinText, plainOf, rereadAfterHyphen, type Band, type Rect, type Rendered } from "./algebra-layout";
 import { type Extent } from "./ocr-kit";
 import { semanticPrompt } from "./semantic-prompt";
 import { centerX, centerY, figureDraft, placeFigures } from "./digital-figures";
-import { readStewartPage, renderStewart, stewartBands, tidyLatex, type Mark, type StewartPage, type StewartPlot } from "./stewart-layout";
+import { readStewartPage, renderStewart, stewartBands, tidyLatex, type Mark, type StewartPage, type StewartPlot, type StewartTable } from "./stewart-layout";
+import { insertAt, tableContentDraft } from "./digital-tables";
+import { MARGIN_TITLE, isMarginNote, marginClusters, marginLatex } from "./digital-margin";
 
 /**
  * `book-stewart-calculo-v1` — o *Cálculo* de James Stewart, 7ª edição em português (Cengage), volumes 1 e 2, lido
@@ -32,8 +34,11 @@ import { readStewartPage, renderStewart, stewartBands, tidyLatex, type Mark, typ
  * pertencem — o gráfico fica ao lado do número ou logo abaixo do enunciado — ou, na teoria, ao título que as contém,
  * na posição em que o livro as imprime. O rótulo de eixo e a legenda ("FIGURA 3") vão com a figura, e não com o texto.
  *
- * Fora do escopo, declarado: a margem lateral (notas e "TEC"), os apêndices, a página de referência e o índice
- * remissivo. Zonas `skip`.
+ * **A margem lateral** (notas, "TEC", biografias, rótulos das propriedades) entra como `CONTENT` "Nota de margem" (chave
+ * `MARGIN:`), ligado à seção, na posição da página (`digital-margin.ts`). As tabelas desenhadas saem em `tabular`, no lugar
+ * que a página as imprime (`digital-tables.ts`), e só a que a leitura não explica fica como `FIGURE`.
+ *
+ * Fora do escopo, declarado: os apêndices, a página de referência e o índice remissivo. Zonas `skip`.
  */
 
 const FRONT_LABEL = "Capa e introdução";
@@ -108,6 +113,8 @@ interface ItemAcc {
   instruction: string;
   /** Os gráficos do item: ao lado do número ou logo abaixo do enunciado. */
   readonly plots: { readonly pageNumber: number; readonly plot: StewartPlot }[];
+  /** As tabelas do item, em `tabular`: entram no enunciado onde a página as imprime. */
+  readonly tables: { readonly pageNumber: number; readonly table: StewartTable }[];
 }
 
 interface GroupAcc {
@@ -185,7 +192,7 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
   const currentParent = (): string | null => subsection?.key ?? section?.key ?? chapter?.key ?? null;
   /** As figuras da teoria: vão para o lugar do livro no fim, quando todos os parágrafos já existem. */
   /** Os gráficos que um exercício já levou, por página: a teoria não os repete. */
-  const claimedPlots = new Map<number, Set<StewartPlot>>();
+  const claimedPlots = new Map<number, Set<StewartPlot | StewartTable>>();
   const theoryFigures: { draft: DraftItem; rect: Rect; page: { width: number; height: number } }[] = [];
 
   /** O item `FIGURE` de um gráfico da página `read`, ligado a `parentKey`. */
@@ -235,11 +242,7 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
     if (!current || current.bands.length === 0) return;
     const rendered = current.bands.map((band) => ({ band, view: renderStewart(band, barsOf(pageOfBand(band))) }));
     // A palavra partida no fim da linha: a outra metade, no começo da seguinte, também é texto.
-    for (let k = 1; k < rendered.length; k++) {
-      if (!rendered[k - 1]!.view.plain.endsWith("-")) continue;
-      const again = renderStewart(rendered[k]!.band, barsOf(pageOfBand(rendered[k]!.band)), firstWordOf(rendered[k]!.band));
-      if (!again.failed || rendered[k]!.view.failed) rendered[k] = { band: rendered[k]!.band, view: again };
-    }
+    rereadAfterHyphen(rendered, (band, broken) => renderStewart(band, barsOf(pageOfBand(band)), broken));
     // Uma faixa que a geometria não explica vira um item à parte, com o recorte apertado nela.
     const runs: { items: typeof rendered; failed: boolean }[] = [];
     for (const entry of rendered) {
@@ -413,14 +416,30 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
   }
 
   function questionOf(owner: GroupAcc, item: ItemAcc): DraftItem {
-    const views: Rendered[] = [];
+    const entries: { band: Band; view: Rendered }[] = [];
+    // Duas colunas: o item que passa da esquerda para a direita lê a coluna inteira antes da outra.
+    const single = /\.(?:PQ|PS)$/.test(owner.code);
+    const columnOf = (band: Band): number => (!single && band.x0 >= COLUMN_SPLIT ? 1 : 0);
     for (const pageNumber of [...item.pages.keys()].sort((a, b) => a - b)) {
       const bars = barsOf(pageNumber);
-      for (const band of stewartBands(item.pages.get(pageNumber)!, bars)) {
+      const bands = stewartBands(item.pages.get(pageNumber)!, bars).sort((a, b) => columnOf(a) - columnOf(b) || a.y0 - b.y0 || a.x0 - b.x0);
+      const rendered = bands.map((band) => {
         bandPage.set(band, pageNumber);
-        views.push(renderStewart(band, bars));
+        return { band, view: renderStewart(band, bars) };
+      });
+      // A tabela entra no enunciado onde a página a imprime, e o texto dela já saiu da leitura da página.
+      for (const { table, pageNumber: tablePage } of item.tables.filter((t) => t.pageNumber === pageNumber).sort((a, b) => a.table.table.rect.y0 - b.table.table.rect.y0)) {
+        const rect = table.table.rect;
+        const at = insertAt(rendered.map((e) => ({ rect: e.band, column: columnOf(e.band) })), rect, !single && rect.x0 >= COLUMN_SPLIT ? 1 : 0);
+        const band: Band = { spans: [], x0: rect.x0, x1: rect.x1, y0: rect.y0, y1: rect.y1, baseline: rect.y1, size: 8.3 };
+        bandPage.set(band, tablePage);
+        rendered.splice(at, 0, { band, view: { plain: table.tabular.plain, latex: table.tabular.latex, onlyMath: false, failed: false, result: false } });
       }
+      entries.push(...rendered);
     }
+    // A palavra partida no fim da linha ("tan-" / "gente"): a metade de baixo também é texto, e não o nome da função.
+    rereadAfterHyphen(entries, (band, broken) => renderStewart(band, barsOf(pageOfBand(band)), broken));
+    const views = entries.map((entry) => entry.view);
     // Item sem nada depois do número: o conteúdo é desenho (o gráfico do exercício) e quem lê é a visão.
     const empty = views.every((v) => v.plain.trim() === "");
     const text = renderText(views, false);
@@ -497,7 +516,7 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
   function processExercises(read: StewartPage, spans: readonly TextSpan[], top: number, bottom: number) {
     const owner = group;
     if (!owner || spans.length === 0) return;
-    const claimed = claimedPlots.get(read.pageNumber) ?? new Set<StewartPlot>();
+    const claimed = claimedPlots.get(read.pageNumber) ?? new Set<StewartPlot | StewartTable>();
     claimedPlots.set(read.pageNumber, claimed);
     // Os Problemas Quentes têm uma coluna só, com a margem lateral como a da teoria; os outros exercícios, duas colunas.
     const single = /\.(?:PQ|PS)$/.test(owner.code);
@@ -521,7 +540,7 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
           continue;
         }
         const number = Number.parseInt(ITEM_MARKER.exec(text)![1]!, 10);
-        const acc: ItemAcc = { number, pageNumber: read.pageNumber, pages: new Map(), slices: new Map(), continued: false, instruction: "", plots: [] };
+        const acc: ItemAcc = { number, pageNumber: read.pageNumber, pages: new Map(), slices: new Map(), continued: false, instruction: "", plots: [], tables: [] };
         accs.set(marker, acc);
         owner.items.push(acc);
         grow(acc.slices, read.pageNumber, marker);
@@ -563,8 +582,10 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
       }
       // Os gráficos desta coluna: o item cujo número está à esquerda do gráfico, ou o último número acima dele.
       const itemMarkers = ordered.filter((m) => !("range" in accs.get(m)!));
-      for (const plot of read.plots) {
-        const r = plot.spot.rect;
+      const placed = [...read.plots.map((plot) => ({ plot, rect: plot.spot.rect })), ...read.tables.map((table) => ({ table, rect: table.table.rect }))];
+      for (const entry of placed) {
+        const r = entry.rect;
+        const plot = "plot" in entry ? entry.plot : entry.table;
         if (centerY(r) <= top || centerY(r) > bottom || claimed.has(plot)) continue;
         if (!single && (column === 0) !== (centerX(r) < COLUMN_SPLIT)) continue;
         const beside = itemMarkers
@@ -582,7 +603,8 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
         const target = marker ? (accs.get(marker) as ItemAcc) : owner.items.filter((acc) => !markers.some((m) => accs.get(m) === acc)).at(-1);
         if (!target) continue;
         claimed.add(plot);
-        target.plots.push({ pageNumber: read.pageNumber, plot });
+        if ("plot" in entry) target.plots.push({ pageNumber: read.pageNumber, plot: entry.plot });
+        else target.tables.push({ pageNumber: read.pageNumber, table: entry.table });
       }
       if (inColumn.length > 0) for (const s of inColumn) grow(owner.slices, read.pageNumber, s);
     }
@@ -598,12 +620,67 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
       if (centerY(r) <= top || centerY(r) > bottom || claimedPlots.get(read.pageNumber)?.has(plot)) continue;
       const parent = currentParent();
       if (parent === null) continue;
-      const claimed = claimedPlots.get(read.pageNumber) ?? new Set<StewartPlot>();
+      const claimed = claimedPlots.get(read.pageNumber) ?? new Set<StewartPlot | StewartTable>();
       claimedPlots.set(read.pageNumber, claimed);
       claimed.add(plot);
       theoryFigures.push({
         draft: figureOf(read, plot, parent, "gráfico ou diagrama da teoria, na posição em que o livro o imprime"),
         rect: plot.spot.rect,
+        page: { width: read.width, height: read.height },
+      });
+    }
+    for (const entry of read.tables) {
+      const r = entry.table.rect;
+      if (centerY(r) <= top || centerY(r) > bottom || claimedPlots.get(read.pageNumber)?.has(entry)) continue;
+      const parent = currentParent();
+      if (parent === null) continue;
+      const claimed = claimedPlots.get(read.pageNumber) ?? new Set<StewartPlot | StewartTable>();
+      claimedPlots.set(read.pageNumber, claimed);
+      claimed.add(entry);
+      theoryFigures.push({
+        draft: tableContentDraft({
+          key: uniqueKey(`TABLE:p${read.pageNumber}:${Math.round(r.y0)}:${Math.round(r.x0)}`),
+          parentKey: parent,
+          pageNumber: read.pageNumber,
+          page: { width: read.width, height: read.height },
+          table: entry.table,
+          tabular: entry.tabular,
+          evidence: "tabela da teoria, na posição em que o livro a imprime",
+        }),
+        rect: r,
+        page: { width: read.width, height: read.height },
+      });
+    }
+    // A margem lateral ("TEC Em Visual 2.1, você pode ver como…", os destaques ao lado do texto): cada nota é um item de corpo
+    // à parte, na posição em que a página a imprime. O que é do corpo fica com a teoria, na faixa abaixo.
+    const aside = spans.filter((s) => s.text.trim() !== "" && (s.x1 < read.body.left - 12 || s.x0 > read.body.right + 12) && s.baseline > top && s.baseline <= bottom);
+    for (const cluster of marginClusters(aside)) {
+      const parent = currentParent();
+      if (parent === null) break;
+      const bands = stewartBands(cluster, []);
+      const views = bands.map((band) => renderStewart(band, []));
+      const plain = joinText(views.map((v) => v.plain));
+      if (!isMarginNote(plain)) continue;
+      const failed = views.some((v) => v.failed || hasUnreadable(v.plain));
+      const slices = new Map<number, Extent>();
+      for (const s of cluster) grow(slices, read.pageNumber, s);
+      const rect = { x0: Math.min(...cluster.map((s) => s.x0)), y0: Math.min(...cluster.map((s) => s.y0)), x1: Math.max(...cluster.map((s) => s.x1)), y1: Math.max(...cluster.map((s) => s.y1)) };
+      theoryFigures.push({
+        draft: base({
+          key: uniqueKey(`MARGIN:p${read.pageNumber}:${Math.round(rect.y0)}:${Math.round(rect.x0)}`),
+          parentKey: parent,
+          kind: "CONTENT",
+          title: MARGIN_TITLE,
+          pageNumber: read.pageNumber,
+          regions: regionsOf(slices, geometry),
+          text: plain,
+          latex: failed ? null : marginLatex(tidyLatex(joinText(views.map((v) => v.latex ?? v.plain)))),
+          needsMath: failed,
+          confidenceParts: { pattern: 0.8, layout: failed ? 0.6 : 0.88, continuity: 0.85 },
+          evidence: ["nota da margem lateral, fora da coluna do texto", failed ? "a geometria da nota não se explica: a visão lê o recorte" : "texto da camada e conta refeita pela geometria dos glifos"],
+          metadata: { digitalMargin: 1, visionPrompt: "stewart-teoria", digitalGuard: 1 },
+        }),
+        rect,
         page: { width: read.width, height: read.height },
       });
     }

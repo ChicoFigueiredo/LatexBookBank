@@ -519,6 +519,15 @@ export const captureNote = (problems: readonly string[], page: number): string =
  * O LaTeX que a pessoa revisou fica como ela deixou.
  */
 export function contentLatex(source: ScanItem): string {
+  const body = contentLatexBody(source);
+  // A nota da margem lateral (Stewart, Larson) entra no corpo na posição da página, marcada como nota: sem a marca ela se
+  // confundiria com o parágrafo em que cai. O LaTeX que a pessoa revisou fica como ela deixou.
+  if (source.metadata["digitalMargin"] === 1 && source.reviewedLatex === null && body !== "")
+    return `\\begin{quote}\\small\\textbf{Nota de margem.} ${body}\\end{quote}`;
+  return body;
+}
+
+function contentLatexBody(source: ScanItem): string {
   const { item } = guardBook(source);
   if (item.reviewedLatex !== null) return withLatexSymbols(item.reviewedLatex).trim();
   const leadLabel =

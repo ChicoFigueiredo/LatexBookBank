@@ -620,7 +620,7 @@ export function renderBand(band: Band, pieces: readonly Graphic[], broken: reado
       minuses.push({ text: "−", x0: g.x0, x1: g.x1, baseline: g.y0 + 0.26 * size, size, prose: false });
     } else mathBars.push({ x0: g.x0, x1: g.x1, y: (g.y0 + g.y1) / 2 });
   }
-  const composed = composeMath([...wholeSpans(spans), ...minuses], mathBars, { boxes: signs, lexicon: true, words: [...language.words, ...broken], linking: language.linking });
+  const composed = composeMath([...wholeSpans(spans), ...minuses], mathBars, { boxes: signs, lexicon: true, words: [...language.words, ...broken], linking: language.linking, broken });
   // O traço que não é fração nem raiz (a linha da soma armada, a chave da divisão): a leitura em `\overline` seria falsa.
   if (composed && composed.latex.includes("\\overline")) {
     return { plain: unditto(plainRaw) + hyphen, latex: null, onlyMath: false, failed: true, reason: "overline", result: mark !== undefined };
@@ -699,6 +699,22 @@ export function firstWordOf(band: Band): string[] {
   const first = [...band.spans].sort((a, b) => a.x0 - b.x0)[0];
   const word = first ? /^\s*(\p{L}{2,})/u.exec(first.text)?.[1] : undefined;
   return word ? [word.toLowerCase()] : [];
+}
+
+/**
+ * A palavra partida no fim da linha: a faixa seguinte abre com a outra metade ("cos" de "cardía-" / "cos"), que também é
+ * texto e não o nome da função. Relê a faixa de baixo sabendo disso e fica com a releitura quando ela explica o que a
+ * primeira não explicava (ou quando a primeira também falhou).
+ */
+export function rereadAfterHyphen<E extends { readonly band: Band; readonly view: Rendered }>(
+  entries: E[],
+  reread: (band: Band, broken: string[]) => Rendered,
+): void {
+  for (let k = 1; k < entries.length; k++) {
+    if (!entries[k - 1]!.view.plain.endsWith("-")) continue;
+    const again = reread(entries[k]!.band, firstWordOf(entries[k]!.band));
+    if (!again.failed || entries[k]!.view.failed) entries[k] = { ...entries[k]!, view: again };
+  }
 }
 
 /** Junta pedaços de texto de um parágrafo, desfazendo a hifenização de fim de linha. */

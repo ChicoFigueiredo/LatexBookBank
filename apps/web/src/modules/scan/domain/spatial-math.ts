@@ -63,6 +63,11 @@ export interface ComposeOptions {
   readonly words?: readonly string[];
   /** Letras soltas que são a conjunção do idioma do livro ("y", "u" no espanhol), além do "a", "e", "o" do português. */
   readonly linking?: string;
+  /**
+   * As metades de palavra que a hifenização partiu na borda da faixa ("tan-" no fim, "cos" de "cardía-cos" no começo): quando
+   * uma delas coincide com o nome de uma função, é pedaço de palavra, e não `\operatorname{tan}`. Só vale na ponta da faixa.
+   */
+  readonly broken?: readonly string[];
 }
 
 export interface MathComposition {
@@ -570,6 +575,7 @@ function textRuns(tokens: readonly Token[]): ReadonlyMap<number, number> {
 /** As palavras curtas do português que aparecem entre as contas das resoluções. */
 let extraWords: ReadonlySet<string> = new Set();
 let extraLinking = "";
+let brokenEdges: ReadonlySet<string> = new Set();
 const SHORT_WORDS = new Set([
   "de", "da", "do", "das", "dos", "em", "na", "no", "nas", "nos", "um", "uma", "que", "tal", "por", "com", "sem", "ou", "se",
   "ao", "aos", "as", "os", "seu", "sua", "são", "foi", "há", "ser", "tem", "mas", "pois", "logo", "para", "como", "isto", "isso", "é",
@@ -595,6 +601,9 @@ const wordOf = (tokens: readonly Token[], from: number, to: number): string =>
 /** Os nomes de função ("sen", "log"), como comando: o último caractere pode levar índice ou expoente. */
 function operatorRuns(tokens: readonly Token[]): ReadonlyMap<number, { end: number; latex: string }> {
   const runs = new Map<number, { end: number; latex: string }>();
+  const firstLive = tokens.findIndex((t) => !isSpaceToken(t));
+  let lastLive = tokens.length - 1;
+  while (lastLive > 0 && isSpaceToken(tokens[lastLive])) lastLive--;
   let i = 0;
   while (i < tokens.length) {
     if (!isPlainLetter(tokens[i]!) && !(tokens[i]!.kind === "g" && isLetter((tokens[i] as { ch: string }).ch))) {
@@ -610,7 +619,9 @@ function operatorRuns(tokens: readonly Token[]): ReadonlyMap<number, { end: numb
       if (t.sup || t.sub) break;
     }
     const word = wordOf(tokens, i, end).toLowerCase();
-    if (OPERATOR_NAMES.has(word)) {
+    // A metade de palavra na ponta da faixa ("tan-" / "gente", "cardía-" / "cos"): é texto, e não o nome da função.
+    const splitWord = brokenEdges.has(word) && (i === firstLive || end - 1 === lastLive);
+    if (OPERATOR_NAMES.has(word) && !splitWord) {
       runs.set(i, { end, latex: `\\operatorname{${word}}` });
     }
     i = Math.max(end, i + 1);
@@ -1147,11 +1158,13 @@ function collapse(
 export function composeMath(spans: readonly MathSpan[], bars: readonly MathBar[], options: ComposeOptions = {}): MathComposition | null {
   extraWords = new Set(options.words ?? []);
   extraLinking = options.linking ?? "";
+  brokenEdges = new Set((options.broken ?? []).map((word) => word.toLowerCase()));
   try {
     return composeMathWith(spans, bars, options);
   } finally {
     extraWords = new Set();
     extraLinking = "";
+    brokenEdges = new Set();
   }
 }
 
