@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { decodeElonText } from "@modules/scan/domain/elon-symbols";
+import { escapeLatexText } from "@modules/latex/domain/latex-escape";
 import { buildLinesWith, type RawPage } from "@modules/scan/domain/page";
 import { captureProfile } from "@modules/scan/domain/profiles";
 import { visionPromptFor } from "@modules/scan/domain/vision-prompts";
@@ -57,11 +59,10 @@ describe("o livro", () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
-  it("mapeia o ℕ do MSBM e manda à visão todo item que ainda tem símbolo ilegível", () => {
+  it("mapeia o ℕ do MSBM e manda à visão todo item que ainda tem símbolo ilegível (se restar algum)", () => {
     const items = build(livro, "capitulo");
     expect(items.map((i) => i.text).join("\n")).toContain("ℕ");
     const perdidos = items.filter((i) => /[\uE000-\uF8FF\uFFFD]/u.test(i.text));
-    expect(perdidos.length).toBeGreaterThan(0);
     for (const item of perdidos) expect(item.needsMath).toBe(true);
   });
 
@@ -99,5 +100,23 @@ describe("as respostas", () => {
     const keys = items.map((i) => i.key);
     expect(new Set(keys).size).toBe(keys.length);
     for (const item of items) expect(item.originalLabel).toMatch(/^\d+\.\d+\.$/);
+  });
+});
+
+describe("os símbolos do CMSY e do MSBM", () => {
+  it("lê as letras cursivas, o ℙ e a barra do ↦ em vez de marcá-los ilegíveis", () => {
+    expect(decodeElonText("CMSY10", "P")).toBe("\u{1D4AB}");
+    expect(decodeElonText("CMSY10", "F")).toBe("ℱ");
+    expect(decodeElonText("MSBM10", "P")).toBe("ℙ");
+    expect(decodeElonText("CMSY10", "7")).toBe("↦");
+  });
+
+  it("escreve as cursivas como \\mathcal e o ↦ como \\mapsto, e nunca como caixa com interrogação", () => {
+    const latex = escapeLatexText(`${decodeElonText("CMSY10", "P")}(X) e ${decodeElonText("CMSY10", "C")} e ℱ e x ↦ y`);
+    expect(latex).toContain("$\\mathcal{P}$(X)");
+    expect(latex).toContain("$\\mathcal{C}$");
+    expect(latex).toContain("$\\mathcal{F}$");
+    expect(latex).toContain("$\\mapsto$");
+    expect(latex).not.toContain("fbox");
   });
 });

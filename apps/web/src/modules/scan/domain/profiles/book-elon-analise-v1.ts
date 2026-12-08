@@ -328,9 +328,15 @@ export function buildElonItems(source: readonly PageModel[], dialect: ElonDialec
     const failedOf = (entry: { view: Rendered }) => entry.view.failed || hasUnreadable(entry.view.plain);
     const windows: { items: typeof rendered; failed: boolean }[] = [];
     if (rendered.some(failedOf)) {
-      for (let start = 0; start < rendered.length; start += WINDOW) {
-        const items = rendered.slice(start, start + WINDOW);
+      // A janela não corta uma conta em destaque no meio ("lim … =" numa linha e o resto na outra): a visão leria a segunda
+      // metade sem a abertura do `\\[` e devolveria um `\\]` sobrando.
+      const isDisplay = (entry: { band: Band }) => entry.band.x0 >= dialect.left + 28 && entry.band.x1 <= dialect.right - 30;
+      for (let start = 0; start < rendered.length; ) {
+        let end = Math.min(rendered.length, start + WINDOW);
+        while (end < rendered.length && end < start + WINDOW + 6 && isDisplay(rendered[end - 1]!) && isDisplay(rendered[end]!)) end++;
+        const items = rendered.slice(start, end);
         windows.push({ items, failed: items.some(failedOf) });
+        start = end;
       }
     } else windows.push({ items: rendered, failed: false });
     const runs: { items: typeof rendered; failed: boolean }[] = [];

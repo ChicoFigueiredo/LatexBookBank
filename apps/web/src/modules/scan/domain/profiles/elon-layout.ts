@@ -1,4 +1,4 @@
-import { CUT_SYMBOL, NOT_SLASH } from "../elon-symbols";
+import { CUT_SYMBOL, MAPSTO_BAR, NOT_SLASH } from "../elon-symbols";
 import type { PageModel, TextSpan } from "../page";
 import { composeSpacingAccents, endsWithSpacingAccent } from "../text";
 import { UNREADABLE_SYMBOL } from "../symbol-fonts";
@@ -81,6 +81,20 @@ function mergeNotSlash(spans: readonly TextSpan[]): TextSpan[] {
   return result.filter((_, index) => !drop.has(index));
 }
 
+/** A barra do `\mapsto` (CMSY "7") e a seta "→" que ela cobre, no mesmo lugar, viram um "↦" só. */
+function mergeMapsto(spans: readonly TextSpan[]): TextSpan[] {
+  const result: TextSpan[] = [...spans];
+  const drop = new Set<number>();
+  result.forEach((s, i) => {
+    if (s.text.trim() !== MAPSTO_BAR) return;
+    const j = result.findIndex((t, k) => k !== i && !drop.has(k) && t.text.trim() === "→" && sameLine(s, t) && Math.abs(t.x0 - s.x0) <= 4);
+    if (j < 0) return;
+    result[j] = { ...result[j]!, text: result[j]!.text.replace("→", MAPSTO_BAR) };
+    drop.add(i);
+  });
+  return result.filter((_, i) => !drop.has(i));
+}
+
 export interface ElonPage {
   readonly pageNumber: number;
   readonly width: number;
@@ -94,7 +108,7 @@ export interface ElonPage {
 export function readElonPage(page: PageModel, headerBaseline: number = HEADER_BASELINE): ElonPage {
   const ordered: TextSpan[] = [];
   for (const line of page.lines) ordered.push(...composeAccents(line.spans));
-  const all = mergeNotSlash(dedupe(ordered));
+  const all = mergeMapsto(mergeNotSlash(dedupe(ordered)));
   return {
     pageNumber: page.pageNumber,
     width: page.width,

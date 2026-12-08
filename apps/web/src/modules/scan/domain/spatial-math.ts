@@ -400,6 +400,28 @@ function build(glyphs: readonly Glyph[], bars: readonly MathBar[], stats: Stats)
     ...rest.map((glyph) => ({ x0: glyph.x0, glyph })),
     ...boxes.map(({ x0, token }) => ({ x0, token })),
   ];
+  // O limite de baixo do operador em destaque ("lim" com "h → 0" embaixo, "max" com "x ∈ X"): os glifos miúdos que ficam
+  // debaixo da palavra passam a vir depois dela, e viram o índice da última letra, e não de cada letra que cobrem.
+  if (base !== null) {
+    const letters = items.filter((it) => it.glyph !== undefined && it.glyph.size >= 0.8 * S && Math.abs(it.glyph.baseline - base) < 0.3 * S && /^[a-z]$/.test(it.glyph.ch));
+    letters.sort((a, b) => a.glyph!.x0 - b.glyph!.x0);
+    for (let at = 0; at < letters.length; ) {
+      let end = at;
+      while (end + 1 < letters.length && letters[end + 1]!.glyph!.x0 - letters[end]!.glyph!.x1 < 0.35 * S) end++;
+      const word = letters.slice(at, end + 1).map((it) => it.glyph!.ch).join("");
+      if (/^(lim|max|min|sup|inf)$/.test(word)) {
+        const x0 = letters[at]!.glyph!.x0 - 4;
+        const x1 = letters[end]!.glyph!.x1 + 4;
+        const below = items
+          .filter((it) => it.glyph !== undefined && it.glyph.size < 0.8 * S && it.glyph.baseline - base > 0.3 * S && it.glyph.baseline - base < 1.7 * S && it.glyph.x0 >= x0 && it.glyph.x1 <= x1 + 6)
+          .sort((a, b) => a.glyph!.x0 - b.glyph!.x0);
+        below.forEach((it, rank) => {
+          it.x0 = letters[end]!.glyph!.x1 + 0.001 * (rank + 1);
+        });
+      }
+      at = end + 1;
+    }
+  }
   // O expoente depois do que ele marca: com o x empatado, a linha principal vem primeiro.
   items.sort((a, b) => a.x0 - b.x0);
 
