@@ -15,6 +15,9 @@ export const PRICES: Readonly<Record<string, TokenPrices>> = {
   "anthropic/claude-haiku-5.5": { inputPerMillion: 0.1, outputPerMillion: 0.5 },
   "deepseek/deepseek-v4.1-flash-1017": { inputPerMillion: 0.02, outputPerMillion: 0.2 },
   "z-ai/glm-5.3-flash": { inputPerMillion: 0.04, outputPerMillion: 0.078 },
+  "qwen/qwen4-35b-a3b": { inputPerMillion: 0.06, outputPerMillion: 0.36 },
+  "qwen/qwen3.8-flash": { inputPerMillion: 0.15, outputPerMillion: 0.47 },
+  "moonshotai/kimi-k3.1-pro": { inputPerMillion: 0.253, outputPerMillion: 8.1 },
 };
 
 export interface TokenUsage {
