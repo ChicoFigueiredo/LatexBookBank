@@ -175,7 +175,7 @@ export function readStewartPage(page: PageModel): StewartPage {
       else if (/^Princ[ií]pios da Resolu[çc][ãa]o de Problemas$/i.test(text)) marks.push({ kind: "principles", title: text, rect });
       else continue;
     } else if (/^Verifica[çc][ãa]o de Conceitos$/i.test(text)) marks.push({ kind: "part", part: "VC", title: "Verificação de Conceitos", rect });
-    else if (/^Teste[s]?\s*[–-]?\s*Verdadeiro/i.test(text)) marks.push({ kind: "part", part: "VF", title: "Testes Verdadeiro-Falso", rect });
+    else if (/^(?:Teste|Quiz)[s]?\s*[–-]?\s*Verdadeiro/i.test(text)) marks.push({ kind: "part", part: "VF", title: "Testes Verdadeiro-Falso", rect });
     else if (/^Exerc[ií]cios$/i.test(text)) marks.push({ kind: "part", part: "RE", title: "Exercícios", rect });
     else if (/^PROBLEMAS QUENTES$/.test(text)) marks.push({ kind: "part", part: "PQ", title: "Problemas Quentes", rect });
     else if (/^PROJETO\b/.test(text)) marks.push({ kind: "project", title: text, rect });

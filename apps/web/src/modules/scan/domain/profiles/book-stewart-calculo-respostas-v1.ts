@@ -69,7 +69,7 @@ function headOf(s: TextSpan, state: State): State | null {
     if (/^AP[ÊE]NDICES$/i.test(text)) return { chapter: state.chapter, code: null, review: false };
   }
   if (s.size >= 9 && s.size <= 10.2) {
-    if (/^Teste\s+Verdadeiro-Falso$/i.test(text)) return { chapter: state.chapter, code: `${state.chapter}.VF`, review: true };
+    if (/^(?:Teste|Quiz)\s+Verdadeiro-Falso$/i.test(text)) return { chapter: state.chapter, code: `${state.chapter}.VF`, review: true };
     if (/^Exerc[ií]cios$/.test(text) && state.review) return { chapter: state.chapter, code: `${state.chapter}.RE`, review: true };
   }
   return null;
