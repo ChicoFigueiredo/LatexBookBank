@@ -10,6 +10,7 @@ import { buildLinesWith, glyphNameChar, type PageModel, type RawPage } from "@mo
 import { captureProfile } from "@modules/scan/domain/profiles";
 import { decodeStewartFont, decodeStewartText, STEWART_SYMBOLS } from "@modules/scan/domain/stewart-symbols";
 import { composeMath } from "@modules/scan/domain/spatial-math";
+import { joinText } from "@modules/scan/domain/profiles/algebra-layout";
 import { tidyLatex } from "@modules/scan/domain/profiles/stewart-layout";
 import { visionPromptFor } from "@modules/scan/domain/vision-prompts";
 import { insertLost, lostGlyphs, splitMixedSizes } from "@modules/scan/infrastructure/pdfjs-lost-glyphs";
@@ -219,6 +220,15 @@ describe("o acabamento do LaTeX do perfil", () => {
     // Número ímpar de cifrões não é matemática bem formada: fica como está.
     expect(tidyLatex("custa \\$ 5 e $x")).toBe("custa \\$ 5 e $x");
     expect(tidyLatex("custa \\$5 e $x$")).toBe("custa \\$5 e $x$");
+  });
+});
+
+describe("a palavra hifenizada que a matemática leva pela metade", () => {
+  it("o resto da palavra volta para o texto, e a pontuação continua em matemática", () => {
+    expect(joinText(["esgotam todas as possibilida-", "$des.$ Considere"])).toBe("esgotam todas as possibilidades$.$ Considere");
+    expect(joinText(["esgotam as possibilida-", "$des$ e mais"])).toBe("esgotam as possibilidades e mais");
+    // O hífen de verdade antes de uma variável não se come.
+    expect(joinText(["a reta r-", "$x$ e"])).toBe("a reta r- $x$ e");
   });
 });
 

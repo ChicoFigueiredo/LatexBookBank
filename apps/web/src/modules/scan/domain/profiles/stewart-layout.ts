@@ -110,9 +110,10 @@ function isFigureText(span: TextSpan, figures: readonly Rect[]): boolean {
 export function readStewartPage(page: PageModel): StewartPage {
   // A nota de rodapé ("1. As Homework Hints estão disponíveis em…", "É necessário usar uma calculadora gráfica…") fica
   // abaixo do corpo, em 8 pt: não é do exercício de cima.
-  const all = dedupe(page.lines.flatMap((line) => line.spans)).filter(
-    (s) => s.baseline >= HEADER_BASELINE && s.baseline <= FOOTER_BASELINE && !(s.baseline >= 756 && s.size <= 8.6),
-  );
+  // O ícone do livro (CAS, Tabela de Integrais) sai da camada de texto como ";MM" colado ao que vem depois.
+  const all = dedupe(page.lines.flatMap((line) => line.spans))
+    .filter((s) => s.baseline >= HEADER_BASELINE && s.baseline <= FOOTER_BASELINE && !(s.baseline >= 756 && s.size <= 8.6))
+    .map((s) => (s.text.includes(";MM") ? { ...s, text: s.text.replace(/;MM/g, "; ") } : s));
 
   // As figuras: desenhos de verdade (o gráfico), não o filete da borda do quadro.
   const figures: Rect[] = page.graphics

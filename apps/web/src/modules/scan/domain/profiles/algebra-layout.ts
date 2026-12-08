@@ -703,7 +703,14 @@ export function firstWordOf(band: Band): string[] {
 export function joinText(pieces: readonly string[]): string {
   let text = "";
   for (const piece of pieces.map((p) => p.trim()).filter((p) => p !== "")) {
-    if (/[\p{L}]-$/u.test(text) && /^\p{Ll}/u.test(piece)) text = text.slice(0, -1) + piece;
+    // A palavra que a matemática da linha de baixo leva pela metade ("possibilida-" + "$des.$"): o resto da palavra volta
+    // para o texto, e o que sobra continua em matemática.
+    const split = /[\p{L}]-$/u.test(text) ? /^\$(\p{Ll}{2,})(.*)$/su.exec(piece) : null;
+    if (split) {
+      const rest = split[2] ?? "";
+      text = text.slice(0, -1) + split[1] + (rest.startsWith("$") ? rest.slice(1) : `$${rest}`);
+    }
+    else if (/[\p{L}]-$/u.test(text) && /^\p{Ll}/u.test(piece)) text = text.slice(0, -1) + piece;
     else text = text === "" ? piece : `${text} ${piece}`;
   }
   return text;

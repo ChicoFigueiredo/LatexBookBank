@@ -451,7 +451,9 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
       if (h === small || h.size < 7 || (h.size === small.size && /^[\d,.\-−∞n+π]{1,4}$/.test(h.text.trim()))) continue;
       if (small.x0 > h.x1 + 4 || small.x1 < h.x0 - 4) continue;
       const diff = Math.abs(h.baseline - small.baseline);
-      if (diff > 11) continue;
+      if (diff > (h.size >= 12 ? 14 : 11)) continue;
+      // Uma linha de prosa larga só é hospedeira de um expoente da sua própria linha (a "cm 2" do fim dela).
+      if (h.x1 - h.x0 > 60 && diff > 6) continue;
       if (best === undefined || diff < Math.abs(best.baseline - small.baseline)) best = h;
     }
     return best;
