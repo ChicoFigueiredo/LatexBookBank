@@ -27,6 +27,12 @@ import { bookLarsonEstatisticaRespostasV1 } from "./book-larson-estatistica-resp
 import { bookLarsonEstatisticaV1 } from "./book-larson-estatistica-v1";
 import { bookGujaratiEconometriaV1 } from "./book-gujarati-econometria-v1";
 import { bookPinheiroEstatisticaV1 } from "./book-pinheiro-estatistica-v1";
+import { bookMorgadoRespostasV1 } from "./book-morgado-respostas-v1";
+import { bookMorgadoSolucoesV1 } from "./book-morgado-solucoes-v1";
+import { bookMorgadoV1 } from "./book-morgado-v1";
+import { bookRossRespostasV1 } from "./book-ross-respostas-v1";
+import { bookRossSolucoesV1 } from "./book-ross-solucoes-v1";
+import { bookRossV1 } from "./book-ross-v1";
 import { bookV1 } from "./book-v1";
 import { examEnemV1 } from "./exam-enem-v1";
 import { examV1 } from "./exam-v1";
@@ -66,6 +72,12 @@ registerCaptureProfile(bookDevoreEstatisticaV1);
 registerCaptureProfile(bookDevoreEstatisticaRespostasV1);
 registerCaptureProfile(bookPinheiroEstatisticaV1);
 registerCaptureProfile(bookGujaratiEconometriaV1);
+registerCaptureProfile(bookMorgadoV1);
+registerCaptureProfile(bookMorgadoRespostasV1);
+registerCaptureProfile(bookMorgadoSolucoesV1);
+registerCaptureProfile(bookRossV1);
+registerCaptureProfile(bookRossRespostasV1);
+registerCaptureProfile(bookRossSolucoesV1);
 registerCaptureProfile(examV1);
 registerCaptureProfile(examEnemV1);
 
