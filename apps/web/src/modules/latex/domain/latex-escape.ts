@@ -97,10 +97,9 @@ export const UNICODE_MATH: Readonly<Record<string, string>> = {
   "⊇": "\\supseteq",
   "∪": "\\cup",
   "∩": "\\cap",
-  // A diferença e a diferença simétrica dos *Schaum's Outline* (`schaum-symbols.ts`).
+  // A diferença e a diferença simétrica dos *Schaum's Outline* (`schaum-symbols.ts`); o "⊈" do Schaum é o do Elon, mais abaixo.
   "∖": "\\setminus",
   "⊕": "\\oplus",
-  "⊈": "\\nsubseteq",
   "⊉": "\\nsupseteq",
   "∅": "\\emptyset",
   "∀": "\\forall",
