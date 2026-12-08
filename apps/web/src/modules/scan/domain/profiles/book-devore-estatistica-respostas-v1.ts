@@ -30,8 +30,12 @@ const isBoldTimes = (span: TextSpan): boolean => /^Times-Bold$/.test(stripPrefix
 /** O número que a resposta abre: o "17." em negrito (com ou sem a letra "a." na mesma peça). */
 function leadNumber(span: TextSpan | undefined): { number: string; rest: string } | null {
   if (!span || !isBoldTimes(span)) return null;
-  const m = NUMBER.exec(span.text.trim());
-  return m ? { number: String(Number.parseInt(m[1]!, 10)), rest: m[2] ?? "" } : null;
+  const text = span.text.trim();
+  const m = NUMBER.exec(text);
+  if (m) return { number: String(Number.parseInt(m[1]!, 10)), rest: m[2] ?? "" };
+  // O cabeçalho de tabela em negrito na mesma peça do número: "17. a. # Não-conformidade" (a letra "a." garante que é o número).
+  const rich = /^(\d{1,3})\.\s*([a-h]\.)\s+(\S.*)$/.exec(text);
+  return rich ? { number: String(Number.parseInt(rich[1]!, 10)), rest: `${rich[2]} ${rich[3]}` } : null;
 }
 
 interface Open {
@@ -107,8 +111,20 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
 
   for (const page of [...pages].sort((a, b) => a.pageNumber - b.pageNumber)) {
     const mid = page.width / 2;
-    const body = page.lines.filter((line) => line.y0 >= 46 && line.size >= 9);
-    for (const column of [body.filter((line) => line.x0 < mid), body.filter((line) => line.x0 >= mid)]) {
+    const body = page.lines.filter((line) => line.y0 >= 46 && line.size >= 8.4);
+    // O "Capítulo N" que abre na coluna da esquerda, no meio da página, com o fim do capítulo anterior ainda na coluna da direita
+    // acima dele: a leitura é esquerda de cima, direita de cima, e só então o título e o que vem abaixo. Sem isso o "Capítulo 2" era
+    // lido antes das respostas 79, 81 e 83 do capítulo 1, que passavam a ser do 2 (e o 1 ficava sem elas).
+    const breaks = body
+      .filter((line) => line.x0 < mid && isHead(line) && /^Cap[ií]tulo\s+\d{1,2}$/.test(line.text.trim()) && body.some((other) => other.x0 >= mid && other.y0 < line.y0 - 2))
+      .map((line) => line.y0)
+      .sort((a, b) => a - b);
+    const bandOf = (line: TextLine) => breaks.filter((y) => line.y0 >= y - 2).length;
+    const columns: TextLine[][] = [];
+    for (let band = 0; band <= breaks.length; band++) {
+      columns.push(body.filter((line) => line.x0 < mid && bandOf(line) === band), body.filter((line) => line.x0 >= mid && bandOf(line) === band));
+    }
+    for (const column of columns) {
       const ordered = [...column].sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
       for (const line of ordered) {
         const text = line.text.trim();

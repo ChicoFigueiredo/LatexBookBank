@@ -8,7 +8,8 @@ import { joinMath, mergeScripts, renderEstat } from "@modules/scan/domain/estat-
 import { decodeDevoreText, decodeLarsonEstatText } from "@modules/scan/domain/estat-symbols";
 import { glyphNameChar, type TextLine, type TextSpan } from "@modules/scan/domain/page";
 import { captureProfile } from "@modules/scan/domain/profiles";
-import { groupOfHeading } from "@modules/scan/domain/profiles/book-larson-estatistica-respostas-v1";
+import { groupOfHeading, readingColumns } from "@modules/scan/domain/profiles/book-larson-estatistica-respostas-v1";
+import { normalizeLead, splitNumberedRow } from "@modules/scan/domain/profiles/book-larson-estatistica-v1";
 import { isDigitalBook } from "@modules/scan/domain/digital-capture-guard";
 import { visionPromptFor } from "@modules/scan/domain/vision-prompts";
 import { UNREADABLE_SYMBOL } from "@modules/scan/domain/symbol-fonts";
@@ -194,5 +195,117 @@ describe("os perfis de Estatística", () => {
     expect(splitBands({ ...page, lines: lines.slice(0, 8) })).toEqual({ ...page, lines: lines.slice(0, 8) });
     const draft = { regions: [{ pageNumber: 1, role: "TEXT", box: { x: 1.53, y: 0.4, width: 0.4, height: 0.1 } }] };
     expect(unshiftRegions(draft as { regions: ProposedRegion[] }).regions[0]!.box.x).toBeCloseTo(0.53, 5);
+  });
+
+  const at = (x0: number, x1: number, y0: number, text = "texto", fontName = "Times-Roman", size = 10): TextLine => ({
+    ...line([span(text, { x0, size, fontName })]),
+    id: `l${x0}-${y0}`,
+    text,
+    size,
+    x0,
+    x1,
+    y0,
+    y1: y0 + 10,
+  });
+
+  it("a página que começa em duas colunas e termina em largura inteira lê a esquerda, a direita e só então o que vem embaixo", () => {
+    const lines: TextLine[] = [];
+    for (let i = 0; i < 14; i++) lines.push(at(50, 280, 60 + i * 12), at(320, 550, 60 + i * 12));
+    for (let i = 0; i < 6; i++) lines.push(at(50, 550, 300 + i * 12));
+    const out = splitBands({ pageNumber: 1, width: 600, height: 800, lines, graphics: [], scanned: false } as PageModel);
+    expect(out.lines.filter((l) => l.x0 < 600)).toHaveLength(14);
+    expect(out.lines.filter((l) => l.x0 >= 600 && l.x0 < 1200)).toHaveLength(14);
+    expect(out.lines.filter((l) => l.x0 >= 1200)).toHaveLength(6);
+  });
+
+  it("o título de faixa na coluna da esquerda, com o fim da lista ainda na direita acima dele, abre uma faixa nova", () => {
+    const lines: TextLine[] = [];
+    for (let i = 0; i < 10; i++) lines.push(at(50, 280, 60 + i * 12), at(320, 550, 60 + i * 12));
+    lines.push(at(50, 150, 300, "Bibliografia", "ABCDEF+Frutiger-Black", 12));
+    for (let i = 0; i < 10; i++) lines.push(at(50, 280, 330 + i * 12), at(320, 550, 330 + i * 12));
+    const out = splitBands({ pageNumber: 1, width: 600, height: 800, lines, graphics: [], scanned: false } as PageModel);
+    const band = (from: number, to: number) => out.lines.filter((l) => l.x0 >= from && l.x0 < to).length;
+    expect(band(0, 600)).toBe(10);
+    expect(band(600, 1200)).toBe(10);
+    expect(band(1200, 1800)).toBe(11);
+    expect(band(1800, 2400)).toBe(10);
+  });
+});
+
+describe("a chave dos exercícios do Devore", () => {
+  const at = (x0: number, x1: number, y0: number, text = "texto", fontName = "Times-Roman", size = 10): TextLine => ({
+    ...line([span(text, { x0, size, fontName })]),
+    id: `l${x0}-${y0}`,
+    text,
+    size,
+    x0,
+    x1,
+    y0,
+    y1: y0 + 10,
+  });
+  it("o número e a letra \"a.\" na mesma peça em negrito ainda abrem o exercício", () => {
+    const profile = captureProfile("book-devore-estatistica-v1")!;
+    const group = { kind: "EXERCISE_GROUP", number: "3", anchor: at(50, 200, 10), metadata: { firstNumber: 85, lastNumber: 89 } };
+    const context = (l: TextLine) => ({ line: l, open: [group], peek: () => undefined, lastSibling: () => undefined }) as never;
+    expect(profile.classifyLine(context(line([span("89. a.", { x0: 301, fontName: "ABCDEF+Times-Bold" }), span("Em um processo", { x0: 330 })])))?.number).toBe("89");
+  });
+
+  it("\"Exercícios suplementares\" em Frutiger Light, com \"s\" minúsculo, abre a lista do capítulo", () => {
+    const profile = captureProfile("book-devore-estatistica-v1")!;
+    const chapter = { kind: "CHAPTER", number: "3", anchor: at(50, 200, 10), metadata: {} };
+    const heading = line([span("Exercícios suplementares (90–116)", { x0: 134, size: 12, fontName: "ABCDEF+Frutiger-Light" })]);
+    const match = profile.classifyLine({ line: { ...heading, size: 12 }, open: [chapter], peek: () => undefined, lastSibling: () => undefined } as never);
+    expect(match?.kind).toBe("EXERCISE_GROUP");
+    expect(match?.metadata).toMatchObject({ exercise: "3.S", firstNumber: 90, lastNumber: 116 });
+  });
+});
+
+describe("o número dos exercícios do Larson", () => {
+  const bold = "ABCDEF+TimesTenLTStd-Bold";
+  const spansAt = (specs: readonly [string, string, number][]): TextLine => {
+    let cursor = 60;
+    return line(
+      specs.map(([text, fontName, size]) => {
+        const s = span(text, { x0: cursor, size, fontName, bold: /Bold/.test(fontName) });
+        cursor = s.x1 + 3;
+        return s;
+      }),
+    );
+  };
+
+  it("o \"11\" em negrito com o \".\" em Roman (lista de dados) volta a ser o número \"11.\"", () => {
+    const row = spansAt([["11", bold, 9], [".", "ABCDEF+TimesTenLTStd-Roman", 9], ["56 63 51", "ABCDEF+TimesTenLTStd-Roman", 9]]);
+    expect(normalizeLead(row).spans.map((s) => s.text)).toEqual(["11.", "56 63 51"]);
+  });
+
+  it("o número colado ao título na mesma peça (\"26. Dias de férias\") se separa do título", () => {
+    const row = spansAt([["26. Dias de férias", bold, 9], ["O número de dias", "ABCDEF+TimesTenLTStd-Roman", 9]]);
+    const spans = normalizeLead(row).spans;
+    expect(spans.map((s) => s.text)).toEqual(["26.", "Dias de férias", "O número de dias"]);
+    expect(spans[0]!.x1).toBeLessThanOrEqual(spans[1]!.x0 + 0.001);
+  });
+
+  it("os exercícios curtos lado a lado na mesma linha viram uma linha por número", () => {
+    const row = spansAt([["17.", bold, 9], ["c = 0,88.", "ABCDEF+TimesTenLTStd-Roman", 9], ["18.", bold, 9], ["c = 0,90.", "ABCDEF+TimesTenLTStd-Roman", 9], ["19.", bold, 9], ["c = 0,95.", "ABCDEF+TimesTenLTStd-Roman", 9]]);
+    expect(splitNumberedRow(row).map((l) => l.text)).toEqual(["17. c = 0,88.", "18. c = 0,90.", "19. c = 0,95."]);
+    // Dois números que não são consecutivos não são uma linha de exercícios curtos.
+    const odd = spansAt([["5.", bold, 9], ["x", "ABCDEF+TimesTenLTStd-Roman", 9], ["9.", bold, 9], ["y", "ABCDEF+TimesTenLTStd-Roman", 9]]);
+    expect(splitNumberedRow(odd)).toHaveLength(1);
+  });
+});
+
+describe("a leitura das respostas do Larson em duas colunas", () => {
+  const head = (text: string, x0: number, y0: number): TextLine => ({ ...line([span(text, { x0, size: 18, fontName: "ABCDEF+UniversLTStd-BoldCn" })]), text, size: 18, x0, x1: x0 + 100, y0, y1: y0 + 18 });
+  const body = (text: string, x0: number, y0: number): TextLine => ({ ...line([span(text, { x0, size: 9, fontName: "ABCDEF+TimesTenLTStd-Roman" })]), text, size: 9, x0, x1: x0 + 100, y0, y1: y0 + 10 });
+
+  it("o \"Capítulo N\" no meio da esquerda, com o fim do anterior ainda na direita acima dele: esquerda de cima, direita de cima, e só depois o capítulo novo", () => {
+    const lines = [body("a-esq", 50, 60), body("a-dir", 300, 60), head("Capítulo 2", 50, 250), body("b-esq", 50, 300), body("b-dir", 300, 300)];
+    const order = readingColumns(lines, 290).map((column) => column.map((l) => l.text).join(","));
+    expect(order).toEqual(["a-esq", "a-dir", "Capítulo 2,b-esq", "b-dir"]);
+  });
+
+  it("sem esse título a ordem é a de sempre: esquerda e direita", () => {
+    const lines = [body("a-esq", 50, 60), body("a-dir", 300, 60)];
+    expect(readingColumns(lines, 290)).toHaveLength(2);
   });
 });
