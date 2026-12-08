@@ -87,7 +87,7 @@ describe("as figuras do Stewart", () => {
     const one = section.find((item) => item.originalLabel === "Figura 1")!;
     expect(order.indexOf(one.key)).toBeGreaterThan(0);
     // O LaTeX ganha o `figure` com a legenda, e a largura é a fração do corpo.
-    const latex = figureLatex({ ...(one as never), metadata: { ...one.metadata, figureLatexName: "figura-1-ab12cd34.pdf" } } as never);
+    const latex = figureLatex({ ...one, metadata: { ...one.metadata, figureLatexName: "figura-1-ab12cd34.pdf" } } as never);
     expect(latex).toMatch(/\\includegraphics\[width=0\.\d\d\\textwidth\]\{figura-1-ab12cd34\.pdf\}/);
     expect(latex).toContain("\\caption{Translações do gráfico de f}");
   });
