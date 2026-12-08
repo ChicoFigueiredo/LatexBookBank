@@ -241,6 +241,8 @@ interface Composed {
   readonly suspect: readonly string[];
 }
 
+/** A marca interna de "esta linha começa em linha nova", tirada ao colar as linhas (`composeRows`). */
+const OWN_LINE = "\u0001";
 const UNREAD = "\\fbox{?}";
 
 /**
@@ -286,16 +288,22 @@ function composeRows(rows: readonly Row[], textFirst = false): Composed {
     }
     first = false;
     if (templateParts.length === 0) continue;
-    plains.push(plainParts.join(" "));
-    templates.push(templateParts.join(" "));
-    fallbacks.push(fallbackParts.join(" "));
+    // A linha só de imagem (a letra e a conta de um subitem, ou a conta em destaque) fica na sua própria linha: o
+    // divisor de subquestões lê "a) …" no começo da linha.
+    const own = row.imageOnly ? OWN_LINE : "";
+    plains.push(own + plainParts.join(" "));
+    templates.push(own + templateParts.join(" "));
+    fallbacks.push(own + fallbackParts.join(" "));
   }
   const glue = (parts: readonly string[]): string => {
     let out = "";
     for (const part of parts) {
-      if (out === "") out = part;
-      else if (SUBITEM.test(part)) out += `\n${part}`;
-      else out = joinLines([out, part]);
+      const own = part.startsWith(OWN_LINE);
+      const text = own ? part.slice(OWN_LINE.length) : part;
+      if (text === "") continue;
+      if (out === "") out = text;
+      else if (own || SUBITEM.test(text)) out += `\n${text}`;
+      else out = joinLines([out, text]);
     }
     return out;
   };
