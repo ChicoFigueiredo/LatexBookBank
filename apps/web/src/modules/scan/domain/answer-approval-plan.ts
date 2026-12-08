@@ -69,12 +69,15 @@ const integerOf = (value: string | null | undefined): string | null => {
 /**
  * A chave do bloco de exercícios: o "17" do "Ejercicio 17" do Baldor, e o código do *Cálculo* de Stewart — "1.2" (seção
  * 1.2), "1.VF" (Revisão do capítulo 1, Testes Verdadeiro-Falso), "1.RE", "1.VC", "1.PS", "1.PQ". Vale para o rótulo do
- * grupo ("Exercícios 1.2", "Revisão 1: Testes Verdadeiro-Falso") e para o `answerGroup` já no código.
+ * grupo ("Exercícios 1.2", "Revisão 1: Testes Verdadeiro-Falso") e para o `answerGroup` já no código. Quando o livro numera
+ * os conjuntos por seção, o rótulo inteiro é a chave ("1.1", "P.2", "3.R": *Cálculo* de Larson e Edwards).
  */
 export function groupKeyOf(value: string | null | undefined): string | null {
   if (value === null || value === undefined) return null;
   const text = value.trim();
   if (/^\d+\.(?:\d+|VC|VF|RE|PS|PQ)$/.test(text)) return text;
+  const dotted = /^([A-Za-z0-9]{1,3}\.[A-Za-z0-9]{1,3})$/.exec(text)?.[1];
+  if (dotted !== undefined) return dotted.toUpperCase();
   const chapter = /(\d+)/.exec(text)?.[1];
   if (chapter !== undefined && /verdadeiro/i.test(text)) return `${Number.parseInt(chapter, 10)}.VF`;
   if (chapter !== undefined && /verifica/i.test(text)) return `${Number.parseInt(chapter, 10)}.VC`;

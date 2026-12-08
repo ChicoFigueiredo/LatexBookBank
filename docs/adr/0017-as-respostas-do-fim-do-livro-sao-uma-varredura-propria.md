@@ -55,3 +55,12 @@ estão no mesmo capítulo.
   resolução, só a proposta de uma varredura que já escreveu não pode ser apagada sozinha.
 - **O item de resposta carrega o PDF do mesmo livro**, então a âncora `ANSWER` abre a página 540–577 no
   visualizador de origem, ao lado do enunciado.
+
+## Quando o livro numera por seção (Cálculo de Larson e Edwards)
+
+No *Cálculo* a numeração recomeça em 1 em cada conjunto de exercícios (uma seção, uma revisão de capítulo), e o
+"conjunto" não é um inteiro: é o rótulo "1.1", "P.3", "1.R" (Ejercicios de repaso), "1.S" (Solución de problemas). O
+`answerGroup` do item de resposta é esse rótulo e o plano o compara **inteiro** (`groupKeyOf`): "1.1" não é "1.4", e um
+rótulo sem ponto continua sendo o inteiro de sempre ("Ejercicio 14"). A chave da questão é a mesma dos dois lados —
+`QUESTION:<conjunto>:<número>` na proposta e "conjunto-número" ("1.4-13", "1.4-13 a)") no acervo; a da resposta é
+`ANSWER:<conjunto>:<número>`. O Solucionario do mesmo livro pode casar pela mesma chave.

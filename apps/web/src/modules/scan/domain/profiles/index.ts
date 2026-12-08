@@ -4,6 +4,8 @@ import { bookBaldorAlgebraV1 } from "./book-baldor-algebra-v1";
 import { bookBaldorAlgebraRespuestasV1 } from "./book-baldor-algebra-respuestas-v1";
 import { bookBaldorAritmeticaV1 } from "./book-baldor-aritmetica-v1";
 import { bookBaldorGeometriaV1 } from "./book-baldor-geometria-v1";
+import { bookLarsonCalculoV1 } from "./book-larson-calculo-v1";
+import { bookLarsonCalculoRespuestasV1 } from "./book-larson-calculo-respuestas-v1";
 import { bookFmeResolucoesV1 } from "./book-fme-resolucoes-v1";
 import { bookFmeV1 } from "./book-fme-v1";
 import { bookStewartCalculoV1 } from "./book-stewart-calculo-v1";
@@ -26,6 +28,8 @@ registerCaptureProfile(bookBaldorAlgebraRespuestasV1);
 registerCaptureProfile(bookBaldorGeometriaV1);
 registerCaptureProfile(bookStewartCalculoV1);
 registerCaptureProfile(bookStewartCalculoRespostasV1);
+registerCaptureProfile(bookLarsonCalculoV1);
+registerCaptureProfile(bookLarsonCalculoRespuestasV1);
 registerCaptureProfile(examV1);
 registerCaptureProfile(examEnemV1);
 

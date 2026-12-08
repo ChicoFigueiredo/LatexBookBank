@@ -27,7 +27,15 @@ import { latexProblem } from "./latex-guard";
  */
 
 /** Os prompts de visão do perfil digital: é o que marca o item das varreduras feitas antes da trava. */
-const DIGITAL_VISION_PROMPTS: ReadonlySet<string> = new Set(["algebra-item", "algebra-teoria", "stewart-item", "stewart-teoria", "stewart-resposta"]);
+const DIGITAL_VISION_PROMPTS: ReadonlySet<string> = new Set([
+  "algebra-item",
+  "algebra-teoria",
+  "stewart-item",
+  "stewart-teoria",
+  "stewart-resposta",
+  "larson-item",
+  "larson-teoria",
+]);
 
 /**
  * O item é do livro digital: o perfil o marcou (`metadata.digitalGuard`), ou — nas varreduras feitas
@@ -55,6 +63,15 @@ export const unsupportedChar = (char: string): boolean => {
  * escreve como `\fbox{?}`: compila, e a caixa diz que ali faltou um símbolo.
  */
 export const withoutUnsupported = (text: string): string => [...text].map((char) => (unsupportedChar(char) ? "\uE000" : char)).join("");
+
+/**
+ * Os rótulos dos eixos de um gráfico que a camada põe no fim do enunciado: "… y x 2 4 6 8" (o `y`, o `x` e
+ * as marcas). Só a cauda que começa em "y x" e segue em letras de eixo e números curtos; o resto do texto
+ * fica. É o que a revisão chamou de `numero-solto-no-fim`.
+ */
+const AXIS_LABELS_TAIL = /\s+y\s+x(?:\s+(?:[xyzt]|-?\d{1,2}))*\s*$/;
+
+export const withoutAxisLabels = (text: string): string => text.replace(AXIS_LABELS_TAIL, "");
 
 /** `\frac` e `\binom` pedem dois argumentos; `\sqrt`, um (com o índice opcional). */
 const TWO_ARGUMENTS = /^(?:frac|dfrac|tfrac|binom)$/;
