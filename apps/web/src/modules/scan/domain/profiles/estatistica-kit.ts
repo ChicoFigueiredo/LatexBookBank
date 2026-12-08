@@ -461,6 +461,15 @@ export function pullLinesToMarginNumbers(drafts: readonly DraftItem[], isNumber:
     }
     if (stolen.length === 0 || (stolen.length === previous.lines.length && previous.kind !== "CONTENT")) continue;
     out[at - 1] = reboxByLines({ ...previous, lines: previous.lines.slice(0, previous.lines.length - stolen.length) }, tools);
+    // A questão de antes leva as linhas dos itens dela (o item é a subquestão, e o enunciado do pai as guarda): sai delas também.
+    const taken = new Set(stolen.map((line) => line.order));
+    for (let back = at - 2; back >= 0 && back >= at - 12; back--) {
+      const ancestor = out[back]!;
+      if (ancestor.kind !== "QUESTION" && ancestor.kind !== "EXAMPLE") continue;
+      if (!ancestor.lines.some((line) => taken.has(line.order))) continue;
+      out[back] = reboxByLines({ ...ancestor, lines: ancestor.lines.filter((line) => !taken.has(line.order)) }, tools);
+      break;
+    }
     // O número sai das linhas (o rótulo volta como texto no começo do item): ele tem corpo de 20 pt e a conta o tomaria por expoente.
     const rest = draft.lines.map((line, index) => (index === 0 ? { ...line, spans: line.spans.slice(1), text: line.spans.slice(1).map((span) => span.text).join(" ") } : line)).filter((line) => line.spans.length > 0);
     out[at] = reboxByLines({ ...draft, lines: [...stolen, ...rest], pageNumber: stolen[0]!.pageNumber, metadata: { ...draft.metadata, marginNumber: 1 } }, tools);

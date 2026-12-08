@@ -82,3 +82,17 @@ DATABASE_URL=file:<copia>.db STORAGE_ROOT=<storage> \
 
 No banco real, o mesmo comando com `--aplicar --cache <pasta>` lê **só o cache** de visão (nenhuma chamada à IA); para
 os livros com respostas rode também com `--respostas`, depois das questões aprovadas.
+
+## Execução na nuvem (2026-12-08)
+
+Os três livros foram lidos pela visão na nuvem (OpenRouter, Gemma 4 31B, 8 chamadas juntas), uma cópia do banco por
+livro (`copia-estat-morettin.db`, `copia-estat-salsa.db`, `copia-estat-anpec.db`, em `~/lbb-ensaios/estat-copia`),
+com o cache de leituras em `/mnt/bak/LatexBookBank/ensaios/estatistica-cache` (4.721 arquivos, 20 MB). Custo: cerca de
+US$ 0,36 em 4.716 chamadas.
+
+Duas formas que a leitura da nuvem ganha na saída (o cache guarda a leitura crua), no `apply-estat-morettin-salsa-anpec.ts`:
+
+- ANPEC, enunciado: a marca de item do livro (⓪ a ④, que a visão escreve `$\odot$`, `$\textcircled{1}$`…) vira a letra
+  `a)` a `e)`, que o divisor de subquestões reconhece;
+- ANPEC, resolução: o gabarito de cada item ("(0) Falso.") abre parágrafo pela letra ("a) Falso."), e a aprovação grava a
+  resposta de cada subquestão, e não a resolução inteira na questão-mãe.

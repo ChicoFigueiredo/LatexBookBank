@@ -4,7 +4,7 @@ import type { ScanKind } from "../proposal";
 import { decodeSymbolFontText } from "../symbol-fonts";
 import { letterIndex } from "../text";
 import { restampKeys } from "./estatistica-keys";
-import { pageTools, pullLinesToMarginNumbers, relatex, splitRuns, tableFromLayer } from "./estatistica-kit";
+import { pageTools, pullLinesToMarginNumbers, reboxByLines, relatex, splitRuns, tableFromLayer } from "./estatistica-kit";
 import { semanticPrompt } from "./semantic-prompt";
 
 /**
@@ -159,8 +159,70 @@ const slug = (title: string): string =>
     .replace(/^-|-$/g, "")
     .slice(0, 40);
 
-function refine(drafts: readonly DraftItem[], context: { readonly pages: readonly PageModel[] }): readonly DraftItem[] {
+/**
+ * A "Atividade N" é o quadro vermelho com o enunciado; o texto da aula que vem **depois do quadro** não é dela, e o
+ * percurso, que só sabe de títulos, o leva para dentro da atividade (200 palavras de teoria no enunciado). O fim da
+ * atividade é a borda de baixo do quadro (o desenho que começa na altura do título) ou, sem o desenho, o primeiro
+ * vão de 36 pt ou mais entre linhas. O que passa disso vira `CONTENT` da aula, e as figuras de depois do quadro
+ * saem da atividade.
+ */
+function splitActivities(drafts: readonly DraftItem[], pages: readonly PageModel[], tools: ReturnType<typeof pageTools>): DraftItem[] {
+  const out: DraftItem[] = [];
+  for (let at = 0; at < drafts.length; at++) {
+    const draft = drafts[at]!;
+    out.push(draft);
+    if (draft.kind !== "QUESTION" || !/^Atividade\s/.test(draft.originalLabel ?? "") || draft.lines.length < 2) continue;
+    const title = draft.lines[0]!;
+    const page = pages.find((entry) => entry.pageNumber === title.pageNumber);
+    // O quadro que abraça o enunciado (80 pt ou mais de altura); o que só enfeita o título não conta.
+    const box = page?.graphics
+      .filter((g) => g.kind === "drawing" && g.x1 - g.x0 >= 200 && g.y1 - g.y0 >= 80 && g.y0 >= title.y0 - 14 && g.y0 <= title.y0 + 8)
+      .sort((a, b) => Math.abs(a.y0 - title.y0) - Math.abs(b.y0 - title.y0))[0];
+    let cut = -1;
+    for (let k = 1; k < draft.lines.length; k++) {
+      const line = draft.lines[k]!;
+      const before = draft.lines[k - 1]!;
+      const gapped = line.pageNumber === before.pageNumber && line.y0 - before.y1 >= 36;
+      if (box !== undefined ? line.pageNumber !== title.pageNumber || line.y0 > box.y1 + 1 : gapped) {
+        cut = k;
+        break;
+      }
+    }
+    if (cut < 1) continue;
+    const inside = draft.lines.slice(0, cut);
+    // As marcas "1." "2." do espaço em branco para a resposta do aluno não são texto.
+    const outside = draft.lines.slice(cut).filter((line) => !/^\d{1,2}\.$/.test(line.text.trim()));
+    const lastInside = inside.at(-1)!;
+    out[out.length - 1] = reboxByLines({ ...draft, lines: inside }, tools);
+    // As partes e as figuras do quadro ficam com ele; as de depois do quadro passam para a aula.
+    let end = at + 1;
+    const later: DraftItem[] = [];
+    while (end < drafts.length && (drafts[end]!.kind === "ITEM" || drafts[end]!.kind === "FIGURE") && (drafts[end]!.parentKey === draft.key || drafts[end]!.parentKey?.startsWith(`${draft.key}.`) === true)) {
+      const part = drafts[end]!;
+      const first = part.lines[0];
+      const region = part.regions[0];
+      const pageOfPart = region?.pageNumber ?? part.pageNumber;
+      const top = region === undefined ? (first?.y0 ?? 0) : region.box.y * (pages.find((entry) => entry.pageNumber === pageOfPart)?.height ?? 1);
+      const after = pageOfPart > lastInside.pageNumber || (pageOfPart === lastInside.pageNumber && top > (box?.y1 ?? lastInside.y1 + 20));
+      if (after) later.push({ ...part, parentKey: draft.parentKey });
+      else out.push(part);
+      end++;
+    }
+    if (outside.length > 0) out.push(
+      reboxByLines(
+        { ...draft, kind: "CONTENT", originalLabel: null, number: null, title: null, key: `${draft.key}:depois`, parentKey: draft.parentKey, lines: outside, metadata: { ...draft.metadata, depoisDaAtividade: 1 } },
+        tools,
+      ),
+    );
+    out.push(...later);
+    at = end - 1;
+  }
+  return out;
+}
+
+function refine(raw: readonly DraftItem[], context: { readonly pages: readonly PageModel[] }): readonly DraftItem[] {
   const tools = pageTools(context.pages);
+  const drafts = splitActivities(raw, context.pages, tools);
 
   // "Referências", "Anotações" e a apresentação ficam de fora, com tudo o que vem embaixo deles.
   let skipping = false;
