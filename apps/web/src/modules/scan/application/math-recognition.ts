@@ -74,7 +74,7 @@ async function linesOf(pdf: OpenedPdf, pageNumber: number): Promise<ChunkLine[]>
 export type LinesOf = (pageNumber: number) => Promise<ChunkLine[]>;
 
 /** Quantas páginas o cache de linhas guarda: a atual e a anterior (o exercício que vira a página). */
-const LINES_CACHE_PAGES = 2;
+const LINES_CACHE_PAGES = 12;
 
 /**
  * As linhas por página, lidas **uma vez** durante a passada.
@@ -417,8 +417,29 @@ export function createMathPass(baseRecognizer: MathRecognitionProvider, model: s
 
       await progress?.(0, targets.length);
 
-      for (const [index, item] of targets.entries()) {
-        if (await cancelled()) break;
+      /*
+        Pedidos em paralelo (`AI_CONCURRENCY`, padrão 1 = sequencial, como sempre foi): na IA remota o
+        ganho vem de ter vários itens em voo. O banco e o contador entram numa fila só (`serial`): o
+        SQLite não aceita duas gravações ao mesmo tempo, e o resto do laço não toca em estado do banco.
+      */
+      const concurrency = Math.max(1, Math.min(Number.parseInt(process.env["AI_CONCURRENCY"] ?? "1", 10) || 1, 64));
+      let cursor = 0;
+      let stopped = false;
+      let queue: Promise<unknown> = Promise.resolve();
+      const serial = <T,>(task: () => Promise<T>): Promise<T> => {
+        const result = queue.then(task, task);
+        queue = result.catch(() => undefined);
+        return result;
+      };
+      const worker = async (): Promise<void> => {
+        while (!stopped) {
+        const index = cursor++;
+        const item = targets[index];
+        if (item === undefined) return;
+        if (await cancelled()) {
+          stopped = true;
+          return;
+        }
         if (index > 0) await progress?.(index, targets.length);
         try {
           // O livro de resoluções entrega à visão só as faixas que a geometria não explicou.
@@ -445,19 +466,27 @@ export function createMathPass(baseRecognizer: MathRecognitionProvider, model: s
           const metadata = isBoxGroup(item) ? Object.fromEntries(Object.entries(item.metadata).filter(([key]) => key !== "boxReconciled")) : item.metadata;
           const saved = { ...item, metadata, mathResult, reviewState, diagnostic: diagnosticAfter(item, mathResult.latex) };
           latest.set(item.id, saved);
-          await save({ upserts: [saved], deletedIds: [] });
+          await serial(() => save({ upserts: [saved], deletedIds: [] }));
         } catch (error) {
           // Cancelado na pausa térmica: o item fica como estava (sem LaTeX, sem aviso) e a passada acaba.
-          if (error instanceof ThermalWaitCancelled) break;
-          if (!(error instanceof MathRecognitionError || error instanceof BlankRegionError)) throw error;
+          if (error instanceof ThermalWaitCancelled) {
+            stopped = true;
+            return;
+          }
+          if (!(error instanceof MathRecognitionError || error instanceof BlankRegionError)) {
+            stopped = true;
+            throw error;
+          }
           // Recorte em branco: a IA nem foi chamada.
           if (!(error instanceof BlankRegionError)) calls += 1;
           // Um item que o modelo não leu não para o lote: fica sem LaTeX, com o motivo no relatório.
           warnings.push(`${item.originalLabel ?? item.kind} (p. ${item.pageNumber}): ${error.message}`);
         }
         // O contador vai ao banco a cada item: parar no meio da passada não pode zerá-lo.
-        await tally?.(calls);
-      }
+        await serial(async () => tally?.(calls));
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(concurrency, targets.length) }, worker));
 
       /*
         As caixas lidas inteiras viram questões: a leitura é repartida pelos números, a trava corta o que passou
