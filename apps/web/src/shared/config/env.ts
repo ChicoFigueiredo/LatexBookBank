@@ -45,6 +45,24 @@ export interface AppEnv {
    */
   readonly aiVisionModel: string | null;
   /**
+   * Os ajustes da IA remota (nuvem): pedidos em paralelo, nova tentativa, corpo extra, registros de custo.
+   * Os padrões são o comportamento de sempre — um pedido por vez, gravação item a item, sem corpo extra.
+   */
+  readonly aiTuning: {
+    /** `AI_CONCURRENCY`: quantos itens a passada de visão lê ao mesmo tempo (1 a 64). */
+    readonly concurrency: number;
+    /** `AI_SAVE_BATCH`: quantos itens lidos viram uma gravação só (num disco lento, uma espera em vez de muitas). */
+    readonly saveBatch: number;
+    /** `AI_RETRY_MAX`: novas tentativas diante de 429/5xx num endpoint remoto (0 desliga). */
+    readonly retryMax: number;
+    /** `AI_EXTRA_BODY`: objeto JSON mesclado ao corpo do pedido (OpenRouter: `provider`, `reasoning`). */
+    readonly extraBody: Readonly<Record<string, unknown>> | null;
+    /** `AI_COST_LOG`: arquivo que recebe uma linha por chamada, com o `usage.cost` do OpenRouter. */
+    readonly costLog: string | null;
+    /** `AI_ITEM_LOG`: arquivo que recebe uma linha por item lido pela passada de visão. */
+    readonly itemLog: string | null;
+  };
+  /**
    * Raiz da biblioteca Calibre desta máquina — a pasta que contém `metadata.db`.
    *
    * É o valor que a tela de importação oferece quando não há nada guardado no navegador, e o que
@@ -79,6 +97,34 @@ export interface AppEnv {
     readonly stabilityS: number;
     readonly restMs: number;
   };
+  /**
+   * Quem mais usa a IA local (a GPU é uma só) e o app pausa antes do trabalho pesado de IA, e devolve
+   * depois (ADR 0018). JSON: lista de `{ name, status, runningPattern, pause, resume }`, cada comando
+   * um array de argumentos. `null`: o padrão (o `dag` do acervo digital); `off` ou `[]`: ninguém.
+   * É quem interpreta (`local-ai/domain/consumers.ts`); aqui só o texto.
+   */
+  readonly localAiConsumers: string | null;
+  /**
+   * A Conferência do Math Derive (ADR 0018): a pasta do repositório do Math Derive (o programa
+   * `rodada_livro` e as instruções de transcrição moram nela), onde guardar as respostas da IA, e o
+   * modelo que monta as células. Endereço de máquina, por isso aqui e não no código.
+   */
+  readonly mathDeriveDir: string | null;
+  readonly mathDeriveCacheDir: string | null;
+  readonly mathDeriveModel: string | null;
+  /** Qual IA monta as células: `anthropic` (padrão, Haiku pela API) ou `ollama` (local, com a pausa do `dag`). */
+  readonly mathDeriveAi: string | null;
+  /** A profundidade do pensamento do Haiku: `low` ou `medium` (padrão). */
+  readonly mathDeriveEffort: string | null;
+  /**
+   * O Acervo de Células do Math Derive (o registro central na VPS do dono): a origem do serviço e a
+   * chave do cliente `latexbookbank`. A chave vem direto de `MATH_ACERVO_KEY` ou de um arquivo
+   * (`MATH_ACERVO_KEY_FILE`, lido por `readAcervoKey`); só o servidor a vê, nunca o browser, e ela
+   * não entra em log, erro nem relatório.
+   */
+  readonly mathAcervoUrl: string | null;
+  readonly mathAcervoKey: string | null;
+  readonly mathAcervoKeyFile: string | null;
   /**
    * Qual instância é esta: `local` no uso de todo dia, `e2e` no servidor que o Playwright sobe.
    *
@@ -173,6 +219,11 @@ export function loadEnv(source: EnvSource = process.env): AppEnv {
     problems.push("RENDERER_BASE_URL definido sem RENDERER_SECRET");
   }
 
+  const mathAcervoUrl = get("MATH_ACERVO_URL")?.replace(/\/+$/, "") ?? null;
+  if (mathAcervoUrl && !isHttpUrl(mathAcervoUrl)) {
+    problems.push("MATH_ACERVO_URL não é uma URL http(s)");
+  }
+
   const publicBaseUrl = get("PUBLIC_BASE_URL");
   if (publicBaseUrl && !isOrigin(publicBaseUrl)) {
     problems.push(
@@ -183,6 +234,18 @@ export function loadEnv(source: EnvSource = process.env): AppEnv {
   const instance = get("LBB_INSTANCE") ?? "local";
   if (!isInstance(instance)) {
     problems.push(`LBB_INSTANCE precisa ser ${INSTANCES.join(" ou ")}: ${instance}`);
+  }
+
+  let aiExtraBody: Record<string, unknown> | null = null;
+  const aiExtraBodyRaw = get("AI_EXTRA_BODY");
+  if (aiExtraBodyRaw) {
+    try {
+      const parsed: unknown = JSON.parse(aiExtraBodyRaw);
+      if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) aiExtraBody = parsed as Record<string, unknown>;
+      else problems.push("AI_EXTRA_BODY precisa ser um objeto JSON");
+    } catch {
+      problems.push("AI_EXTRA_BODY não é JSON");
+    }
   }
 
   if (problems.length > 0) throw new EnvError(problems);
@@ -197,6 +260,14 @@ export function loadEnv(source: EnvSource = process.env): AppEnv {
     aiModel: get("AI_MODEL"),
     aiToolCalling: get("AI_TOOL_CALLING") === "true",
     aiVisionModel: get("AI_VISION_MODEL"),
+    aiTuning: {
+      concurrency: Math.min(positiveInteger(get("AI_CONCURRENCY")) ?? 1, 64),
+      saveBatch: positiveInteger(get("AI_SAVE_BATCH")) ?? 1,
+      retryMax: Number.parseInt(get("AI_RETRY_MAX") ?? "", 10) >= 0 ? Number.parseInt(get("AI_RETRY_MAX")!, 10) : 6,
+      extraBody: aiExtraBody,
+      costLog: get("AI_COST_LOG"),
+      itemLog: get("AI_ITEM_LOG"),
+    },
     calibreLibraryRoot: get("CALIBRE_LIBRARY_ROOT"),
     ocrTessdataDir: get("OCR_TESSDATA_DIR"),
     // Valor que não é inteiro positivo volta ao automático: é só quanto do computador usar.
@@ -209,6 +280,15 @@ export function loadEnv(source: EnvSource = process.env): AppEnv {
       stabilityS: numberOr(get("THERMAL_STABILITY_S"), 120),
       restMs: numberOr(get("THERMAL_REST_MS"), 2000),
     },
+    localAiConsumers: get("LOCAL_AI_CONSUMERS"),
+    mathDeriveDir: get("MATH_DERIVE_DIR"),
+    mathDeriveCacheDir: get("MATH_DERIVE_CACHE_DIR"),
+    mathDeriveModel: get("MATH_DERIVE_MODEL"),
+    mathDeriveAi: get("MATH_DERIVE_AI"),
+    mathDeriveEffort: get("MATH_DERIVE_EFFORT"),
+    mathAcervoUrl,
+    mathAcervoKey: get("MATH_ACERVO_KEY"),
+    mathAcervoKeyFile: get("MATH_ACERVO_KEY_FILE"),
     instance: instance as AppInstance,
     backupDestination: get("BACKUP_DESTINATION"),
     // Valor inválido volta ao padrão, como sempre voltou: o intervalo só pinta o indicador.

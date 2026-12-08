@@ -115,6 +115,8 @@ export interface RuntimePublication {
   readonly otherIdentifier: string | null;
   readonly edition: string | null;
   readonly editionYear: number | null;
+  readonly decimalSeparator?: string;
+  readonly thousandsSeparator?: string;
   readonly publicationDate: string | null;
   readonly language: string | null;
   readonly series: string | null;
@@ -425,6 +427,8 @@ function toPublication(publication: RuntimePublication, mint: RefMinter): Portab
     otherIdentifier: publication.otherIdentifier,
     edition: publication.edition,
     editionYear: publication.editionYear,
+    decimalSeparator: publication.decimalSeparator ?? ",",
+    thousandsSeparator: publication.thousandsSeparator ?? ".",
     publicationDate: publication.publicationDate,
     language: publication.language,
     series: publication.series,

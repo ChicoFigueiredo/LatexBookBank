@@ -47,6 +47,15 @@ export interface ProviderConfig {
    * Sem esta saída, o perfil que protege o caso comum bloquearia o caso bom.
    */
   readonly capabilities?: Partial<AiModelCapabilities>;
+  /**
+   * Novas tentativas diante de 429/5xx/rede num endpoint **remoto** (a nuvem com pedidos em paralelo). Padrão 0:
+   * o erro HTTP chega a quem chamou, como sempre; quem quer a espera a liga (`AI_RETRY_MAX`, pela composição).
+   */
+  readonly retryMax?: number;
+  /** Campos mesclados ao corpo do pedido (`AI_EXTRA_BODY`): no OpenRouter, `provider.data_collection` e `reasoning`. */
+  readonly extraBody?: Readonly<Record<string, unknown>>;
+  /** Arquivo que recebe uma linha por chamada, com o custo (`AI_COST_LOG`). */
+  readonly costLog?: string;
 }
 
 const DEFAULT_TIMEOUT_MS = 120_000;
@@ -115,8 +124,6 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-/** Tentativas extras diante de 429/5xx passageiro; `AI_RETRY_MAX` muda (0 desliga). */
-const RETRY_MAX = Number.parseInt(process.env["AI_RETRY_MAX"] ?? "6", 10);
 const RETRYABLE = new Set([408, 429, 500, 502, 503, 504]);
 const sleepMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const isRemote = (baseUrl: string) => !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(baseUrl);
@@ -128,21 +135,9 @@ function backoffMs(attempt: number, retryAfter: string | null): number {
   return base + Math.random() * 1_000;
 }
 
-function extraBodyFromEnv(): Record<string, unknown> {
-  const raw = process.env["AI_EXTRA_BODY"];
-  if (raw === undefined || raw.trim() === "") return {};
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
-}
-
-/** Uma linha por chamada (`AI_COST_LOG=<arquivo>`): o custo que o OpenRouter devolve em `usage.cost`. */
-function logCost(payload: unknown, model: string): void {
-  const file = process.env["AI_COST_LOG"];
-  if (file === undefined || file === "") return;
+/** Uma linha por chamada: o custo que o OpenRouter devolve em `usage.cost`. O registro nunca derruba a leitura. */
+function logCost(file: string | undefined, payload: unknown, model: string): void {
+  if (file === undefined) return;
   const usage = (payload as { usage?: { cost?: number; prompt_tokens?: number; completion_tokens?: number } })?.usage;
   if (usage === undefined) return;
   try {
@@ -228,9 +223,8 @@ export class OpenAiCompatibleProvider implements AiProvider {
       }));
     }
 
-    // Campos extras do provedor (OpenRouter: `provider.data_collection`, `reasoning`...), por ambiente:
-    // `AI_EXTRA_BODY='{"provider":{"data_collection":"deny"}}'`. Sem a variável, o corpo é o de sempre.
-    Object.assign(body, extraBodyFromEnv());
+    // Campos extras do provedor (OpenRouter: `provider.data_collection`, `reasoning`...), vindos da configuração.
+    Object.assign(body, this.config.extraBody ?? {});
 
     const response = await this.fetch("/chat/completions", {
       method: "POST",
@@ -240,16 +234,17 @@ export class OpenAiCompatibleProvider implements AiProvider {
     });
 
     const payload = await response.json();
-    logCost(payload, String(body["model"]));
+    logCost(this.config.costLog, payload, String(body["model"]));
     return parseCompletion(payload, this.id);
   }
 
   private async fetch(path: string, init: RequestInit): Promise<Response> {
     const url = `${this.config.baseUrl.replace(/\/$/, "")}${path}`;
 
+    const retryMax = isRemote(this.config.baseUrl) ? Math.max(0, this.config.retryMax ?? 0) : 0;
     let response: Response | undefined;
     // 429 e 5xx passageiros (nuvem com pedidos em paralelo): espera e tenta de novo. Local nunca devolve esses códigos.
-    for (let attempt = 0; attempt <= RETRY_MAX; attempt++) {
+    for (let attempt = 0; attempt <= retryMax; attempt++) {
       try {
         response = await fetch(url, {
           ...init,
@@ -260,7 +255,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
           signal: init.signal ?? AbortSignal.timeout(this.config.timeoutMs ?? DEFAULT_TIMEOUT_MS),
         });
       } catch (error) {
-        if (attempt < RETRY_MAX && isRemote(this.config.baseUrl)) {
+        if (attempt < retryMax) {
           await sleepMs(backoffMs(attempt, null));
           continue;
         }
@@ -270,7 +265,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
           error,
         );
       }
-      if (!RETRYABLE.has(response.status) || attempt === RETRY_MAX || !isRemote(this.config.baseUrl)) break;
+      if (!RETRYABLE.has(response.status) || attempt === retryMax) break;
       await sleepMs(backoffMs(attempt, response.headers.get("retry-after")));
     }
     if (response === undefined) throw new AiProviderError("Sem resposta.", this.id);

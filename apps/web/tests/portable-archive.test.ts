@@ -52,6 +52,8 @@ const workspace = (over: Partial<PortableWorkspace> = {}): PortableWorkspace => 
       otherIdentifier: null,
       edition: null,
       editionYear: null,
+      decimalSeparator: ",",
+      thousandsSeparator: ".",
       publicationDate: null,
       language: null,
       series: null,
