@@ -315,13 +315,13 @@ async function main(): Promise<void> {
       const hits = afterFirst.filter((u) => u.cacheReadTokens > 0).length;
       console.log(`cache de prompt: lido em ${hits} de ${afterFirst.length} chamadas depois da primeira`);
     }
-    if (cost !== null && costDirect !== null && costBatch !== null) {
+    if (cost !== null && costDirect !== null && (ai !== "anthropic" || costBatch !== null)) {
       const items = Math.max(report.items, 1);
       const wave = Number(option(args, "--estimar-itens") ?? "20000");
       console.log(`custo real pelo usage: US$ ${cost.toFixed(4)} (US$ ${(cost / items).toFixed(5)} por item)`);
       console.log(
         `estimativa para ${wave} itens: US$ ${((costDirect / items) * wave).toFixed(0)} em chamadas diretas` +
-          (ai === "anthropic" ? `, US$ ${((costBatch / items) * wave).toFixed(0)} em lote` : ""),
+          (ai === "anthropic" && costBatch !== null ? `, US$ ${((costBatch / items) * wave).toFixed(0)} em lote` : ""),
       );
     }
     if (report.aiRefusals.length > 0) console.log(`recusados pela IA: ${report.aiRefusals.join(", ")}`);
