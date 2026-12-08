@@ -233,6 +233,32 @@ describe("a Conferência em lote", () => {
     expect(again.cells[1]).toMatchObject({ level: "CONFIRMADA", carried: { confirmedBy: "ana@x" } });
   });
 
+  it("com --paralelo as chamadas à IA se sobrepõem, e o resultado é o mesmo", async () => {
+    const transcriber = new FakeTranscriber(cells);
+    const original = transcriber.transcribe.bind(transcriber);
+    let running = 0;
+    let peak = 0;
+    transcriber.transcribe = async (items) => {
+      running += 1;
+      peak = Math.max(peak, running);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      running -= 1;
+      return original(items);
+    };
+    const sequential = await conferPublication(
+      { store: new FakeStore(rows), transcriber: new FakeTranscriber(cells), engine: new FakeEngine() },
+      { publicationId: "p1", save: false, batchItems: 1 },
+    );
+    const parallel = await conferPublication(
+      { store: new FakeStore(rows), transcriber, engine: new FakeEngine() },
+      { publicationId: "p1", save: false, batchItems: 1, concurrency: 3 },
+    );
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(3);
+    expect(parallel.byVerdict).toEqual(sequential.byVerdict);
+    expect(parallel.details.map((d) => d.chave)).toEqual(sequential.details.map((d) => d.chave));
+  });
+
   it("o aluguel da IA local envolve só a montagem das células", async () => {
     const events: string[] = [];
     const lease = {

@@ -65,6 +65,7 @@ import { RodadaLivroEngine } from "../src/modules/math-derive/infrastructure/rod
  *     --simular           calcula e relata, sem gravar
  *     --limite N          só os N primeiros itens
  *     --lote N            itens por chamada à IA (padrão 4)
+ *     --paralelo N        chamadas à IA ao mesmo tempo (padrão 1; só para a nuvem, a placa local atende uma de cada vez)
  *     --formato json      pede só JSON válido, em vez do JSON Schema do formato 2.3
  *     --relatorio ARQ     grava o relatório (JSON) neste arquivo
  *     --sem-pausa         (só ollama) não pausa os outros consumidores da IA local
@@ -288,6 +289,10 @@ async function main(): Promise<void> {
   const chapter = option(args, "--capitulo");
   const limit = option(args, "--limite");
   const batch = option(args, "--lote");
+  const parallel = option(args, "--paralelo");
+  if (parallel !== undefined && (!Number.isInteger(Number(parallel)) || Number(parallel) < 1)) {
+    throw new Error(`--paralelo inválido: ${parallel} (um inteiro a partir de 1)`);
+  }
   const planOptions = {
     publicationId,
     ...(chapter ? { chapter: Number(chapter) } : {}),
@@ -347,6 +352,7 @@ async function main(): Promise<void> {
       ...(chapter ? { chapter: Number(chapter) } : {}),
       ...(limit ? { limit: Number(limit) } : {}),
       ...(batch ? { batchItems: Number(batch) } : {}),
+      ...(parallel ? { concurrency: Number(parallel) } : {}),
       ...(review !== null ? { refusals: review.refusals } : {}),
       onProgress: (message) => console.log(message),
     },
