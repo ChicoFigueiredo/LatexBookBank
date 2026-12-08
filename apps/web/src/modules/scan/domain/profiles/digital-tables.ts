@@ -48,6 +48,8 @@ export interface FindTablesInput {
   readonly maxWidth?: number;
   readonly maxHeight?: number;
   /** O trecho que nunca é célula (o número do exercício, ao lado da tabela). */
+  /** Sem fios verticais, o desenho de polígonos largos, sem nenhuma linha fina, não é tabela (o Larson tem figuras cotadas assim). */
+  readonly shapesAreNotTables?: boolean;
   readonly ignore?: (span: TextSpan) => boolean;
   /** Acima disto, em pontos, nada é tabela (o cabeçalho corrente). */
   readonly top?: number;
@@ -148,7 +150,7 @@ export function findTables(input: FindTablesInput): DigitalTable[] {
     const dividers = dividersOf(rect, input.pieces ?? []);
     // Sem fios verticais, a grade se apoia nas linhas horizontais: o desenho cujas peças são só polígonos largos, sem nenhuma linha
     // fina (a figura com as medidas escritas ao redor, a peça cotada), não é tabela. Sem peças na página não há como saber.
-    if (dividers.length === 0) {
+    if (dividers.length === 0 && input.shapesAreNotTables === true) {
       const pieces = (input.pieces ?? []).filter((g) => g.kind === "drawing" && g.x0 >= rect.x0 - 1 && g.x1 <= rect.x1 + 1 && g.y0 >= rect.y0 - 1 && g.y1 <= rect.y1 + 1);
       if (pieces.length > 0 && !pieces.some((g) => Math.min(g.x1 - g.x0, g.y1 - g.y0) <= 1.8 && Math.max(g.x1 - g.x0, g.y1 - g.y0) >= 12)) continue;
     }

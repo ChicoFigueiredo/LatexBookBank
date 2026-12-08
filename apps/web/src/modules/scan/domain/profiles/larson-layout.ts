@@ -253,7 +253,8 @@ export function readLarsonPage(page: PageModel): LarsonPage {
 
   // As tabelas desenhadas: a grade é o que diz a linha e a coluna de cada célula, e o texto delas não é do enunciado.
   const isNumber = (s: TextSpan): boolean => isBold(s) && /^\d{1,3}\.?$/.test(s.text.trim());
-  const found = chapterOpening ? [] : findTables({ graphics: page.graphics, pieces: page.pieces, spans, ignore: isNumber, top: BODY_TOP - 4 });
+  const found = chapterOpening ? [] : findTables({
+        shapesAreNotTables: true, graphics: page.graphics, pieces: page.pieces, spans, ignore: isNumber, top: BODY_TOP - 4 });
   const reader = bandCellReader((band) => renderLarsonBand(band, page.pieces ?? []), page.pieces ?? []);
   const readTables = found.map((table) => ({ table, tabular: tabularOf(table, reader) }));
   const body = spans.filter((s) => {
