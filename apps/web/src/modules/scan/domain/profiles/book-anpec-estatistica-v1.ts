@@ -146,13 +146,30 @@ const CONTAINS: Readonly<Record<string, readonly ScanKind[]>> = {
 /** O cabeçalho corrido (no alto) e as notas de rodapé (Myriad) não são texto do item. */
 const furnitureSpan = (span: TextSpan): boolean => span.baseline < 45 || /Myriad/i.test(span.fontName) || /^ELSEVIER$/.test(span.text.trim());
 
+const ITEM_NUMBER = /^\(([0-4])\)\s*/;
+
+/** A linha que abria com "(k)" passa a abrir com a letra: "(0) o valor…" vira "a) o valor…". */
+const letterLine = (line: DocLine, letter: string): DocLine => ({
+  ...line,
+  text: line.text.replace(ITEM_NUMBER, `${letter}) `),
+  spans: line.spans.map((span, index) => (index === 0 ? { ...span, text: span.text.replace(ITEM_NUMBER, `${letter}) `) } : span)),
+});
+
 /** O item "(0)" vira "a)": a letra é o rótulo que a aprovação usa para repartir o enunciado e a resposta. */
 function letterItem(draft: DraftItem): DraftItem {
   const first = draft.lines[0];
   if (draft.kind !== "ITEM" || first === undefined || draft.number === null) return draft;
-  const mark = /^\(([0-4])\)\s*/;
-  const lines: DocLine[] = [{ ...first, text: first.text.replace(mark, `${draft.number}) `), spans: first.spans.map((span, index) => (index === 0 ? { ...span, text: span.text.replace(mark, `${draft.number}) `) } : span)) }, ...draft.lines.slice(1)];
-  return { ...draft, text: draft.text.replace(mark, `${draft.number}) `), lines };
+  return { ...draft, text: draft.text.replace(ITEM_NUMBER, `${draft.number}) `), lines: [letterLine(first, draft.number), ...draft.lines.slice(1)] };
+}
+
+/** As linhas de item que o enunciado da questão leva (o percurso as deixa nele) também ganham a letra. */
+function letterStatement(draft: DraftItem, starts: ReadonlyMap<number, string>): DraftItem {
+  if (draft.kind !== "QUESTION") return draft;
+  const lines = draft.lines.map((line) => {
+    const letter = starts.get(line.order);
+    return letter === undefined ? line : letterLine(line, letter);
+  });
+  return { ...draft, lines, text: lines.map((line) => line.text).join("\n") };
 }
 
 /** O enunciado sem a linha "Questão N" e a resolução sem a linha "Resolução:": o rótulo vai em `originalLabel`, não no texto. */
@@ -192,12 +209,15 @@ function refineWith(keepNotes: boolean) {
       return reboxByLines({ ...draft, lines: draft.lines.filter((line) => line.order < start) }, tools);
     });
 
+    const itemStarts = new Map<number, string>();
+    for (const draft of trimmed) if (draft.kind === "ITEM" && draft.number !== null && draft.lines[0] !== undefined) itemStarts.set(draft.lines[0].order, draft.number);
+
     const read = trimmed.flatMap((draft): DraftItem[] => {
       if (draft.kind === "CONTENT") {
         const whole = relatex(draft, tools, furnitureSpan);
         return whole.needsMath ? (splitRuns(draft, tools, furnitureSpan) ?? [whole]) : [whole];
       }
-      if (draft.kind === "QUESTION" || draft.kind === "ITEM" || draft.kind === "NOTE") return [relatex(withoutHeading(letterItem(draft)), tools, furnitureSpan)];
+      if (draft.kind === "QUESTION" || draft.kind === "ITEM" || draft.kind === "NOTE") return [relatex(withoutHeading(letterStatement(letterItem(draft), itemStarts)), tools, furnitureSpan)];
       // O título do capítulo, da revisão e da prova não vai à visão: o rótulo e o título já são o texto.
       if (draft.kind === "CHAPTER") return [{ ...draft, needsMath: false, title: draft.text.replace(/^\d+\s*/, "").replace(/\s+/g, " ").trim() || draft.title }];
       if (draft.kind === "SECTION" || draft.kind === "EXERCISE_GROUP") return [{ ...draft, needsMath: false }];

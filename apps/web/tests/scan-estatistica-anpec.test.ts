@@ -50,6 +50,13 @@ describe("a estrutura das provas", () => {
     expect(parts.map((item) => item.originalLabel)).toEqual(["a)", "b)", "c)", "d)", "e)"]);
   });
 
+  it("o enunciado da questão também abre os itens pela letra, para o divisor reparti-los", () => {
+    const nine = items.find((item) => item.key === "QUESTION:2003.9")!;
+    expect(nine.text).toMatch(/\na\) /);
+    expect(nine.text).toMatch(/\ne\) /);
+    expect(nine.text).not.toMatch(/\(\d\)/);
+  });
+
   it("a questão numérica não tem itens", () => {
     expect(items.filter((item) => item.kind === "ITEM" && item.key.startsWith("QUESTION:2003.12."))).toHaveLength(0);
   });
