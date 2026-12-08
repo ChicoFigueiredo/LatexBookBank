@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { groupKeyOf } from "@modules/scan/domain/answer-approval-plan";
+import { splitBands, unshiftRegions } from "@modules/scan/domain/profiles/estat-bands";
+import type { PageModel } from "@modules/scan/domain/page";
+import type { ProposedRegion } from "@modules/scan/domain/proposal";
 import { joinMath, mergeScripts, renderEstat } from "@modules/scan/domain/estat-render";
 import { decodeDevoreText, decodeLarsonEstatText } from "@modules/scan/domain/estat-symbols";
 import { glyphNameChar, type TextLine, type TextSpan } from "@modules/scan/domain/page";
@@ -176,5 +179,20 @@ describe("os perfis de Estatística", () => {
     expect(joinMath(["\\sigma", "n"])).toBe("\\sigma n");
     expect(joinMath(["\\sigma", "_{n}"])).toBe("\\sigma_{n}");
     expect(joinMath(["x", "y"])).toBe("xy");
+  });
+
+  it("a página que começa em uma coluna e termina em duas é cortada em faixas, e o recorte volta ao lugar", () => {
+    const at = (x0: number, x1: number, y0: number): TextLine => ({ ...line([span("texto", { x0, size: 10 })]), id: `l${x0}-${y0}`, x0, x1, y0, y1: y0 + 10 });
+    const lines: TextLine[] = [];
+    for (let i = 0; i < 8; i++) lines.push(at(50, 550, 60 + i * 12));
+    for (let i = 0; i < 14; i++) lines.push(at(50, 280, 300 + i * 12), at(320, 550, 300 + i * 12));
+    const page = { pageNumber: 1, width: 600, height: 800, lines, graphics: [], scanned: false } as PageModel;
+    const out = splitBands(page);
+    expect(out.lines.filter((l) => l.x0 >= 600)).toHaveLength(14);
+    expect(out.lines.filter((l) => l.x0 < 600)).toHaveLength(8 + 14);
+    // a página que já se divide, ou que não tem faixa de duas colunas, sai como entrou
+    expect(splitBands({ ...page, lines: lines.slice(0, 8) })).toEqual({ ...page, lines: lines.slice(0, 8) });
+    const draft = { regions: [{ pageNumber: 1, role: "TEXT", box: { x: 1.53, y: 0.4, width: 0.4, height: 0.1 } }] };
+    expect(unshiftRegions(draft as { regions: ProposedRegion[] }).regions[0]!.box.x).toBeCloseTo(0.53, 5);
   });
 });
