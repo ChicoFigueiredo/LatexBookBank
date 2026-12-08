@@ -846,7 +846,9 @@ function fillUnreadable(title: string, recognized: string): string | null {
  * ali começava um exemplo. Agora o rótulo é do nó, e repeti-lo no corpo diria a mesma coisa duas
  * vezes — na árvore e na primeira linha do texto.
  */
-export function exampleBody(item: ScanItem): string {
+export function exampleBody(source: ScanItem): string {
+  // O exemplo dos Schaum é montado por faixas como a questão: a leitura de cada faixa só entra se passar nas travas.
+  const item = source.metadata["visionPrompt"] === "schaum-item" ? guardBook(source).item : source;
   const ready = reviewedOrRecognized(item);
   if (ready !== null) return ready.trim();
 
