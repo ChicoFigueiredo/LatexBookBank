@@ -53,6 +53,8 @@ describe("registro de perfis", () => {
       "book-baldor-solucionario-v1@1",
       "book-fme-resolucoes-v1@2",
       "book-fme-v1@4",
+      "book-stewart-calculo-respostas-v1@1",
+      "book-stewart-calculo-v1@1",
       "book-v1@1",
       "exam-enem-v1@1",
       "exam-v1@1",

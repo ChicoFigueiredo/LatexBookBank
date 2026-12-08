@@ -16,6 +16,13 @@ describe("latexProblem", () => {
     expect(latexProblem("$\\sen 2\\theta = \\operatorname{tg} x$ e $\\text{\\textcircled{I}}$")).toBeNull();
   });
 
+  it("barra a matemática dentro de matemática: o $0$ no ramo do cases, o $x$ dentro de \\( \\)", () => {
+    expect(latexProblem("$H(t) = \\begin{cases} $0$ & se $t < 0$ \\\\ $1$ & se $t \\geq 0$ \\end{cases}$")).toMatch(/matemática dentro de matemática/);
+    expect(latexProblem("esboce \\(y = $x^3 + 6x^2\\)$")).toMatch(/matemática dentro de matemática/);
+    // O \text de dentro do cases e a quebra \\[2pt] são legítimos.
+    expect(latexProblem("$f(x) = \\begin{cases} 0 & \\text{se } x < 0 \\\\[2pt] 1 & x \\ge 0 \\end{cases}$ e \\[ x = 1 \\]")).toBeNull();
+  });
+
   it("barra o caractere fora do repertório que o LaTeX compila (①)", () => {
     expect(latexProblem("① p → (r ∧ s)")).toMatch(/fora do repertório: ① \(U\+2460\)/);
     // O símbolo que o escape sabe escrever passa.

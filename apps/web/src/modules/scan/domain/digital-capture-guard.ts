@@ -27,7 +27,7 @@ import { latexProblem } from "./latex-guard";
  */
 
 /** Os prompts de visão do perfil digital: é o que marca o item das varreduras feitas antes da trava. */
-const DIGITAL_VISION_PROMPTS: ReadonlySet<string> = new Set(["algebra-item", "algebra-teoria"]);
+const DIGITAL_VISION_PROMPTS: ReadonlySet<string> = new Set(["algebra-item", "algebra-teoria", "stewart-item", "stewart-teoria", "stewart-resposta"]);
 
 /**
  * O item é do livro digital: o perfil o marcou (`metadata.digitalGuard`), ou — nas varreduras feitas

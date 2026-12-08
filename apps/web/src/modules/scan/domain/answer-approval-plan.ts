@@ -66,6 +66,26 @@ const integerOf = (value: string | null | undefined): string | null => {
   return digits === undefined ? null : String(Number.parseInt(digits, 10));
 };
 
+/**
+ * A chave do bloco de exercícios: o "17" do "Ejercicio 17" do Baldor, e o código do *Cálculo* de Stewart — "1.2" (seção
+ * 1.2), "1.VF" (Revisão do capítulo 1, Testes Verdadeiro-Falso), "1.RE", "1.VC", "1.PS", "1.PQ". Vale para o rótulo do
+ * grupo ("Exercícios 1.2", "Revisão 1: Testes Verdadeiro-Falso") e para o `answerGroup` já no código.
+ */
+export function groupKeyOf(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  const text = value.trim();
+  if (/^\d+\.(?:\d+|VC|VF|RE|PS|PQ)$/.test(text)) return text;
+  const chapter = /(\d+)/.exec(text)?.[1];
+  if (chapter !== undefined && /verdadeiro/i.test(text)) return `${Number.parseInt(chapter, 10)}.VF`;
+  if (chapter !== undefined && /verifica/i.test(text)) return `${Number.parseInt(chapter, 10)}.VC`;
+  if (chapter !== undefined && /revis[ãa]o/i.test(text) && /exerc/i.test(text)) return `${Number.parseInt(chapter, 10)}.RE`;
+  if (chapter !== undefined && /quentes/i.test(text)) return `${Number.parseInt(chapter, 10)}.PQ`;
+  if (chapter !== undefined && /princ[ií]pios/i.test(text)) return `${Number.parseInt(chapter, 10)}.PS`;
+  const section = /(\d+\.\d+)/.exec(text)?.[1];
+  if (section !== undefined) return section.split(".").map((part) => String(Number.parseInt(part, 10))).join(".");
+  return integerOf(text);
+}
+
 const hasText = (text: string): boolean => text.trim() !== "";
 
 /** A letra de um rótulo `a)`/`(a)`; os numerais e outras formas não têm. */
@@ -82,7 +102,15 @@ function bodyOf(item: ScanItem): { readonly latex: string; readonly problem: str
   const raw = own && item.latex !== null && item.latex.trim() !== "" ? item.latex.trim() : answerLatex(item, []);
   const text = raw.trim();
   if (!hasText(text)) return { missing: "a resposta não tem texto" };
-  return { latex: text, problem: latexProblem(text) };
+  const problem = latexProblem(text);
+  if (problem === null) return { latex: text, problem };
+  // A resposta que é só uma conta, sem cifrões ("\ln x + C"): a visão não a abriu em matemática, e o comando cai fora
+  // dela. Sem delimitador nenhum no texto, a conta inteira entra entre cifrões.
+  if (/fora de matemática/.test(problem) && !/[$]|\\[(\[]/.test(text) && !/[A-Za-zÀ-ÿ]{4,} +[A-Za-zÀ-ÿ]{3,}/.test(text.replace(/\\[A-Za-z]+/g, " "))) {
+    const wrapped = `$${text}$`;
+    if (latexProblem(wrapped) === null) return { latex: wrapped, problem: null };
+  }
+  return { latex: text, problem };
 }
 
 export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPlan {
@@ -104,7 +132,7 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
   // A mesma resposta duas vezes na varredura (um número lido em dobro): nenhuma das duas vale.
   const perKey = new Map<string, ScanItem[]>();
   for (const item of answers) {
-    const key = `${integerOf(String(item.metadata["answerGroup"]))}|${integerOf(item.number)}`;
+    const key = `${groupKeyOf(String(item.metadata["answerGroup"]))}|${integerOf(item.number)}`;
     perKey.set(key, [...(perKey.get(key) ?? []), item]);
   }
   const repeated = new Set<string>();
@@ -113,7 +141,7 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
   const written = new Set<string>();
 
   for (const item of answers) {
-    const group = integerOf(String(item.metadata["answerGroup"]));
+    const group = groupKeyOf(String(item.metadata["answerGroup"]));
     const number = integerOf(item.number ?? item.originalLabel);
     if (group === null || number === null) {
       skipped.push({ itemId: item.id, reason: "a resposta não tem o número do exercício e do item" });
@@ -126,7 +154,7 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
       continue;
     }
 
-    const inGroup = book.questions.filter((question) => integerOf(question.group ?? null) === group);
+    const inGroup = book.questions.filter((question) => groupKeyOf(question.group ?? null) === group);
     const candidates = inGroup.filter((question) => integerOf(question.label) === number);
     if (candidates.length === 0) {
       skipped.push({
