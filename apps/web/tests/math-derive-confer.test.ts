@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { ThermalGatedTranscriber } from "@modules/math-derive/application/thermal-gated-transcriber";
 import { batchesOf, conferPublication } from "@modules/math-derive/application/confer-publication";
 import { databaseFileName, guardDatabase } from "@modules/math-derive/application/database-guard";
 import type {
@@ -257,6 +258,29 @@ describe("a Conferência em lote", () => {
     expect(peak).toBeLessThanOrEqual(3);
     expect(parallel.byVerdict).toEqual(sequential.byVerdict);
     expect(parallel.details.map((d) => d.chave)).toEqual(sequential.details.map((d) => d.chave));
+  });
+
+  it("a autopausa térmica segura a próxima chamada à IA enquanto a máquina está quente", async () => {
+    const events: string[] = [];
+    let hot = true;
+    const gate = {
+      async waitUntilCool() {
+        events.push(hot ? "espera" : "livre");
+        hot = false;
+        return "clear" as const;
+      },
+      async rest() {},
+    };
+    const inner = new FakeTranscriber(cells);
+    const original = inner.transcribe.bind(inner);
+    inner.transcribe = async (items) => {
+      events.push("ia");
+      return original(items);
+    };
+    const gated = new ThermalGatedTranscriber(inner, gate);
+    expect(gated.model).toBe("fake-model");
+    await conferPublication({ store: new FakeStore(rows), transcriber: gated, engine: new FakeEngine() }, { publicationId: "p1", save: false, batchItems: 1 });
+    expect(events.slice(0, 3)).toEqual(["espera", "ia", "livre"]);
   });
 
   it("o aluguel da IA local envolve só a montagem das células", async () => {

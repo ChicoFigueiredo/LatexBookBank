@@ -30,6 +30,8 @@ import {
   loadInstructions,
   OllamaCellTranscriber,
 } from "../src/modules/math-derive/infrastructure/ollama-cell-transcriber.ts";
+import { ThermalGatedTranscriber } from "../src/modules/math-derive/application/thermal-gated-transcriber.ts";
+import { thermalGuard } from "../src/modules/thermal/infrastructure/thermal-deps.ts";
 import { PrismaConferenceStore } from "../src/modules/math-derive/infrastructure/prisma-conference-store.ts";
 import { sendQueued, type SendReport } from "../src/modules/math-derive/application/send-to-acervo.ts";
 import { AcervoHttpClient } from "../src/modules/math-derive/infrastructure/acervo-http-client.ts";
@@ -230,7 +232,8 @@ async function main(): Promise<void> {
     if (env.aiBaseUrl === null) throw new Error("AI_BASE_URL não definido (a base do servidor OpenAI-compatível, com o /v1).");
     const model = option(args, "--modelo") ?? env.mathDeriveModel ?? env.aiModel;
     if (model === null || model === undefined) throw new Error("Sem modelo: use --modelo, MATH_DERIVE_MODEL ou AI_MODEL.");
-    transcriber = new OpenRouterCellTranscriber({
+    // A placa local esquenta: a autopausa térmica (ADR 0016; THERMAL_PAUSE=off a desliga) espera antes de cada chamada.
+    const local = new OpenRouterCellTranscriber({
       // O llama-server local não pede chave; um servidor que peça a recebe em AI_API_KEY.
       apiKey: env.aiApiKey ?? "local",
       model,
@@ -241,6 +244,7 @@ async function main(): Promise<void> {
       ...(maxTokens ? { maxTokens } : {}),
       ...(exportDir !== undefined ? { cacheOnly: true } : {}),
     });
+    transcriber = exportDir !== undefined ? local : new ThermalGatedTranscriber(local, thermalGuard(), (m) => console.log(m));
   } else if (ai === "anthropic") {
     const effort = option(args, "--esforco") ?? env.mathDeriveEffort ?? "medium";
     if (effort !== "low" && effort !== "medium") throw new Error(`--esforco inválido: ${effort} (low ou medium)`);
