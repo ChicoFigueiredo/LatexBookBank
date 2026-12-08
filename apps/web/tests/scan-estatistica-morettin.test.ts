@@ -73,6 +73,26 @@ describe("os problemas", () => {
   });
 });
 
+describe("os números dos problemas que o livro imprime errado ou fora do lugar", () => {
+  it("o 17, 18, 19 e 10 do Capítulo 3 voltam a 7, 8, 9 e 10, na chave, no número e no começo do texto", () => {
+    const questions = itemsOf("numeros").filter((item) => item.kind === "QUESTION");
+    expect(questions.map((item) => item.number)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
+    const seventh = questions.find((item) => item.number === "7")!;
+    expect(seventh.key).toMatch(/:7$/);
+    expect(seventh.text).toMatch(/^7\./);
+  });
+
+  it("o primeiro problema, com recuo menor que o dos outros, ainda é a questão 1", () => {
+    const questions = itemsOf("primeiro").filter((item) => item.kind === "QUESTION");
+    expect(questions.map((item) => item.number)).toEqual(["1", "2", "3"]);
+  });
+
+  it("um \"Exemplo\" dentro de um problema é texto dele e não fecha o bloco: os problemas seguintes continuam questões", () => {
+    const questions = itemsOf("exemplo").filter((item) => item.kind === "QUESTION");
+    expect(questions.map((item) => item.number)).toEqual(["9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19"]);
+  });
+});
+
 describe("a seção e a tabela", () => {
   const items = itemsOf("secao");
 

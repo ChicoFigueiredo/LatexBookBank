@@ -119,7 +119,8 @@ function classify(context: WalkContext): AnchorMatch | null {
   }
 
   // Os problemas que o capítulo traz no fim de cada seção, sob o título "Problemas" (em negrito, sozinho na linha).
-  if (/^Problemas$/.test(text) && (line.bold || isHeavy(line)) && line.size >= 10.5) {
+  // (Em alguns capítulos a mesma palavra vem numa fonte TrueType sem marca de negrito: a linha só com "Problemas" já basta.)
+  if (/^Problemas$/.test(text) && line.size >= 9.5) {
     return match("EXERCISE_GROUP", groupLabel(context), null, "Problemas", "heading", "título \"Problemas\" em negrito, no fim da seção");
   }
 
@@ -135,17 +136,20 @@ function classify(context: WalkContext): AnchorMatch | null {
   }
 
   const example = EXAMPLE.exec(text);
-  if (example && line.spans[0]?.bold === true) {
+  // (Um "Exemplo N.M." dentro de um problema — como o 17 do Capítulo 2 — é texto dele: não fecha o bloco de problemas.)
+  if (example && line.spans[0]?.bold === true && !context.open.some((element) => element.kind === "QUESTION")) {
     return { ...match("EXAMPLE", `Exemplo ${example[1]}`, example[1]!, null, "block", "rótulo \"Exemplo N.M.\" em Times Bold"), confidence: { pattern: 0.95, typography: 0.9 } };
   }
 
   const open = new Set(context.open.map((element) => element.kind));
   const problem = PROBLEM.exec(text);
-  if (problem && open.has("EXERCISE_GROUP") && line.x0 <= context.columnLeft + 22) {
+  if (problem && open.has("EXERCISE_GROUP") && line.x0 <= context.columnLeft + (problem[1] === "1" && context.lastSibling("QUESTION") === null ? 34 : 22)) {
     const n = Number.parseInt(problem[1]!, 10);
     const last = context.lastSibling("QUESTION");
     const previous = last === null ? 0 : Number.parseInt(last.number ?? "0", 10);
-    if ((last === null && n <= 60) || (n > previous && n <= previous + 4)) {
+    // (O Capítulo 3 imprime 17, 18, 19 onde é 7, 8, 9, e depois 10: a queda de 19 para 10 ainda é o mesmo bloco.)
+    const wrapped = previous >= 11 && previous <= 19 && n === previous - 9;
+    if ((last === null && n <= 60) || (n > previous && n <= previous + 4) || wrapped) {
       return {
         kind: "QUESTION",
         label: `${n}.`,
@@ -190,12 +194,44 @@ const furnitureSpan = (span: TextSpan): boolean => span.baseline < 45 || span.ba
 
 const CHAPTER_OF = (draft: DraftItem): string => draft.number ?? "";
 
+/**
+ * O livro imprime "17." (e 18., 19.) onde a sequência do capítulo pede 7 (8, 9) — um erro de gráfica
+ * nos problemas 7 a 10 do Capítulo 3. O número que vale é o que continua a sequência do capítulo:
+ * um problema "1x" cujo "x" é o próximo esperado volta a "x", no número, no rótulo e no começo do texto.
+ */
+function fixPrintedNumbers(drafts: readonly DraftItem[]): readonly DraftItem[] {
+  let previous = 0;
+  return drafts.map((draft) => {
+    if (draft.kind === "CHAPTER") {
+      previous = 0;
+      return draft;
+    }
+    if (draft.kind !== "QUESTION" || draft.number === null) return draft;
+    const printed = Number.parseInt(draft.number, 10);
+    const expected = previous + 1;
+    if (printed >= 11 && printed <= 19 && printed - 10 === expected) {
+      previous = expected;
+      const fixed = `${expected}.`;
+      const first = draft.lines[0];
+      return {
+        ...draft,
+        number: String(expected),
+        originalLabel: fixed,
+        text: draft.text.replace(/^\d{1,3}\s?\./, fixed),
+        lines: first === undefined ? draft.lines : [{ ...first, text: first.text.replace(/^\d{1,3}\s?\./, fixed), spans: first.spans.map((span, index) => (index === 0 ? { ...span, text: span.text.replace(/^\d{1,3}(\s?\.)/, `${expected}$1`) } : span)) }, ...draft.lines.slice(1)],
+      };
+    }
+    previous = printed;
+    return draft;
+  });
+}
+
 function refine(drafts: readonly DraftItem[], context: { readonly pages: readonly PageModel[] }): readonly DraftItem[] {
   const tools = pageTools(context.pages);
   const zones = zonesOf(context.pages);
   const inAppendix = (draft: DraftItem): boolean => zoneOfPage(zones, draft.pageNumber)?.label === DATA_LABEL;
 
-  const read = drafts.flatMap((draft): DraftItem[] => {
+  const read = fixPrintedNumbers(drafts).flatMap((draft): DraftItem[] => {
     if (draft.kind === "FIGURE") return [tableFromLayer(draft)];
     if (inAppendix(draft) && draft.kind === "CONTENT") {
       const rows = tableRows(draft.lines);
@@ -272,7 +308,7 @@ export const bookMorettinEstatisticaV1: CaptureProfile = {
 
   classifyLine: classify,
   canContain: (parent, child) => (CONTAINS[parent ?? "ROOT"] ?? []).includes(child),
-  isProtected: (line) => /^Cap[íi]tulo\s*\d{1,2}$/.test(line.text.trim()) || (/^\d{1,2}\.\d{1,2}\s+\p{L}/u.test(line.text.trim()) && line.size >= 13 && isHeavy(line)),
+  isProtected: (line) => /^Cap[íi]tulo\s*\d{1,2}$/.test(line.text.trim()) || (/^Problemas$/.test(line.text.trim()) && line.size >= 9.5) || (/^\d{1,2}\.\d{1,2}\s+\p{L}/u.test(line.text.trim()) && line.size >= 13 && isHeavy(line)),
   singleColumn: true,
   decodeSpanText: decodeMorettinText,
   zones: zonesOf,
