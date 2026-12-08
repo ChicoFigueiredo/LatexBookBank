@@ -1,6 +1,6 @@
 import "server-only";
 
-import { mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 
 import { aiProvider, visionRecognizer } from "@infrastructure/composition";
@@ -34,12 +34,27 @@ export function semanticPassFromEnv(): SemanticPass | null {
   }
 }
 
+/** Uma linha por item lido (`AI_ITEM_LOG`): o relatório de custo da nuvem conta estas linhas. O registro nunca derruba a leitura. */
+function logItem(file: string, page: number): void {
+  try {
+    appendFileSync(file, `${Date.now()} ${page}\n`);
+  } catch {
+    // o registro não é motivo para parar a leitura
+  }
+}
+
 export function mathPassFromEnv(): MathPass | null {
   try {
     // O mesmo provider da passada semântica e do agente (ARQ-07): a visão é outro modelo no
     // mesmo endpoint, não outro cliente.
     const vision = visionRecognizer();
-    return vision === null ? null : createMathPass(vision.recognizer, vision.model);
+    if (vision === null) return null;
+    const { concurrency, saveBatch, itemLog } = appEnv().aiTuning;
+    return createMathPass(vision.recognizer, vision.model, {
+      concurrency,
+      saveBatch,
+      ...(itemLog === null ? {} : { onItemRead: (page: number) => logItem(itemLog, page) }),
+    });
   } catch {
     // Endpoint que exige chave, sem chave: sem matemática, como a passada semântica — e não um
     // 401 em cada item da fila.

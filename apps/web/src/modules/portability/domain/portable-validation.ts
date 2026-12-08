@@ -120,6 +120,9 @@ const publication = z.object({
   otherIdentifier: optionalText,
   edition: optionalText,
   editionYear: integer.nullable(),
+  // Ausentes nos arquivos anteriores à Conferência do Math Derive: valem os dos livros brasileiros.
+  decimalSeparator: z.string().default(","),
+  thousandsSeparator: z.string().default("."),
   publicationDate: iso.nullable(),
   language: optionalText,
   series: optionalText,

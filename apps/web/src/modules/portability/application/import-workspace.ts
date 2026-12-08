@@ -151,6 +151,8 @@ export function toRuntime(
       otherIdentifier: publication.otherIdentifier,
       edition: publication.edition,
       editionYear: publication.editionYear,
+      decimalSeparator: publication.decimalSeparator ?? ",",
+      thousandsSeparator: publication.thousandsSeparator ?? ".",
       publicationDate: publication.publicationDate,
       language: publication.language,
       series: publication.series,

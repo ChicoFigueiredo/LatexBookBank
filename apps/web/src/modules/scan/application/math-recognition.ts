@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { appendFileSync } from "node:fs";
 
 import {
   MathRecognitionError,
@@ -75,7 +74,7 @@ async function linesOf(pdf: OpenedPdf, pageNumber: number): Promise<ChunkLine[]>
 export type LinesOf = (pageNumber: number) => Promise<ChunkLine[]>;
 
 /** Quantas páginas o cache de linhas guarda: a atual e a anterior (o exercício que vira a página). */
-const LINES_CACHE_PAGES = 12;
+const LINES_CACHE_PAGES = 2;
 
 /**
  * As linhas por página, lidas **uma vez** durante a passada.
@@ -84,7 +83,7 @@ const LINES_CACHE_PAGES = 12;
  * vezes por página; os itens chegam em ordem de página, então guardar as últimas duas basta e a
  * memória não cresce com o livro.
  */
-export function cachedLinesOf(pdf: OpenedPdf): LinesOf {
+export function cachedLinesOf(pdf: OpenedPdf, pages: number = LINES_CACHE_PAGES): LinesOf {
   const cache = new Map<number, Promise<ChunkLine[]>>();
   return (pageNumber) => {
     const known = cache.get(pageNumber);
@@ -93,7 +92,7 @@ export function cachedLinesOf(pdf: OpenedPdf): LinesOf {
     // Falha não fica guardada: o próximo item tenta de novo.
     lines.catch(() => cache.delete(pageNumber));
     cache.set(pageNumber, lines);
-    while (cache.size > LINES_CACHE_PAGES) cache.delete(cache.keys().next().value!);
+    while (cache.size > pages) cache.delete(cache.keys().next().value!);
     return lines;
   };
 }
@@ -395,24 +394,28 @@ export function thermallyGated(recognizer: MathRecognitionProvider, thermal: Pas
   };
 }
 
-/** Uma linha por item lido (`AI_ITEM_LOG=<arquivo>`): é o que o relatório de custo da nuvem conta. */
-function logItemDone(page: number): void {
-  const file = process.env["AI_ITEM_LOG"];
-  if (file === undefined || file === "") return;
-  try {
-    appendFileSync(file, `${Date.now()} ${page}\n`);
-  } catch {
-    // o registro nunca derruba a leitura
-  }
+/**
+ * Como a passada lê: o padrão é o de sempre, um item por vez e uma gravação por item. Na nuvem, a composição
+ * (`scan-passes`) entrega o que `AI_CONCURRENCY`, `AI_SAVE_BATCH` e `AI_ITEM_LOG` pedem.
+ */
+export interface MathPassTuning {
+  /** Itens lidos ao mesmo tempo (padrão 1). */
+  readonly concurrency?: number;
+  /** Itens lidos que viram uma gravação só (padrão 1). */
+  readonly saveBatch?: number;
+  /** Chamado a cada item lido, com a página dele (o registro que o relatório de custo da nuvem conta). */
+  readonly onItemRead?: (pageNumber: number) => void;
 }
 
-export function createMathPass(baseRecognizer: MathRecognitionProvider, model: string): MathPass {
+export function createMathPass(baseRecognizer: MathRecognitionProvider, model: string, tuning: MathPassTuning = {}): MathPass {
   return {
     providerId: baseRecognizer.id,
     model,
     async run({ items, figures, pdf, policy, save, cancelled, progress, tally, thermal }) {
       const recognizer = thermal ? thermallyGated(baseRecognizer, thermal) : baseRecognizer;
-      const linesFor = cachedLinesOf(pdf);
+      const concurrency = Math.max(1, Math.min(Math.floor(tuning.concurrency ?? 1), 64));
+      // O cache de linhas acompanha o pool: cada item em voo pode estar numa página, e continua limitado.
+      const linesFor = cachedLinesOf(pdf, LINES_CACHE_PAGES + concurrency - 1);
       const known = figures ?? items;
       const targets = items.filter(
         (item) =>
@@ -434,11 +437,10 @@ export function createMathPass(baseRecognizer: MathRecognitionProvider, model: s
       await progress?.(0, targets.length);
 
       /*
-        Pedidos em paralelo (`AI_CONCURRENCY`, padrão 1 = sequencial, como sempre foi): na IA remota o
+        Pedidos em paralelo (`tuning.concurrency`, padrão 1 = sequencial, como sempre foi): na IA remota o
         ganho vem de ter vários itens em voo. O banco e o contador entram numa fila só (`serial`): o
         SQLite não aceita duas gravações ao mesmo tempo, e o resto do laço não toca em estado do banco.
       */
-      const concurrency = Math.max(1, Math.min(Number.parseInt(process.env["AI_CONCURRENCY"] ?? "1", 10) || 1, 64));
       let cursor = 0;
       let stopped = false;
       let queue: Promise<unknown> = Promise.resolve();
@@ -447,8 +449,8 @@ export function createMathPass(baseRecognizer: MathRecognitionProvider, model: s
         queue = result.catch(() => undefined);
         return result;
       };
-      // Gravação em lote (`AI_SAVE_BATCH`, padrão 1 = item a item): num disco lento, cada gravação é uma espera; o lote paga uma só.
-      const batchSize = Math.max(1, Number.parseInt(process.env["AI_SAVE_BATCH"] ?? "1", 10) || 1);
+      // Gravação em lote (`tuning.saveBatch`, padrão 1 = item a item): num disco lento, cada gravação é uma espera; o lote paga uma só.
+      const batchSize = Math.max(1, Math.floor(tuning.saveBatch ?? 1));
       const unsaved: ScanItem[] = [];
       const flushSaves = () =>
         serial(async () => {
@@ -493,7 +495,7 @@ export function createMathPass(baseRecognizer: MathRecognitionProvider, model: s
           latest.set(item.id, saved);
           unsaved.push(saved);
           if (unsaved.length >= batchSize) await flushSaves();
-          logItemDone(item.pageNumber);
+          tuning.onItemRead?.(item.pageNumber);
         } catch (error) {
           // Cancelado na pausa térmica: o item fica como estava (sem LaTeX, sem aviso) e a passada acaba.
           if (error instanceof ThermalWaitCancelled) {

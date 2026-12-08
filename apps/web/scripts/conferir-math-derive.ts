@@ -1,0 +1,349 @@
+import { writeFile } from "node:fs/promises";
+
+import Anthropic from "@anthropic-ai/sdk";
+
+import { env as appEnv } from "../src/shared/config/env.ts";
+import { LocalAiLease } from "../src/modules/local-ai/application/local-ai-lease.ts";
+import { parseConsumers } from "../src/modules/local-ai/domain/consumers.ts";
+import { ProcessCommandRunner } from "../src/modules/local-ai/infrastructure/process-command-runner.ts";
+import {
+  conferPublication,
+  NO_LEASE,
+  planTranscription,
+} from "../src/modules/math-derive/application/confer-publication.ts";
+import type { CellTranscriber } from "../src/modules/math-derive/application/ports.ts";
+import { costOf, sumUsage } from "../src/modules/math-derive/domain/ai-cost.ts";
+import {
+  DEFAULT_OPENROUTER_MODEL,
+  OpenRouterCellTranscriber,
+} from "../src/modules/math-derive/infrastructure/openrouter-cell-transcriber.ts";
+import {
+  AnthropicCellTranscriber,
+  explainError,
+  type Effort,
+  type PreparedRequest,
+} from "../src/modules/math-derive/infrastructure/anthropic-cell-transcriber.ts";
+import { collectBatch, submitBatches } from "../src/modules/math-derive/infrastructure/anthropic-batch.ts";
+import { guardDatabase } from "../src/modules/math-derive/application/database-guard.ts";
+import {
+  loadInstructions,
+  OllamaCellTranscriber,
+} from "../src/modules/math-derive/infrastructure/ollama-cell-transcriber.ts";
+import { PrismaConferenceStore } from "../src/modules/math-derive/infrastructure/prisma-conference-store.ts";
+import { sendQueued, type SendReport } from "../src/modules/math-derive/application/send-to-acervo.ts";
+import { AcervoHttpClient } from "../src/modules/math-derive/infrastructure/acervo-http-client.ts";
+import { loadPublicationMap, readAcervoKey } from "../src/modules/math-derive/infrastructure/acervo-config.ts";
+import { PrismaAcervoStore } from "../src/modules/math-derive/infrastructure/prisma-acervo-store.ts";
+import { RodadaLivroEngine } from "../src/modules/math-derive/infrastructure/rodada-livro-engine.ts";
+
+/**
+ * A Conferência do Math Derive em lote (ADR 0018): monta as células de cada trecho de teoria e de
+ * cada questão de uma publicação (ou de um capítulo) com a IA local, roda no motor do Math Derive,
+ * compara com a resposta do livro e grava o resultado como Célula Conferida.
+ *
+ *     bun --conditions=react-server run scripts/conferir-math-derive.ts <publicationId> [opções]
+ *
+ *     --capitulo N        só o capítulo N do livro (1 = "I"); sem ele, o livro inteiro
+ *     --ia openrouter|anthropic|ollama  qual IA monta as células (padrão: MATH_DERIVE_AI, depois openrouter)
+ *     --modelo M          o modelo (openrouter: padrão z-ai/glm-5.3-flash; anthropic:
+ *                         claude-haiku-5-5; ollama: MATH_DERIVE_MODEL, depois AI_MODEL)
+ *     --esforco low|medium   a profundidade do pensamento do Haiku (padrão: MATH_DERIVE_EFFORT, depois medium)
+ *     --enviar-lote       manda os pedidos que o cache não tem pela Message Batches API (50% mais barata)
+ *                         e imprime os ids dos lotes; não confere nada
+ *     --coletar-lote ID[,ID]  espera o lote terminar e grava as respostas no cache; depois, rode sem
+ *                         flag de lote e a Conferência lê tudo do cache
+ *     --estimar-itens N   para a estimativa de custo (padrão 20000, a onda 1)
+ *     --cache DIR         onde guardar as respostas da IA (padrão: MATH_DERIVE_CACHE_DIR); refazer
+ *                         a conferência com o mesmo cache não chama a IA
+ *     --aplicar           grava num banco cujo nome não tem "copia" (o padrão é recusar)
+ *     --simular           calcula e relata, sem gravar
+ *     --limite N          só os N primeiros itens
+ *     --lote N            itens por chamada à IA (padrão 4)
+ *     --formato json      pede só JSON válido, em vez do JSON Schema do formato 2.3
+ *     --relatorio ARQ     grava o relatório (JSON) neste arquivo
+ *     --sem-pausa         (só ollama) não pausa os outros consumidores da IA local
+ *
+ * Acervo de Células do Math Derive (a VPS do dono; chave em MATH_ACERVO_KEY_FILE ou MATH_ACERVO_KEY, URL em
+ * MATH_ACERVO_URL; a chave nunca é impressa):
+ *
+ *     --enviar-acervo     depois de gravar a Conferência, manda ao acervo as células Conferidas e
+ *                         Confirmadas pendentes (um pedido por capítulo, em blocos de até 200). Com
+ *                         --simular, só relata o que iria, sem enviar nem gravar a fila
+ *     --reenviar-acervo   não confere nada: reenvia só as pendentes (rede que caiu) e as que ficaram sem
+ *                         mapeamento. Sem <publicationId>, varre todas as publicações com fila
+ *     --incluir-recusadas junto com os dois acima: tenta de novo também as que o acervo recusou (4xx)
+ *     --acervo-paralelo N pedidos ao mesmo tempo (1 ou 2; padrão 1)
+ *     --acervo-saude      só consulta GET /healthz do acervo e sai (não manda célula nenhuma)
+ *
+ * Com o OpenRouter a chave vem de OPENROUTER_API_KEY (apps/web/.env.local), nunca é impressa; o pedido
+ * exige provedor que aceite o JSON Schema e que não guarde nem treine com o texto dos livros.
+ *
+ * Com a Anthropic ou o OpenRouter a Conferência NÃO usa a placa: não passa pelo gpu-turno.sh nem pausa o dag. A
+ * credencial vem de ANTHROPIC_API_KEY ou do perfil do `ant auth login`; nunca é impressa nem gravada.
+ * O texto dos livros sai da máquina (o dono aceitou em 07/12/2026).
+ *
+ * Variáveis: DATABASE_URL, AI_BASE_URL (o Ollama), MATH_DERIVE_AI, MATH_DERIVE_EFFORT, MATH_DERIVE_DIR (o repositório do Math Derive, só
+ * leitura), MATH_DERIVE_CACHE_DIR, MATH_DERIVE_MODEL, LOCAL_AI_CONSUMERS. Rode com o dev server
+ * parado, ou numa cópia do banco.
+ */
+
+function option(args: readonly string[], name: string): string | undefined {
+  const index = args.indexOf(name);
+  return index >= 0 ? args[index + 1] : undefined;
+}
+
+/** O que o envio ao acervo contou, sem nada que seja segredo. */
+function printSendReport(report: SendReport, dryRun: boolean): void {
+  console.log("");
+  console.log(`Acervo de Células${dryRun ? " (ensaio: nada foi enviado nem gravado)" : ""}`);
+  console.log(`${report.publications} publicações · ${report.eligible} células elegíveis (Conferidas ou Confirmadas)`);
+  if (dryRun) {
+    console.log(`iriam ${report.plannedRequests} pedidos · ${report.unmapped} sem mapeamento · ${report.invalid} inválidas`);
+  } else {
+    console.log(
+      `${report.queued} entraram na fila · ${report.sent} enviadas · ${report.pending} pendentes · ` +
+        `${report.refused} recusadas · ${report.unmapped} sem mapeamento · ${report.invalid} inválidas · ${report.requests} pedidos`,
+    );
+    if (report.aborted) console.log("parou antes do fim: o acervo não respondeu. O resto segue pendente; use --reenviar-acervo.");
+  }
+  for (const error of report.errors.slice(0, 10)) console.log(`  ! ${error}`);
+  if (report.errors.length > 10) console.log(`  … e mais ${report.errors.length - 10} (veja a tabela math_derive_acervo_envios)`);
+}
+
+async function runAcervoSend(
+  args: readonly string[],
+  env: ReturnType<typeof appEnv>,
+  publicationId: string | undefined,
+  dryRun: boolean,
+): Promise<SendReport> {
+  if (env.mathAcervoUrl === null) throw new Error("MATH_ACERVO_URL não definido (a origem do acervo, em apps/web/.env.local).");
+  if (env.mathDeriveDir === null) throw new Error("MATH_DERIVE_DIR não definido (livros/publicacoes.json mora nele).");
+  const publications = await loadPublicationMap(env.mathDeriveDir);
+  const chapter = option(args, "--capitulo");
+  const parallel = Number(option(args, "--acervo-paralelo") ?? "1");
+  if (parallel !== 1 && parallel !== 2) throw new Error("--acervo-paralelo: use 1 ou 2.");
+  // Ensaio não precisa da chave: nada sai da máquina.
+  const client = new AcervoHttpClient({
+    baseUrl: env.mathAcervoUrl,
+    apiKey: dryRun ? "ensaio" : await readAcervoKey(env),
+  });
+  return sendQueued(
+    { store: new PrismaAcervoStore(), client, publications, concurrency: parallel, log: (m) => console.log(m) },
+    {
+      ...(publicationId ? { publicationId } : {}),
+      ...(chapter ? { chapter: Number(chapter) } : {}),
+      ...(args.includes("--incluir-recusadas") ? { includeRefused: true } : {}),
+      dryRun,
+    },
+  );
+}
+
+async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+  const publicationId = args.find((arg, i) => !arg.startsWith("--") && !(args[i - 1] ?? "").startsWith("--") ) ?? "";
+  const resendOnly = args.includes("--reenviar-acervo");
+  const healthOnly = args.includes("--acervo-saude");
+
+  const env = appEnv();
+  const apply = args.includes("--aplicar");
+  const simulate = args.includes("--simular");
+
+  if (healthOnly) {
+    if (env.mathAcervoUrl === null) throw new Error("MATH_ACERVO_URL não definido.");
+    const health = await new AcervoHttpClient({ baseUrl: env.mathAcervoUrl, apiKey: "saude" }).health();
+    console.log(`GET /healthz: ${health.status}${health.ok ? " (de pé)" : " (fora)"}`);
+    return;
+  }
+
+  if (!publicationId && !resendOnly) {
+    throw new Error("Uso: conferir-math-derive.ts <publicationId> [--capitulo N] [--aplicar] [--enviar-acervo] …");
+  }
+
+  const guard = guardDatabase(env.databaseUrl, apply);
+  if (!guard.allowed) throw new Error(`Recusado: ${guard.reason}`);
+
+  // Só reenviar: a fila de saída, sem IA nem motor.
+  if (resendOnly) {
+    printSendReport(await runAcervoSend(args, env, publicationId || undefined, simulate), simulate);
+    return;
+  }
+
+  if (env.mathDeriveDir === null) throw new Error("MATH_DERIVE_DIR não definido (a pasta do repositório do Math Derive).");
+  const ai = option(args, "--ia") ?? env.mathDeriveAi ?? "openrouter";
+  if (ai !== "openrouter" && ai !== "anthropic" && ai !== "ollama") {
+    throw new Error(`--ia / MATH_DERIVE_AI inválido: ${ai} (openrouter, anthropic ou ollama)`);
+  }
+  const cacheDir = option(args, "--cache") ?? env.mathDeriveCacheDir;
+  const instructions = await loadInstructions(env.mathDeriveDir);
+
+  let transcriber: CellTranscriber;
+  let anthropicTranscriber: AnthropicCellTranscriber | null = null;
+  let client: Anthropic | null = null;
+  if (ai === "openrouter") {
+    const apiKey = process.env["OPENROUTER_API_KEY"];
+    if (apiKey === undefined || apiKey.trim() === "") {
+      throw new Error("Sem OPENROUTER_API_KEY: ponha a chave em apps/web/.env.local (OPENROUTER_API_KEY=...).");
+    }
+    const configured = option(args, "--modelo") ?? env.mathDeriveModel;
+    transcriber = new OpenRouterCellTranscriber({
+      apiKey: apiKey.trim(),
+      model: configured?.includes("/") ? configured : DEFAULT_OPENROUTER_MODEL,
+      instructions,
+      cacheDir: cacheDir ?? null,
+    });
+  } else if (ai === "anthropic") {
+    const effort = option(args, "--esforco") ?? env.mathDeriveEffort ?? "medium";
+    if (effort !== "low" && effort !== "medium") throw new Error(`--esforco inválido: ${effort} (low ou medium)`);
+    const configured = option(args, "--modelo") ?? env.mathDeriveModel;
+    const model = configured?.startsWith("claude-") ? configured : "claude-haiku-5-5";
+    client = new Anthropic();
+    // Falha cedo e com mensagem clara se não há credencial (a contagem de tokens não custa nada).
+    try {
+      await client.messages.countTokens({ model, messages: [{ role: "user", content: "ok" }] });
+    } catch (error) {
+      throw explainError(error);
+    }
+    anthropicTranscriber = new AnthropicCellTranscriber({
+      client,
+      model,
+      effort: effort as Effort,
+      instructions,
+      cacheDir: cacheDir ?? null,
+    });
+    transcriber = anthropicTranscriber;
+  } else {
+    if (env.aiBaseUrl === null) throw new Error("AI_BASE_URL não definido (o endereço do Ollama).");
+    const model = option(args, "--modelo") ?? env.mathDeriveModel ?? env.aiModel;
+    if (model === null || model === undefined) throw new Error("Sem modelo: use --modelo ou MATH_DERIVE_MODEL.");
+    transcriber = new OllamaCellTranscriber({
+      baseUrl: env.aiBaseUrl,
+      model,
+      instructions,
+      cacheDir: cacheDir ?? null,
+      ...(option(args, "--formato") === "json" ? { format: "json" as const } : {}),
+    });
+  }
+  const engine = new RodadaLivroEngine(`${env.mathDeriveDir}/target/release/examples/rodada_livro`);
+
+  // A pausa dos outros consumidores da IA local só vale com o Ollama: a Anthropic não usa a placa.
+  let lease = NO_LEASE;
+  if (ai === "ollama" && !args.includes("--sem-pausa")) {
+    const consumers = parseConsumers(env.localAiConsumers);
+    for (const problem of consumers.problems) console.warn(problem);
+    lease = new LocalAiLease({ consumers: consumers.consumers, runner: new ProcessCommandRunner(), log: (m) => console.log(m) });
+  }
+
+  const chapter = option(args, "--capitulo");
+  const limit = option(args, "--limite");
+  const batch = option(args, "--lote");
+  const planOptions = {
+    publicationId,
+    ...(chapter ? { chapter: Number(chapter) } : {}),
+    ...(limit ? { limit: Number(limit) } : {}),
+    ...(batch ? { batchItems: Number(batch) } : {}),
+  };
+
+  const collect = option(args, "--coletar-lote");
+  if (args.includes("--enviar-lote") || collect !== undefined) {
+    if (anthropicTranscriber === null || client === null) throw new Error("Os lotes são da API da Anthropic (--ia anthropic).");
+    const plan = await planTranscription(new PrismaConferenceStore(), planOptions);
+    const requests: PreparedRequest[] = plan.batches.map((group) =>
+      (anthropicTranscriber as AnthropicCellTranscriber).prepare(group.map((b) => b.item), plan.publication.convention),
+    );
+    const pathOf = (key: string): string | null => (anthropicTranscriber as AnthropicCellTranscriber).cachePathOf(key);
+    if (collect === undefined) {
+      const sent = await submitBatches(client, requests, pathOf, (m) => console.log(m));
+      console.log(`${sent.submitted} pedidos enviados, ${sent.alreadyCached} já estavam no cache`);
+      console.log(`lotes: ${sent.batchIds.join(",") || "(nenhum)"}`);
+      console.log("Quando terminarem: --coletar-lote <ids>, e depois rode sem flag de lote.");
+    } else {
+      const byKey = new Map(requests.map((r) => [r.key, r]));
+      for (const id of collect.split(",")) {
+        const result = await collectBatch(client, id, byKey, anthropicTranscriber.model, pathOf, { log: (m) => console.log(m) });
+        console.log(`lote ${id}: ${result.status}, ${result.saved} respostas no cache, ${result.refused} recusadas, ${result.failed} com falha`);
+      }
+    }
+    return;
+  }
+
+  const started = Date.now();
+  const report = await conferPublication(
+    { store: new PrismaConferenceStore(), transcriber, engine, lease },
+    {
+      publicationId,
+      save: !simulate,
+      ...(chapter ? { chapter: Number(chapter) } : {}),
+      ...(limit ? { limit: Number(limit) } : {}),
+      ...(batch ? { batchItems: Number(batch) } : {}),
+      onProgress: (message) => console.log(message),
+    },
+  );
+  const totalMs = Date.now() - started;
+
+  const graded = (report.byVerdict["ok"] ?? 0) + (report.byVerdict["falhou"] ?? 0) + (report.byVerdict["gabarito_suspeito"] ?? 0);
+  console.log("");
+  console.log(`${report.publicationTitle}${chapter ? ` — capítulo ${chapter}` : ""}`);
+  console.log(`modelo ${report.model} · motor ${report.engineVersion} · banco ${simulate ? "(não gravou)" : "gravado"}`);
+  console.log(`${report.items} itens · ${report.cells} células · ${report.calcCells} de cálculo`);
+  console.log(`vereditos: ${JSON.stringify(report.byVerdict)}`);
+  console.log(`placar: ${report.byVerdict["ok"] ?? 0}/${graded} (ok / com resposta do livro)`);
+  console.log(
+    `IA: ${report.aiCalls} chamadas (${report.aiCached} do cache), ${(report.aiMs / 1000).toFixed(0)} s · ` +
+      `motor ${(report.engineMs / 1000).toFixed(0)} s · total ${(totalMs / 1000).toFixed(0)} s`,
+  );
+  if (ai !== "ollama") {
+    const usage = sumUsage(report.aiUsage);
+    const total = (batch: boolean | null): number | null => {
+      let sum = 0;
+      for (const u of report.aiUsage) {
+        const c = costOf(report.model, batch === null ? u : { ...u, batch });
+        if (c === null) return null;
+        sum += c;
+      }
+      return sum;
+    };
+    const cost = total(null);
+    const costDirect = total(false);
+    const costBatch = total(true);
+    const cachedCalls = report.aiUsage.filter((u) => u.cached).length;
+    console.log(
+      `uso: ${usage.inputTokens} entrada · ${usage.outputTokens} saída · ${usage.cacheReadTokens} cache lido · ` +
+        `${usage.cacheWriteTokens} cache escrito (${report.aiUsage.length} chamadas, ${cachedCalls} do cache em disco)`,
+    );
+    const afterFirst = report.aiUsage.filter((u) => !u.cached).slice(1);
+    if (afterFirst.length > 0) {
+      const hits = afterFirst.filter((u) => u.cacheReadTokens > 0).length;
+      console.log(`cache de prompt: lido em ${hits} de ${afterFirst.length} chamadas depois da primeira`);
+    }
+    if (cost !== null && costDirect !== null && (ai !== "anthropic" || costBatch !== null)) {
+      const items = Math.max(report.items, 1);
+      const wave = Number(option(args, "--estimar-itens") ?? "20000");
+      console.log(`custo real pelo usage: US$ ${cost.toFixed(4)} (US$ ${(cost / items).toFixed(5)} por item)`);
+      console.log(
+        `estimativa para ${wave} itens: US$ ${((costDirect / items) * wave).toFixed(0)} em chamadas diretas` +
+          (ai === "anthropic" && costBatch !== null ? `, US$ ${((costBatch / items) * wave).toFixed(0)} em lote` : ""),
+      );
+    }
+    if (report.aiRefusals.length > 0) console.log(`recusados pela IA: ${report.aiRefusals.join(", ")}`);
+  }
+  if (report.itemsWithoutCells.length > 0) console.log(`itens sem células: ${report.itemsWithoutCells.join(", ")}`);
+  if (report.problems.length > 0) console.log(`problemas da IA: ${report.problems.length} (veja o relatório)`);
+
+  const out = option(args, "--relatorio");
+  if (out) {
+    await writeFile(out, JSON.stringify({ ...report, totalMs }, null, 1), "utf8");
+    console.log(`relatório em ${out}`);
+  }
+
+  if (args.includes("--enviar-acervo")) {
+    printSendReport(await runAcervoSend(args, env, publicationId, simulate), simulate);
+  }
+}
+
+main().then(
+  () => process.exit(0),
+  (error: unknown) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  },
+);

@@ -33,6 +33,15 @@ export function storage(): StorageProvider {
   return new LocalFileStorageProvider({ rootDir: appEnv().storageRoot });
 }
 
+/** Os ajustes de IA remota que o provider recebe (nova tentativa, corpo extra, registro de custo). */
+function remoteTuning(tuning: ReturnType<typeof appEnv>["aiTuning"]) {
+  return {
+    retryMax: tuning.retryMax,
+    ...(tuning.extraBody === null ? {} : { extraBody: tuning.extraBody }),
+    ...(tuning.costLog === null ? {} : { costLog: tuning.costLog }),
+  };
+}
+
 /**
  * O endpoint de IA configurado, ou `null` quando não há nenhum.
  *
@@ -44,12 +53,13 @@ export function storage(): StorageProvider {
 export function aiProvider(
   options: { readonly timeoutMs?: number } = {},
 ): ConfiguredAiProvider | null {
-  const { aiBaseUrl, aiApiKey, aiModel, aiToolCalling } = appEnv();
+  const { aiBaseUrl, aiApiKey, aiModel, aiToolCalling, aiTuning } = appEnv();
   if (aiBaseUrl === null) return null;
 
   return new OpenAiCompatibleProvider({
     baseUrl: aiBaseUrl,
     apiKey: aiApiKey,
+    ...remoteTuning(aiTuning),
     capabilities: capabilitiesFor(aiBaseUrl, { toolCalling: aiToolCalling }),
     ...(aiModel === null ? {} : { defaultModel: aiModel }),
     ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
@@ -68,12 +78,12 @@ export function visionRecognizer(): {
   readonly recognizer: MathRecognitionProvider;
   readonly model: string;
 } | null {
-  const { aiBaseUrl, aiApiKey, aiVisionModel } = appEnv();
+  const { aiBaseUrl, aiApiKey, aiVisionModel, aiTuning } = appEnv();
   if (aiBaseUrl === null || aiVisionModel === null) return null;
 
   return {
     recognizer: new VisionMathRecognizer(
-      new OpenAiCompatibleProvider({ baseUrl: aiBaseUrl, apiKey: aiApiKey }),
+      new OpenAiCompatibleProvider({ baseUrl: aiBaseUrl, apiKey: aiApiKey, ...remoteTuning(aiTuning) }),
       aiVisionModel,
     ),
     model: aiVisionModel,

@@ -124,6 +124,18 @@ model Publication {
   assets   Asset[]
   scanRuns ScanRun[]
 
+  /// A Convenção numérica do livro (CONTEXT.md, *Convenção numérica*, ADR 0018): qual sinal separa
+  /// os decimais e qual separa os milhares. Padrão dos livros brasileiros (2,5 e 10.000); o Larson
+  /// em espanhol é `.` e `,`. É o app quem traduz os números para o Math Derive, nunca a IA.
+  /// `thousandsSeparator` vazio é "o livro não usa separador de milhar".
+  decimalSeparator   String @default(",")
+  thousandsSeparator String @default(".")
+
+  /// Os itens da Conferência do Math Derive deste livro.
+  mathDeriveItems MathDeriveItem[]
+  /// A fila de saída das células deste livro para o Acervo de Células do Math Derive.
+  mathDeriveAcervoEnvios MathDeriveAcervoEnvio[]
+
   @@unique([workspaceId, legacyId])
   @@index([workspaceId])
   @@index([resolvesPublicationId])
@@ -1186,4 +1198,144 @@ model OAuthGrant {
   @@index([clientId])
   @@index([revokedAt, refreshExpiresAt])
   @@map("oauth_grants")
+}
+
+/// Um item da Conferência do Math Derive (ADR 0018): o trecho de teoria ou a questão (alínea) que a
+/// IA local transforma em células. É o item do formato 2.2 da proposta do Math Derive — o `itemKey`
+/// é o `id` dele (`cap01-s02.e1a`) e o `itemHash`, o `hash`, que diz se a questão mudou desde a
+/// última conferência.
+///
+/// Amarrado ao nó, e não à questão: a teoria (`SECTION` e `SUBSECTION` com corpo) também rende
+/// células, e o nó é a identidade que as duas têm.
+model MathDeriveItem {
+  id            String      @id @default(uuid())
+  publicationId String
+  publication   Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  nodeId        String      @unique
+
+  /// `capNN-sRR.e<num><letra>` · `.t<rótulo>` · `.intro`.
+  itemKey  String
+  /// `teoria` · `exercicio`.
+  kind     String
+  /// O item 2.2 como foi montado, em JSON: o que a IA leu.
+  itemJson String
+  /// 16 primeiros caracteres do sha256 dos campos do item (a regra do `fatiar.py`).
+  itemHash String
+
+  /// O modelo que montou as células, e a versão das instruções (o hash do texto) que ele recebeu.
+  aiModel            String
+  instructionsDigest String
+  /// O que o motor era quando rodou: identifica o binário, para saber se um veredito é velho.
+  engineVersion      String?
+  conferredAt        DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  cells MathDeriveCell[]
+
+  @@index([publicationId, itemKey])
+  @@map("math_derive_items")
+}
+
+/// Uma Célula (formato 2.3) com o resultado do motor (formato 4.3).
+///
+/// Os campos de resultado só existem na célula de cálculo; texto e figura guardam só `cellJson`.
+/// O nível é derivado: `veredito = ok` sem `confirmedBy` é Célula Conferida; com `confirmedBy`,
+/// Célula Confirmada (quem aceitou, e quando, é o que o Math Derive pede por resultado).
+model MathDeriveCell {
+  id     String         @id @default(uuid())
+  itemId String
+  item   MathDeriveItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  position Int
+  /// `itemKey#n`, `n` a ordem das células de cálculo do item (a `chave` do formato 4.2).
+  chave    String
+  /// `texto` · `calculo` · `grafico` · `venn` · `flechas`.
+  role     String
+  /// A célula como a IA a devolveu (2.3), antes de qualquer conversão de número.
+  cellJson String
+
+  /// O que foi ao motor, já com os números pela Convenção numérica. Só `calculo`.
+  engineUnicode String?
+  engineLatex   String?
+  expectedJson  String?
+
+  /// `ok` · `falhou` · `sem_gabarito` · `gabarito_suspeito` · `figura`.
+  verdict       String?
+  unicodeOutput String?
+  latexOutput   String?
+  unicodeSeal   String?
+  latexSeal     String?
+  parity        Boolean?
+  notesJson     String?
+  suspicion     String?
+  /// O que o motor respondeu à comparação com a resposta do livro (`(Saída) = (esperado)`).
+  comparisonNote String?
+
+  /// `CONFERIDA` (a Saída bateu, ninguém olhou) · `CONFIRMADA` (uma pessoa aceitou). Nulo sem veredito `ok`
+  /// ou sem aceite.
+  level       String?
+  confirmedBy String?
+  confirmedAt DateTime?
+
+  /// `CAPTURA` · `ERRATA` · `TRANSCRICAO` · `MOTOR`: marcada por uma pessoa. A sugerida é do app, só nas
+  /// lacunas que ele conhece, e nunca vale como marcada.
+  cause          String?
+  causeNote      String?
+  causeBy        String?
+  causeAt        DateTime?
+  suggestedCause String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([itemId, position])
+  @@index([verdict])
+  @@map("math_derive_cells")
+}
+
+/// A fila de saída para o Acervo de Células (ADR 0018, revisão de 08/12/2026): o estado de envio de
+/// cada Célula de cálculo (Conferida ou Confirmada) ao registro central do Math Derive na VPS.
+///
+/// Amarrada ao `cellId` do acervo (`lbb-` + a chave), e não à linha de `math_derive_cells`: reconferir
+/// um item apaga e recria as células, e o estado de envio tem de sobreviver a isso. O que decide se há
+/// o que enviar é o `payloadHash` (o pedido da célula, sem a data) contra o `sentHash`.
+model MathDeriveAcervoEnvio {
+  id            String      @id @default(uuid())
+  publicationId String
+  publication   Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  /// O `cell_id` no acervo: `lbb-` + a chave com `#` trocado por `-`.
+  cellId  String
+  /// O nó do item e a chave da célula (`capNN-sRR.e9a#1`), para achar a célula de volta.
+  nodeId  String
+  chave   String
+  /// O número do capítulo (o notebook `capNN` do acervo).
+  chapter Int
+
+  /// `PENDENTE` · `ENVIADA` · `ERRO`.
+  state      String
+  /// Só em `ERRO`: `RECUSADO` (400, 403, 404, 422: não repete) · `SEM_MAPEAMENTO` · `INVALIDO`.
+  errorKind  String?
+  /// A última falha, sem a chave. Em `PENDENTE` é a falha de rede da última tentativa.
+  lastError  String?
+  attempts   Int         @default(0)
+
+  /// O hash do pedido da célula (sem `em`) e o do último pedido que o acervo aceitou.
+  payloadHash String
+  sentHash    String?
+  sentAt      DateTime?
+  /// O que o acervo devolveu: o notebook, a versão da célula e se ela é nova, e a execução (`nova` · `repetida`).
+  notebookId  String?
+  versao      Int?
+  versaoNova  Boolean?
+  execucao    String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([publicationId, cellId])
+  @@index([state, publicationId])
+  @@map("math_derive_acervo_envios")
 }
