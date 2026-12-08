@@ -121,7 +121,7 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
 
 export const bookRossSolucoesV1: CaptureProfile = {
   id: "book-ross-solucoes-v1",
-  version: 1,
+  version: 2,
   label: "Ross — Soluções dos Problemas de Autoteste e Exercícios",
   documentKind: "BOOK",
   description:

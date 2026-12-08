@@ -54,7 +54,7 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
 
 export const bookRossRespostasV1: CaptureProfile = {
   id: "book-ross-respostas-v1",
-  version: 1,
+  version: 2,
   label: "Ross — Respostas para Problemas Selecionados",
   documentKind: "BOOK",
   description:
