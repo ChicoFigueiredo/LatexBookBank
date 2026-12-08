@@ -38,6 +38,9 @@ const DIGITAL_VISION_PROMPTS: ReadonlySet<string> = new Set([
   "stewart-resposta",
   "larson-item",
   "larson-teoria",
+  "estat-item",
+  "estat-teoria",
+  "estat-resposta",
 ]);
 
 /**

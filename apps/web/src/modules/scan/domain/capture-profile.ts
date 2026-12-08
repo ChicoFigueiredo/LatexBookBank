@@ -252,6 +252,12 @@ export interface CaptureProfile {
    */
   zones?(pages: readonly PageModel[]): readonly DocumentZone[];
   /**
+   * Limpa as páginas antes da varredura: tira as linhas que não são texto do livro (a marca-d'água do
+   * PDF, a nota de margem que a coluna misturaria ao texto). Devolve páginas do mesmo número, com menos
+   * linhas; as zonas já foram calculadas sobre as páginas inteiras. Perfil que não o define não muda.
+   */
+  prepare?(pages: readonly PageModel[]): readonly PageModel[];
+  /**
    * A linha que abre uma resposta numa zona de respostas (D77): "135. a) {9, 6, 3}" dá o número
    * 135. O motor só aceita número que avança — "2." depois do "135." é texto da resposta.
    */
