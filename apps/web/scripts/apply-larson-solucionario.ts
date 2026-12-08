@@ -5,7 +5,7 @@
  *   DATABASE_URL=file:<banco> STORAGE_ROOT=<pasta> AI_BASE_URL=… AI_VISION_MODEL=… \
  *   bun --conditions=react-server run scripts/apply-larson-solucionario.ts \
  *     --sol <pubId> [--tomo1 <pubId> --tomo2 <pubId>] [--paginas 3-49] [--ia] [--sem-visao] [--aplicar] \
- *     [--varredura <runId>] [--so varrer|aprovar] [--cache <pasta>] [--saida <json>]
+ *     [--varredura <runId>[,<runId>…]] [--so varrer|aprovar] [--cache <pasta>] [--saida <json>]
  *
  * Passos:
  *   1. varrer: uma varredura do Solucionario (as páginas de `--paginas`, ou o livro inteiro). A visão lê o
@@ -110,6 +110,7 @@ function gpuTemp(): number | null {
 
 /** Acima de 85 °C (CPU ou placa), espera as duas voltarem a 75 °C (ADR 0016). */
 async function waitCool(): Promise<void> {
+  if (process.env["THERMAL_PAUSE"] === "off") return; // na nuvem não há placa local a proteger
   let cpu = cpuTemp();
   let gpu = gpuTemp();
   if (Math.max(cpu ?? 0, gpu ?? 0) <= 85) return;
@@ -160,7 +161,7 @@ function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitio
       stats.ms += ms;
       writeFileSync(file, JSON.stringify({ key, mode: request.mode, prompt: request.prompt ?? null, bytes: request.image.length, at: new Date().toISOString(), ms, result }));
       appendFileSync(callLog, `${JSON.stringify({ key, ms, at: new Date().toISOString() })}\n`);
-      await sleep(2000);
+      await sleep(Number(process.env["AI_AFTER_CALL_MS"] ?? 2000));
       return result;
     },
   };
@@ -209,34 +210,45 @@ async function varrer(): Promise<string> {
 
 // ─── A aprovação, uma vez por Tomo ──────────────────────────────────────────
 
-async function aprovar(runId: string): Promise<Record<string, unknown>> {
+async function aprovar(runIds: string[]): Promise<Record<string, unknown>> {
   const report: Record<string, unknown> = {};
   const tomos = [TOMO1, TOMO2].filter((id): id is string => id !== undefined);
   if (tomos.length === 0) throw new Error("aprovar pede --tomo1 e/ou --tomo2 (os livros que o Solucionario resolve)");
 
-  const pending = (await store.listItems(runId)).filter((item) => !item.approvedAt && item.reviewState !== "APPROVED" && item.reviewState !== "REJECTED");
-  for (let start = 0; start < pending.length; start += 1000) {
-    await reviewScan({ store, newId: () => crypto.randomUUID() }, runId, {
-      type: "accept",
-      itemIds: pending.slice(start, start + 1000).map((item) => item.id),
-    });
+  for (const runId of runIds) {
+    const pending = (await store.listItems(runId)).filter((item) => !item.approvedAt && item.reviewState !== "APPROVED" && item.reviewState !== "REJECTED");
+    for (let start = 0; start < pending.length; start += 1000) {
+      await reviewScan({ store, newId: () => crypto.randomUUID() }, runId, {
+        type: "accept",
+        itemIds: pending.slice(start, start + 1000).map((item) => item.id),
+      });
+    }
+    log(`execução ${runId.slice(0, 8)}: aceitos ${pending.length}`);
   }
-  log(`aceitos: ${pending.length}`);
 
+  // Cada passada liga o Solucionario a um Tomo e aprova: o que a primeira não casa fica para a segunda.
   const passes: unknown[] = [];
   for (const tomo of tomos) {
     await prisma.publication.update({ where: { id: SOL! }, data: { resolvesPublicationId: tomo } });
-    const approval = await approveScan({ store, writer: new PrismaScanApproval() }, { runId, destinationId: null, includeSuggested: true });
-    const byReason: Record<string, number> = {};
-    for (const skipped of approval.skipped) byReason[skipped.reason] = (byReason[skipped.reason] ?? 0) + 1;
-    log(`Tomo ${tomo.slice(0, 8)}: ${JSON.stringify(approval.summary)}; de fora ${approval.skipped.length}; com problema ${approval.flagged.length}`);
-    passes.push({
-      tomo,
-      resumo: approval.summary,
-      deFora: approval.skipped.length,
-      motivos: Object.entries(byReason).sort((a, b) => b[1] - a[1]).slice(0, 40),
-      comProblema: approval.flagged.map((entry) => entry.reason).slice(0, 200),
-    });
+    for (const runId of runIds) {
+      const approval = await approveScan({ store, writer: new PrismaScanApproval() }, { runId, destinationId: null, includeSuggested: true });
+      const byReason: Record<string, number> = {};
+      for (const skipped of approval.skipped) {
+        const reason = skipped.reason.replace(/"[^"]*"/g, '"…"').replace(/\d+(\.\w+)?/g, "N");
+        byReason[reason] = (byReason[reason] ?? 0) + 1;
+      }
+      const keys = new Map((await store.listItems(runId)).map((item) => [item.id, item.key]));
+      log(`Tomo ${tomo.slice(0, 8)}, execução ${runId.slice(0, 8)}: ${JSON.stringify(approval.summary)}; de fora ${approval.skipped.length}; com problema ${approval.flagged.length}`);
+      passes.push({
+        tomo,
+        execucao: runId,
+        resumo: approval.summary,
+        deFora: approval.skipped.length,
+        motivos: Object.entries(byReason).sort((a, b) => b[1] - a[1]).slice(0, 40),
+        deForaItens: approval.skipped.map((entry) => ({ chave: keys.get(entry.itemId) ?? entry.itemId, motivo: entry.reason })),
+        comProblema: approval.flagged.map((entry) => entry.reason).slice(0, 200),
+      });
+    }
   }
   report["passadas"] = passes;
   return report;
@@ -245,10 +257,10 @@ async function aprovar(runId: string): Promise<Record<string, unknown>> {
 // ─── Execução ───────────────────────────────────────────────────────────────
 
 const full: Record<string, unknown> = {};
-const runId = KNOWN_RUN ?? (ONLY === "aprovar" ? "" : await varrer());
-if (runId === "") throw new Error("--so aprovar pede --varredura <runId>");
-full["varredura"] = runId;
-if (ONLY === undefined || ONLY === "aprovar") Object.assign(full, await aprovar(runId));
+const runIds = KNOWN_RUN ? KNOWN_RUN.split(",") : ONLY === "aprovar" ? [] : [await varrer()];
+if (runIds.length === 0) throw new Error("--so aprovar pede --varredura <runId>[,<runId>…]");
+full["varredura"] = runIds;
+if (ONLY === undefined || ONLY === "aprovar") Object.assign(full, await aprovar(runIds));
 full["ia"] = { ...stats, segundosDeIa: Math.round(stats.ms / 1000) };
 log("fim", JSON.stringify(full["ia"]));
 if (OUT) writeFileSync(OUT, JSON.stringify(full, null, 1));
