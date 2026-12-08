@@ -4,11 +4,14 @@ import type { ConferCell, EngineResult, MathEngine, Verdict } from "../domain/en
 import { buildItems, type BuiltItem, type MathItem } from "../domain/item";
 import { convertNumbers, profileOf, type NumericConvention } from "../domain/numeric-convention";
 import type {
+  AiUsage,
   CellRecord,
   CellTranscriber,
   ConferenceStore,
   ItemRecord,
+  LoadedPublication,
   PreviousItem,
+  TranscribeOutcome,
 } from "./ports";
 
 /**
@@ -55,6 +58,11 @@ export interface CellReport {
   readonly origin: string;
 }
 
+export interface AiCallUsage extends AiUsage {
+  readonly items: readonly string[];
+  readonly cached: boolean;
+}
+
 export interface ConferenceReport {
   readonly publicationTitle: string;
   readonly items: number;
@@ -67,6 +75,9 @@ export interface ConferenceReport {
   readonly aiCalls: number;
   readonly aiCached: number;
   readonly aiMs: number;
+  /** O gasto de cada chamada à IA na nuvem (vazio no Ollama), na ordem em que foram feitas. */
+  readonly aiUsage: readonly AiCallUsage[];
+  readonly aiRefusals: readonly string[];
   readonly engineMs: number;
   readonly model: string;
   readonly engineVersion: string;
@@ -156,13 +167,21 @@ function prepare(
   };
 }
 
-export async function conferPublication(deps: ConferDeps, options: ConferOptions): Promise<ConferenceReport> {
-  const log = options.onProgress ?? (() => undefined);
-  const publication = await deps.store.loadPublication(options.publicationId);
+/** Os itens da publicação (ou do capítulo) e como eles se agrupam nas chamadas à IA. */
+export async function planTranscription(
+  store: Pick<ConferenceStore, "loadPublication">,
+  options: Pick<ConferOptions, "publicationId" | "chapter" | "limit" | "batchItems" | "batchChars">,
+): Promise<{ publication: LoadedPublication; built: BuiltItem[]; batches: BuiltItem[][] }> {
+  const publication = await store.loadPublication(options.publicationId);
   if (publication === null) throw new Error(`Publicação ${options.publicationId} não encontrada`);
-
   let built = buildItems(publication.rows, options.chapter === undefined ? {} : { onlyChapter: options.chapter });
   if (options.limit !== undefined) built = built.slice(0, options.limit);
+  return { publication, built, batches: batchesOf(built, options.batchItems ?? 4, options.batchChars ?? 5_000) };
+}
+
+export async function conferPublication(deps: ConferDeps, options: ConferOptions): Promise<ConferenceReport> {
+  const log = options.onProgress ?? (() => undefined);
+  const { publication, built, batches } = await planTranscription(deps.store, options);
   log(`${built.length} itens em "${publication.title}"${options.chapter ? `, capítulo ${options.chapter}` : ""}`);
 
   const problems: string[] = [];
@@ -173,11 +192,17 @@ export async function conferPublication(deps: ConferDeps, options: ConferOptions
 
   // A IA local: tudo o que a usa fica dentro do aluguel, que pausa os outros consumidores.
   const lease = deps.lease ?? NO_LEASE;
-  const batches = batchesOf(built, options.batchItems ?? 4, options.batchChars ?? 5_000);
+  const aiUsage: AiCallUsage[] = [];
+  const aiRefusals: string[] = [];
+  const track = (items: readonly MathItem[], outcome: TranscribeOutcome): void => {
+    if (outcome.usage) aiUsage.push({ ...outcome.usage, items: items.map((i) => i.id), cached: outcome.cached });
+    if (outcome.refused) aiRefusals.push(...items.map((i) => i.id));
+  };
   await lease.run(async () => {
     for (const [index, batch] of batches.entries()) {
       const items = batch.map((b) => b.item);
       const outcome = await deps.transcriber.transcribe(items, publication.convention);
+      track(items, outcome);
       aiCalls += 1;
       if (outcome.cached) aiCached += 1;
       aiMs += outcome.elapsedMs;
@@ -189,6 +214,7 @@ export async function conferPublication(deps: ConferDeps, options: ConferOptions
       if (items.length > 1) {
         for (const item of missing) {
           const again = await deps.transcriber.transcribe([item], publication.convention);
+          track([item], again);
           aiCalls += 1;
           if (again.cached) aiCached += 1;
           aiMs += again.elapsedMs;
@@ -385,6 +411,8 @@ export async function conferPublication(deps: ConferDeps, options: ConferOptions
     aiCalls,
     aiCached,
     aiMs,
+    aiUsage,
+    aiRefusals,
     engineMs,
     model: deps.transcriber.model,
     engineVersion,

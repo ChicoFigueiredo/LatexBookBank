@@ -6,6 +6,7 @@ import { parseItemCells } from "../domain/cell";
 import type { MathItem } from "../domain/item";
 import type { NumericConvention } from "../domain/numeric-convention";
 import type { CellTranscriber, TranscribeOutcome } from "../application/ports";
+import { readCache } from "./transcription-cache";
 
 /**
  * A IA que monta as células: o Ollama local, com as instruções de transcrição do Math Derive
@@ -82,7 +83,7 @@ const OUTPUT_SCHEMA = {
 } as const;
 
 /** O que o app acrescenta às instruções do Math Derive: a conversão de números não é da IA. */
-export function conventionAddendum(convention: NumericConvention): string {
+export function conventionAddendum(convention: NumericConvention, shape: "array" | "itens" = "array"): string {
   const decimal = convention.decimal === "," ? "vírgula" : "ponto";
   const thousands =
     convention.thousands === "" ? "nenhum separador" : convention.thousands === "." ? "ponto" : convention.thousands === "," ? "vírgula" : "espaço";
@@ -95,7 +96,9 @@ export function conventionAddendum(convention: NumericConvention): string {
     "de trocar ponto por vírgula ou de tirar o separador de milhar.",
     `Neste livro o decimal é ${decimal} e o separador de milhar é ${thousands}.`,
     "",
-    "Devolva só o array JSON, na ordem dos itens recebidos, um objeto por item, com o mesmo `id`.",
+    shape === "array"
+      ? "Devolva só o array JSON, na ordem dos itens recebidos, um objeto por item, com o mesmo `id`."
+      : "Devolva o objeto JSON `{\"itens\": [...]}`, com um objeto por item recebido, na ordem deles, com o mesmo `id`.",
   ].join("\n");
 }
 
@@ -188,16 +191,6 @@ export class OllamaCellTranscriber implements CellTranscriber {
 }
 
 const DEFAULT_NUM_CTX = 16_384;
-
-async function readCache(path: string): Promise<{ response: string; elapsedMs: number } | null> {
-  try {
-    const parsed = JSON.parse(await readFile(path, "utf8")) as { response?: unknown; elapsedMs?: unknown };
-    if (typeof parsed.response !== "string") return null;
-    return { response: parsed.response, elapsedMs: typeof parsed.elapsedMs === "number" ? parsed.elapsedMs : 0 };
-  } catch {
-    return null;
-  }
-}
 
 /** O texto das instruções de transcrição, na pasta do Math Derive. */
 export async function loadInstructions(mathDeriveDir: string): Promise<string> {

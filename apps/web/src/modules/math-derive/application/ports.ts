@@ -12,11 +12,25 @@ export interface CellTranscriber {
   transcribe(items: readonly MathItem[], convention: NumericConvention): Promise<TranscribeOutcome>;
 }
 
+/** O que uma chamada à IA na nuvem gastou, em tokens (o `usage` da resposta). */
+export interface AiUsage {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cacheReadTokens: number;
+  readonly cacheWriteTokens: number;
+  /** Veio da Message Batches API (metade do preço). */
+  readonly batch: boolean;
+}
+
 export interface TranscribeOutcome {
   readonly parsed: ParsedCells;
   /** `true` quando a resposta veio do cache em disco, sem chamar a IA. */
   readonly cached: boolean;
   readonly elapsedMs: number;
+  /** Só a IA na nuvem informa; no cache vale o da chamada que o gerou. */
+  readonly usage?: AiUsage | null;
+  /** A IA recusou responder (`stop_reason: refusal`): os itens ficam marcados, sem células. */
+  readonly refused?: boolean;
 }
 
 export interface LoadedPublication {

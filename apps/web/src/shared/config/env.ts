@@ -94,6 +94,10 @@ export interface AppEnv {
   readonly mathDeriveDir: string | null;
   readonly mathDeriveCacheDir: string | null;
   readonly mathDeriveModel: string | null;
+  /** Qual IA monta as células: `anthropic` (padrão, Haiku pela API) ou `ollama` (local, com a pausa do `dag`). */
+  readonly mathDeriveAi: string | null;
+  /** A profundidade do pensamento do Haiku: `low` ou `medium` (padrão). */
+  readonly mathDeriveEffort: string | null;
   /**
    * Qual instância é esta: `local` no uso de todo dia, `e2e` no servidor que o Playwright sobe.
    *
@@ -228,6 +232,8 @@ export function loadEnv(source: EnvSource = process.env): AppEnv {
     mathDeriveDir: get("MATH_DERIVE_DIR"),
     mathDeriveCacheDir: get("MATH_DERIVE_CACHE_DIR"),
     mathDeriveModel: get("MATH_DERIVE_MODEL"),
+    mathDeriveAi: get("MATH_DERIVE_AI"),
+    mathDeriveEffort: get("MATH_DERIVE_EFFORT"),
     instance: instance as AppInstance,
     backupDestination: get("BACKUP_DESTINATION"),
     // Valor inválido volta ao padrão, como sempre voltou: o intervalo só pinta o indicador.
