@@ -3,6 +3,7 @@ import { repartitionByLetters } from "@modules/questions/domain/subquestion-spli
 
 import { answerLatex } from "./approval-latex";
 import type { ProposedRegion } from "./proposal";
+import { isSectionGroup, sectionGroupOf, sectionKeyOf, type GroupPathEntry } from "./resolution-group";
 import { guardedLatex, lettersOfDecoded, resolutionBody } from "./resolution-latex";
 import { hasResolutionMark, joinResolution } from "./resolution-write";
 import type { ScanItem } from "./scan-item";
@@ -53,6 +54,12 @@ export interface ResolvableQuestion {
    * de um nível só, como o *Fundamentos*.
    */
   readonly group?: string | null;
+  /**
+   * Os ancestrais da questão, do pai mais próximo ao mais longe. Serve ao livro de resoluções cujo
+   * grupo é a **seção** ("2.4"): o livro resolvido não guarda o grupo num campo, ele está no título da
+   * seção, no rótulo do grupo de exercícios e no capítulo (ver `resolution-group.ts`).
+   */
+  readonly groupPath?: readonly GroupPathEntry[];
 }
 
 export interface ResolvedBook {
@@ -122,6 +129,9 @@ const letterOfLabel = (label: string | null): string | null => /^\(?([a-z])\)$/.
  */
 export function resolutionGroupOf(item: Pick<ScanItem, "metadata">): string | null {
   const group = item.metadata["resolutionGroup"];
+  // O grupo de seção do Solucionario do Larson ("2.4", "P.1", "2.R"): não é o número de um exercício.
+  const section = typeof group === "string" ? sectionGroupOf(group) : null;
+  if (section !== null) return section;
   const digits = typeof group === "string" ? /\d+/.exec(group)?.[0] : undefined;
   return digits === undefined ? null : String(Number.parseInt(digits, 10));
 }
@@ -258,20 +268,26 @@ function planResolutionSteps(input: ResolutionApprovalInput): ResolutionApproval
     const group = resolutionGroupOf(item);
     /** Como a resolução aparece para a pessoa: "48", ou "12-3" no livro de dois níveis. */
     const shown = shownOf(item, number);
-    const destino = group !== null ? `item ${number} do exercício ${group}` : `exercício ${number}`;
+    const bySection = group !== null && isSectionGroup(group);
+    const destino =
+      group === null ? `exercício ${number}` : bySection ? `exercício ${number} da seção ${group}` : `item ${number} do exercício ${group}`;
     let candidates: ResolvableQuestion[];
     if (group !== null) {
-      // Dois níveis: a questão "k" do grupo "N". Não há zona de vestibulares nem capítulo a desempatar.
+      // Dois níveis: a questão "k" do grupo "N" — ou, no livro de seções, do grupo "2.4". Não há zona
+      // de vestibulares nem capítulo a desempatar.
       const wanted = integerOf(number);
-      const inGroup = resolved.questions.filter((question) => integerOf(question.group ?? null) === group);
+      const inGroup = resolved.questions.filter((question) =>
+        bySection ? sectionKeyOf(question.groupPath ?? []) === group : integerOf(question.group ?? null) === group,
+      );
       candidates = inGroup.filter((question) => integerOf(question.label) === wanted);
       if (candidates.length === 0) {
+        const where = bySection ? `a seção ${group}` : `o exercício ${group}`;
         skipped.push({
           itemId: item.id,
           reason:
             inGroup.length > 0
-              ? `o exercício ${group} de "${resolved.title}" não tem o item ${number}`
-              : `não há exercício ${group} em "${resolved.title}"`,
+              ? `${where} de "${resolved.title}" não tem o ${bySection ? "exercício" : "item"} ${number}`
+              : `não há ${bySection ? `seção ${group}` : `exercício ${group}`} em "${resolved.title}"`,
         });
         continue;
       }
