@@ -114,6 +114,28 @@ describe("a IA pelo OpenRouter", () => {
     ]);
   });
 
+  it("num servidor OpenAI-compatível (llama-server) vai para a base dele, sem provider nem cache_control, e respeita o teto", async () => {
+    const { sent, fn } = fakeFetch((s) => json(completion(JSON.parse(String(s.body.messages[1].content))[0].id)));
+    const local = new OpenRouterCellTranscriber({
+      apiKey: "local", model: "qwen4-35b-a3b", instructions: "INSTRUÇÕES", cacheDir: dir, fetch: fn,
+      baseUrl: "http://127.0.0.1:28091/v1/", openaiCompatible: true, maxTokens: 12_000,
+    });
+    const outcome = await local.transcribe([item("a.e1", "1 + 1")], BRAZILIAN_CONVENTION);
+    expect(outcome.parsed.items).toHaveLength(1);
+    const [call] = sent as [Sent];
+    expect(call.url).toBe("http://127.0.0.1:28091/v1/chat/completions");
+    expect(call.body["model"]).toBe("qwen4-35b-a3b");
+    expect(call.body["max_tokens"]).toBe(12_000);
+    expect(call.body).not.toHaveProperty("provider");
+    expect(call.body["response_format"]).toMatchObject({ type: "json_schema" });
+    // Mesmo com nome de modelo da Anthropic, o system segue texto simples.
+    const anthropicNamed = new OpenRouterCellTranscriber({
+      apiKey: "local", model: "anthropic/x", instructions: "INSTRUÇÕES", cacheDir: null, fetch: fn, baseUrl: "http://127.0.0.1:28091/v1", openaiCompatible: true,
+    });
+    await anthropicNamed.transcribe([item("a.e2", "2")], BRAZILIAN_CONVENTION);
+    expect(typeof sent[1]?.body["messages"][0].content).toBe("string");
+  });
+
   it("lê o {itens}, o usage e o custo em dólares, e guarda tudo no cache sem a chave", async () => {
     const { sent, fn } = fakeFetch((s) => json(completion(JSON.parse(String(s.body.messages[1].content))[0].id)));
     const transcriber = make(fn);

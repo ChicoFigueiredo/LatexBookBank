@@ -46,9 +46,12 @@ import { RodadaLivroEngine } from "../src/modules/math-derive/infrastructure/rod
  *     bun --conditions=react-server run scripts/conferir-math-derive.ts <publicationId> [opções]
  *
  *     --capitulo N        só o capítulo N do livro (1 = "I"); sem ele, o livro inteiro
- *     --ia openrouter|anthropic|ollama  qual IA monta as células (padrão: MATH_DERIVE_AI, depois openrouter)
+ *     --ia openrouter|anthropic|ollama|openai  qual IA monta as células (padrão: MATH_DERIVE_AI, depois openrouter)
  *     --modelo M          o modelo (openrouter: padrão z-ai/glm-5.3-flash; anthropic:
- *                         claude-haiku-5-5; ollama: MATH_DERIVE_MODEL, depois AI_MODEL)
+ *                         claude-haiku-5-5; ollama e openai: MATH_DERIVE_MODEL, depois AI_MODEL)
+ *     --max-tokens N      o teto de tokens de saída por chamada (openrouter e openai; padrão:
+ *                         MATH_DERIVE_MAX_TOKENS, depois 32000). Com o llama-server o teto mais o
+ *                         prompt cabem no contexto dele (-c)
  *     --esforco low|medium   a profundidade do pensamento do Haiku (padrão: MATH_DERIVE_EFFORT, depois medium)
  *     --enviar-lote       manda os pedidos que o cache não tem pela Message Batches API (50% mais barata)
  *                         e imprime os ids dos lotes; não confere nada
@@ -85,6 +88,11 @@ import { RodadaLivroEngine } from "../src/modules/math-derive/infrastructure/rod
  *
  * Com o OpenRouter a chave vem de OPENROUTER_API_KEY (apps/web/.env.local), nunca é impressa; o pedido
  * exige provedor que aceite o JSON Schema e que não guarde nem treine com o texto dos livros.
+ *
+ * `--ia openai` fala com um servidor OpenAI-compatível (o llama-server local, `lbb-llama`): a base
+ * vem de AI_BASE_URL (com o /v1; ex.: http://127.0.0.1:28091/v1) e o modelo de AI_MODEL ou --modelo.
+ * Ele usa a placa: rode dentro do gpu-turno.sh, com o servidor já no ar; a pausa do dag é do gpu-turno,
+ * e não deste script.
  *
  * Com a Anthropic ou o OpenRouter a Conferência NÃO usa a placa: não passa pelo gpu-turno.sh nem pausa o dag. A
  * credencial vem de ANTHROPIC_API_KEY ou do perfil do `ant auth login`; nunca é impressa nem gravada.
@@ -178,8 +186,13 @@ async function main(): Promise<void> {
 
   if (env.mathDeriveDir === null) throw new Error("MATH_DERIVE_DIR não definido (a pasta do repositório do Math Derive).");
   const ai = option(args, "--ia") ?? env.mathDeriveAi ?? "openrouter";
-  if (ai !== "openrouter" && ai !== "anthropic" && ai !== "ollama") {
-    throw new Error(`--ia / MATH_DERIVE_AI inválido: ${ai} (openrouter, anthropic ou ollama)`);
+  if (ai !== "openrouter" && ai !== "anthropic" && ai !== "ollama" && ai !== "openai") {
+    throw new Error(`--ia / MATH_DERIVE_AI inválido: ${ai} (openrouter, anthropic, ollama ou openai)`);
+  }
+  const maxTokensOption = option(args, "--max-tokens");
+  const maxTokens = maxTokensOption !== undefined ? Number(maxTokensOption) : env.mathDeriveMaxTokens;
+  if (maxTokens !== null && maxTokens !== undefined && (!Number.isInteger(maxTokens) || maxTokens <= 0)) {
+    throw new Error(`--max-tokens inválido: ${maxTokensOption} (um inteiro positivo)`);
   }
   const cacheDir = option(args, "--cache") ?? env.mathDeriveCacheDir;
   const exportDir = option(args, "--exportar-revisao");
@@ -202,6 +215,22 @@ async function main(): Promise<void> {
       model: configured?.includes("/") ? configured : DEFAULT_OPENROUTER_MODEL,
       instructions,
       cacheDir: cacheDir ?? null,
+      ...(maxTokens ? { maxTokens } : {}),
+      ...(exportDir !== undefined ? { cacheOnly: true } : {}),
+    });
+  } else if (ai === "openai") {
+    if (env.aiBaseUrl === null) throw new Error("AI_BASE_URL não definido (a base do servidor OpenAI-compatível, com o /v1).");
+    const model = option(args, "--modelo") ?? env.mathDeriveModel ?? env.aiModel;
+    if (model === null || model === undefined) throw new Error("Sem modelo: use --modelo, MATH_DERIVE_MODEL ou AI_MODEL.");
+    transcriber = new OpenRouterCellTranscriber({
+      // O llama-server local não pede chave; um servidor que peça a recebe em AI_API_KEY.
+      apiKey: env.aiApiKey ?? "local",
+      model,
+      instructions,
+      cacheDir: cacheDir ?? null,
+      baseUrl: env.aiBaseUrl,
+      openaiCompatible: true,
+      ...(maxTokens ? { maxTokens } : {}),
       ...(exportDir !== undefined ? { cacheOnly: true } : {}),
     });
   } else if (ai === "anthropic") {
@@ -346,7 +375,7 @@ async function main(): Promise<void> {
     `IA: ${report.aiCalls} chamadas (${report.aiCached} do cache), ${(report.aiMs / 1000).toFixed(0)} s · ` +
       `motor ${(report.engineMs / 1000).toFixed(0)} s · total ${(totalMs / 1000).toFixed(0)} s`,
   );
-  if (ai !== "ollama") {
+  if (ai === "openrouter" || ai === "anthropic") {
     const usage = sumUsage(report.aiUsage);
     const total = (batch: boolean | null): number | null => {
       let sum = 0;

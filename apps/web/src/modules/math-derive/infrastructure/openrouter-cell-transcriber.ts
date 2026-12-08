@@ -35,6 +35,11 @@ export interface OpenRouterTranscriberOptions {
   /** Só lê o cache em disco: faltando a resposta, falha em vez de chamar a IA (exportar a revisão). */
   readonly cacheOnly?: boolean;
   readonly baseUrl?: string;
+  /**
+   * Servidor OpenAI-compatível qualquer (o llama-server local): o pedido sai sem os campos do
+   * OpenRouter (`provider`, `cache_control`), que outros servidores não conhecem.
+   */
+  readonly openaiCompatible?: boolean;
   readonly maxTokens?: number;
   readonly timeoutMs?: number;
   readonly fetch?: typeof fetch;
@@ -85,7 +90,7 @@ export class OpenRouterCellTranscriber implements CellTranscriber {
     const key = createHash("sha256")
       .update(JSON.stringify(["openrouter", SCHEMA_VERSION, this.model, this.instructionsDigest, convention, userMessage]))
       .digest("hex");
-    const systemContent = /^anthropic\//.test(this.model)
+    const systemContent = !this.options.openaiCompatible && /^anthropic\//.test(this.model)
       ? [{ type: "text", text: system, cache_control: { type: "ephemeral" } }]
       : system;
     return {
@@ -102,7 +107,7 @@ export class OpenRouterCellTranscriber implements CellTranscriber {
           type: "json_schema",
           json_schema: { name: "celulas_math_derive", strict: true, schema: OUTPUT_FORMAT.schema },
         },
-        provider: { require_parameters: true, data_collection: "deny" },
+        ...(this.options.openaiCompatible ? {} : { provider: { require_parameters: true, data_collection: "deny" } }),
       },
     };
   }
