@@ -2,8 +2,12 @@ import { algebraItemPrompt, algebraRespuestaPrompt, algebraTeoriaPrompt } from "
 import { geometriaCajaPrompt, geometriaFichaPrompt, geometriaItemPrompt, geometriaTeoriaPrompt } from "./profiles/geometria-prompts";
 import { guidorizziFormulaPrompt, guidorizziItemPrompt, guidorizziRespostaPrompt, guidorizziTextoPrompt } from "./profiles/guidorizzi-prompts";
 import { elonItemPrompt, elonRespostaPrompt, elonTeoriaPrompt } from "./profiles/elon-prompts";
+import { estatItemPrompt, estatRespostaPrompt, estatTeoriaPrompt } from "./profiles/estat-prompts-larson-devore";
 import { stewartItemPrompt, stewartRespostaPrompt, stewartTeoriaPrompt } from "./profiles/stewart-prompts";
+import { estatPgExemploPrompt, estatPgItemPrompt, estatPgTextoPrompt } from "./profiles/estat-prompts-pinheiro-gujarati";
 import { larsonItemPrompt, larsonRespuestaPrompt, larsonTeoriaPrompt } from "./profiles/larson-prompts";
+import { estatMrItemPrompt, estatMrRespostaPrompt, estatMrRespostaRossPrompt, estatMrResolucaoPrompt, estatMrTeoriaPrompt } from "./profiles/estat-prompts-morgado-ross";
+import { schaumFormulaPrompt, schaumItemPrompt } from "./profiles/schaum-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
 import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
@@ -32,6 +36,10 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "stewart-item": stewartItemPrompt,
   "stewart-teoria": () => stewartTeoriaPrompt(),
   "stewart-resposta": stewartRespostaPrompt,
+  // A Estatística de Larson e Farber e de Devore: o item, o trecho de teoria/exemplo e a resposta dos ímpares.
+  "estat-item": estatItemPrompt,
+  "estat-teoria": () => estatTeoriaPrompt(),
+  "estat-resposta": estatRespostaPrompt,
   // A Geometría: o trecho de teoria, o item solto (a leitura item a item, para reprocessar um só), a caixa de
   // exercícios inteira — de onde os itens saem separados pelos números — e a ficha do guia, sem respostas.
   // O Guidorizzi (cálculo): o item de exercício, o parágrafo com fórmula no meio, a conta em destaque e as respostas do fim.
@@ -47,6 +55,19 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "larson-item": larsonItemPrompt,
   "larson-teoria": () => larsonTeoriaPrompt(),
   "larson-respuesta": larsonRespuestaPrompt,
+  // Os livros de estatística (Pinheiro, Gujarati): o exercício (com a resolução, se houver) e o trecho de teoria ou exemplo.
+  "estat-pg-item": estatPgItemPrompt,
+  "estat-pg-texto": () => estatPgTextoPrompt(),
+  "estat-pg-exemplo": () => estatPgExemploPrompt(),
+  // Morgado e Ross (escaneados, com camada de OCR): o exercício, o trecho de teoria/exemplo, as respostas do fim e a solução.
+  "estat-mr-item": estatMrItemPrompt,
+  "estat-mr-teoria": () => estatMrTeoriaPrompt(),
+  "estat-mr-resposta": () => estatMrRespostaPrompt(),
+  "estat-mr-resposta-ross": () => estatMrRespostaRossPrompt(),
+  "estat-mr-resolucao": estatMrResolucaoPrompt,
+  // Os Schaum's Outline de probabilidade e estatística (inglês, ponto decimal): a faixa de fórmula e o item inteiro.
+  "schaum-formula": () => schaumFormulaPrompt(),
+  "schaum-item": schaumItemPrompt,
 };
 
 export function visionPromptFor(key: unknown, number: string | null): string | undefined {

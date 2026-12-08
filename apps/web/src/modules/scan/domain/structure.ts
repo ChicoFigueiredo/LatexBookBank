@@ -55,8 +55,10 @@ interface OpenRecord {
   readonly lastChild: Map<ScanKind, OpenElement>;
 }
 
-export function buildProposal(pages: readonly PageModel[], profile: CaptureProfile): Proposal {
-  const zones = profile.zones?.(pages) ?? [];
+export function buildProposal(allPages: readonly PageModel[], profile: CaptureProfile): Proposal {
+  const zones = profile.zones?.(allPages) ?? [];
+  // O perfil que sabe de linhas que não são do texto (a nota de margem, a marca-d'água) as tira antes de tudo.
+  const pages = profile.prepare ? profile.prepare(allPages) : allPages;
   const walked = zones.length === 0 ? pages : pages.filter((page) => zoneOfPage(zones, page.pageNumber)?.skip !== true);
   const zoneWarnings = zones
     .filter((zone) => zone.skip === true && zone.answersTo === undefined)
