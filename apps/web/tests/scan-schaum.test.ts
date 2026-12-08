@@ -150,6 +150,12 @@ describe("o problema resolvido", () => {
     expect(parts.solutionLatex ?? "").toContain("They are all equal");
   });
 
+  it("os rótulos (a), (b)… saem da matemática e abrem cada um a sua linha, para o divisor de subquestões", () => {
+    const parts = questionLatex(guardDigital(scanItem(question("1.1"), null)).item, [], false);
+    for (const letter of ["a", "b", "c", "d"]) expect(parts.statementLatex).toMatch(new RegExp(`(^|\\n)\\(${letter}\\) `));
+    expect(parts.statementLatex).not.toContain("$(a)");
+  });
+
   it("o número do problema não fica no enunciado", () => {
     const parts = questionLatex(guardDigital(scanItem(question("1.2"), null)).item, [], false);
     expect(parts.statementLatex).not.toMatch(/^\s*1\.2\./);

@@ -134,7 +134,7 @@ interface Composed {
 
 const GLUE_HYPHEN = /(\p{L}) \$-\$ (\p{L})/gu;
 
-function composeEntries(entries: readonly Entry[], bars: (page: number) => SchaumPage["bars"], displayMath: boolean): Composed {
+function composeEntries(entries: readonly Entry[], bars: (page: number) => SchaumPage["bars"], displayMath: boolean, labels = false): Composed {
   interface Row {
     readonly entry: Entry;
     readonly view: Rendered;
@@ -202,16 +202,78 @@ function composeEntries(entries: readonly Entry[], bars: (page: number) => Schau
   const clean = (text: string) => text.replace(GLUE_HYPHEN, "$1-$2");
   return {
     plain: plains.join("\n"),
-    latex: plainTidy(clean(latexes.join("\n"))),
-    template: plainTidy(clean(templates.join("\n"))),
+    latex: labels ? labelsOut(plainTidy(clean(latexes.join("\n")))) : plainTidy(clean(latexes.join("\n"))),
+    template: labels ? labelsOut(plainTidy(clean(templates.join("\n")))) : plainTidy(clean(templates.join("\n"))),
     segments,
     reasons,
   };
 }
 
+/** O rótulo de subitem "(a)" no meio da matemática: o que vem antes dele é uma conta, o que vem depois é outra. */
+const LABEL_IN_MATH = /(?<=^|[\s,;:])\(([a-h])\)(?:\\ |\s+|$)/g;
+
+/**
+ * Os rótulos "(a)", "(b)" saem da matemática e, quando formam a lista a, b, c… em ordem, cada um abre a sua linha.
+ *
+ * O livro imprime os subitens no meio do parágrafo ("… the events (a) A ∪ B, (b) A ∩ B, (c) …"), e o motor leu o rótulo
+ * como parte da conta. O divisor de subquestões (ADR 0012) só reconhece o rótulo **solto no começo da linha**, em texto: é
+ * assim que as subquestões "3.S-3.14-a" nascem. A lista que não começa em (a) ou pula letra fica como está.
+ */
+function labelsOut(latex: string): string {
+  // A linha de conta em destaque que abre com o rótulo ("\[ (a) A = … \]") vira rótulo e conta em linha.
+  const inline = latex.replace(/\\\[\s*\(([a-h])\)\s*([\s\S]*?)\s*\\\]/g, (_, letter: string, rest: string) => (rest.trim() === "" ? `(${letter}) ` : `(${letter}) $${rest}$`));
+  const outside = inline.replace(/\$([^$]*)\$/g, (whole, inner: string) => {
+    LABEL_IN_MATH.lastIndex = 0;
+    const found = LABEL_IN_MATH.test(inner);
+    LABEL_IN_MATH.lastIndex = 0;
+    if (!found) return whole;
+    const pieces: string[] = [];
+    let last = 0;
+    for (const match of inner.matchAll(LABEL_IN_MATH)) {
+      pieces.push(math(inner.slice(last, match.index)), `(${match[1]}) `);
+      last = match.index + match[0].length;
+    }
+    pieces.push(math(inner.slice(last)));
+    return pieces.join("");
+  });
+  const marks = [...outside.matchAll(/(?<=^|[\s])\(([a-h])\)(?=\s)/g)];
+  // O jogo de letras tem de ser a, b, c… sem faltar nem repetir; a leitura em colunas pode trazê-las fora de ordem (a, c, b, d).
+  const letters = marks.map((mark) => mark[1]!).sort();
+  const complete = letters.length >= 2 && letters.every((letter, index) => letter === String.fromCharCode(97 + index));
+  if (!complete) return outside;
+  // "…taken into account (a) is not, (b) is" completa a frase: não é uma lista, e partir daria as subquestões "is not,".
+  // A lista abre depois de ":" ou de fim de frase, no começo da linha, ou com um item que começa em maiúscula, conta ou número.
+  const first = marks.reduce((a, b) => (a.index <= b.index ? a : b));
+  const before = outside.slice(0, first.index).trimEnd();
+  const after = outside.slice(first.index + first[0].length).trimStart();
+  const opensList = before === "" || /[:.?!\n]$/.test(before) || /^[A-Z$\\\d(\[]/.test(after);
+  if (!opensList) return outside;
+  const cuts = marks.map((mark) => mark.index);
+  let out = "";
+  let from = 0;
+  for (const cut of cuts) {
+    out += outside.slice(from, cut).replace(/[ \t]+$/, "");
+    out += out === "" || out.endsWith("\n") ? "" : "\n";
+    from = cut;
+  }
+  return out + outside.slice(from);
+}
+
+/** Um pedaço de conta solto entre dois rótulos: vazio some, pontuação sozinha sai da matemática. */
+function math(piece: string): string {
+  const text = piece.trim();
+  if (text === "") return "";
+  if (/^[,;:.\s]*$/.test(text)) return text;
+  return `$${text}$ `;
+}
+
 /** Dois trechos de matemática colados ("$a$$b$") o pdflatex lê como `$$`; o vazio ("$ $") não diz nada. */
 function plainTidy(latex: string): string {
-  return latex.replace(/\$\s*\$/g, " ").replace(/\$\$/g, "$ $");
+  return latex
+    .replace(/\$\s*\$/g, " ")
+    .replace(/\$\$/g, "$ $")
+    // Dentro da matemática o espaço some: "(a) A" ficaria "(a)A". O rótulo de item "(a)" ganha o espaço explícito.
+    .replace(/\$([^$]*)\$/g, (_, inner: string) => `$${inner.replace(/(^|[\s,;:])\(([a-z]|[ivx]{1,4})\) (?=\S)/g, "$1($2)\\ ")}$`);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -321,12 +383,15 @@ export function buildItems(source: readonly PageModel[]): DraftItem[] {
       return;
     }
     const solutionAt = acc.entries.findIndex((e) => e.solution);
-    const composedStatement = composeEntries(solutionAt < 0 ? acc.entries : acc.entries.slice(0, solutionAt), barsOf, acc.kind !== "CONTENT");
-    const composedSolution = solutionAt < 0 ? null : composeEntries(acc.entries.slice(solutionAt), barsOf, true);
+    const asItem = acc.kind === "QUESTION" || acc.kind === "ANSWER";
+    const composedStatement = composeEntries(solutionAt < 0 ? acc.entries : acc.entries.slice(0, solutionAt), barsOf, acc.kind !== "CONTENT", asItem);
+    const composedSolution = solutionAt < 0 ? null : composeEntries(acc.entries.slice(solutionAt), barsOf, true, asItem);
     // O enunciado e a solução são um LaTeX só, com a linha "Solution" no meio: a aprovação corta nela.
     const join = (a: string, b: string | undefined, glue: string): string => (b === undefined ? a : `${a}${glue}${b}`);
     const label = acc.label;
-    const prefix = label === null || acc.kind === "CONTENT" || acc.kind === "LEAD" || acc.kind === "EXAMPLE" ? "" : `${label} `;
+    // O número do problema ("1.64.") fica em `number` e no rótulo: no texto ele atrapalha, porque a aprovação tira o
+    // número do começo com um regex que, em "1.64.", leva só o "1." e deixa "64.".
+    const prefix = "";
     const plain = prefix + join(composedStatement.plain, composedSolution?.plain, "\nSolution\n");
     const body = join(composedStatement.latex, composedSolution?.latex, "\nSolution\n");
     const template = join(composedStatement.template, composedSolution?.template, `\nSolution\n`);
@@ -627,7 +692,7 @@ export function buildItems(source: readonly PageModel[]): DraftItem[] {
         }
         // Subtítulo do grupo de problemas ("SETS, ELEMENTS, SUBSETS"): negrito inteiro, sem número.
         const allBold = band.spans.every((s) => isBold(s) || /FranklinGothic/.test(s.fontName) || s.text.trim() === "");
-        if (allBold && plain.length <= 90 && !/\.$/.test(plain)) {
+        if (allBold && band.x0 <= left + 6 && plain.length <= 90 && !/\.$/.test(plain) && (band.size >= BIG || !/\p{Ll}/u.test(plain))) {
           closeCurrent();
           figureOwner = null;
           continue;
