@@ -323,6 +323,9 @@ export async function recognizeSegments(
 ): Promise<MathResult> {
   const template = typeof item.metadata["latexTemplate"] === "string" ? item.metadata["latexTemplate"] : "";
   const fallbacks = Array.isArray(item.metadata["visionFallbacks"]) ? item.metadata["visionFallbacks"].map(String) : [];
+  // O livro digital da Guidorizzi lê cada faixa com o prompt próprio (o recorte já vem apertado na fórmula): sem os
+  // pedaços e a conferência com a camada, que numa imagem de fórmula não tem o que conferir.
+  const segmentPrompt = visionPromptFor(item.metadata["segmentPrompt"], null);
   const parts: MathResult[] = [];
   const segments: string[] = [];
   let failure: unknown = null;
@@ -335,6 +338,7 @@ export async function recognizeSegments(
         now,
         figures,
         linesFor,
+        segmentPrompt,
       );
       parts.push(part);
       segments.push(part.latex.trim());

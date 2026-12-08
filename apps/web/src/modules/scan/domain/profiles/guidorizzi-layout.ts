@@ -177,7 +177,7 @@ function glyphsOf(line: TextLine): Glyph[] {
     const small = span.size < body * 0.86;
     const rise = (base - span.baseline) / body;
     const mode: Mode = small && rise > 0.12 ? "sup" : small && rise < -0.06 ? "sub" : "main";
-    for (const char of span.text.normalize("NFC")) glyphs.push({ char, italic: span.italic, mode, ...(MYRIAD.test(span.fontName) ? { myriad: true } : {}) });
+    for (const char of span.text.normalize("NFC").replaceAll("∊", "∈")) glyphs.push({ char, italic: span.italic, mode, ...(MYRIAD.test(span.fontName) ? { myriad: true } : {}) });
   }
   return glyphs;
 }
@@ -209,7 +209,9 @@ function wordsOf(glyphs: readonly Glyph[]): Word[] {
   return words;
 }
 
-const toMath = (char: string): string => (char === "–" || char === "−" ? "-" : (UNICODE_MATH[char] ?? char));
+/** O primo da derivada: o `pdflatex` não conhece `′` nem `″`; em modo de conta, o apóstrofo faz o mesmo. */
+const PRIMES: Readonly<Record<string, string>> = { "′": "'", "″": "''" };
+const toMath = (char: string): string => (char === "–" || char === "−" ? "-" : (PRIMES[char] ?? UNICODE_MATH[char] ?? char));
 
 /** A palavra em LaTeX de matemática: expoente e índice entre chaves, símbolo pelo comando. */
 function mathOf(word: Word): string {
@@ -284,7 +286,7 @@ export function renderLine(line: TextLine): RenderedLine {
   const glyphs = glyphsOf(line);
   const words = wordsOf(glyphs);
   const hasMyriad = line.spans.some((span) => MYRIAD.test(span.fontName));
-  const plainRaw = line.text.normalize("NFC").replace(/\s+/g, " ").trim();
+  const plainRaw = line.text.normalize("NFC").replaceAll("∊", "∈").replace(/\s+/g, " ").trim();
   const plain = hasMyriad ? restoreLigatures(plainRaw) : plainRaw;
   const suspect: string[] = [];
   // O número do exercício ("3.") não é conta.

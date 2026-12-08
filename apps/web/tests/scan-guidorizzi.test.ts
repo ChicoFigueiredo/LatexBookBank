@@ -63,7 +63,7 @@ describe("a página lida", () => {
     const read = readGuidorizziPage(pages("exemplos")[0]!);
     const latex = read.lines.map((line) => renderLine(line).latex).join("\n");
     expect(latex).toContain("f(x) = x^{2}");
-    expect(latex).toContain("f′(1)");
+    expect(latex).toContain("f'(1)");
   });
 
   it("devolve a ligadura que o pdf.js perde nos trechos em Myriad", () => {
@@ -115,10 +115,14 @@ describe("os exercícios", () => {
     expect(q.latex).toMatch(/^3\./);
   });
 
-  it("o exercício com imagem de fórmula vai à visão com o prompt do item e a guarda digital", () => {
+  it("o exercício com imagem de fórmula vai à visão só na faixa da imagem, com a guarda digital", () => {
     const q = question(items, "4");
     expect(q.needsMath).toBe(true);
-    expect(q.metadata["visionPrompt"]).toBe("guidorizzi-item");
+    expect(q.metadata["segmentPrompt"]).toBe("guidorizzi-formula");
+    expect(q.metadata["latexTemplate"]).toContain("Prove que");
+    expect((q.metadata["visionBoxes"] as string[]).length).toBe(1);
+    expect(q.metadata["visionKinds"]).toEqual(["inline"]);
+    expect(q.latex).toContain("Prove que \\fbox{?} é contínua.");
     expect(q.metadata["digitalGuard"]).toBeDefined();
     expect(q.metadata["answerless"]).toBeDefined();
   });

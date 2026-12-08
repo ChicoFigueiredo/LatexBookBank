@@ -36,11 +36,14 @@ export function guidorizziTextoPrompt(): string {
   ].join(" ");
 }
 
-/** Uma conta em destaque: o recorte já vem apertado nela. */
+/**
+ * A faixa que o perfil entrega à visão (`metadata.segmentPrompt`): uma fórmula (no meio da frase ou em destaque), ou
+ * uma linha de texto com fórmula. O recorte já vem apertado nela, e o resto do item o perfil leu da camada de texto.
+ */
 export function guidorizziFormulaPrompt(): string {
   return [
-    "A imagem é o recorte de UMA fórmula, equação ou conta em destaque de um livro de cálculo. Pode haver uma palavra de ligação ao lado (\"Daí\", \"ou\", \"se\"): transcreva-a como está.",
-    "Transcreva SOMENTE o que está no recorte, em LaTeX, entre `$`. Um sistema ou uma função por partes é `\\begin{cases} … \\end{cases}`; uma conta em várias linhas, uma fórmula por linha.",
+    "A imagem é o recorte apertado de UMA fórmula, equação ou conta de um livro de cálculo, ou de UMA linha de texto com fórmula, em português. Pode ter o número de um exercício (`3.`) na frente: mantenha-o.",
+    "Transcreva SOMENTE o que está no recorte, em LaTeX, com a conta entre `$`. Um sistema ou uma função por partes é `\\begin{cases} … \\end{cases}`; uma conta em várias linhas, uma fórmula por linha. A prosa fica como texto, sem `$`.",
     ...COMMON,
   ].join(" ");
 }

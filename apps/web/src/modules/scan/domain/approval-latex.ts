@@ -8,7 +8,9 @@ import {
 
 import { isGeometriaBook, readingProblem, trimAnswer, trimInvention, type ReadingContext } from "./geometria-capture-guard";
 import { contentReadingProblem, digitalLatexProblem, isDigitalBook, questionReadingProblem, unsupportedChar, withoutUnsupported } from "./digital-capture-guard";
+import { latexProblem, segmentProblem } from "./latex-guard";
 import { withoutInventedTail } from "./recognition-drift";
+import { VISION_CLOSE, VISION_OPEN } from "./resolution-layout";
 import type { ScanItem } from "./scan-item";
 
 /**
@@ -291,6 +293,58 @@ export interface DigitalGuarded {
   readonly problems: readonly string[];
 }
 
+/** O texto que o modelo escreve em vez do LaTeX da faixa: "a imagem está vazia", "transcrição". */
+const SEGMENT_META = /imagem|transcri|n[ãa]o h[áa]|\bvazia\b|the image|no text/i;
+
+/** A conta em destaque lida: a fórmula sozinha numa linha, que o `$…$` do modelo vira `\[…\]`. */
+const asDisplay = (latex: string): string => {
+  const alone = /^\$([^$]+)\$$/.exec(latex.trim());
+  return alone ? `\\[ ${alone[1]!.trim()} \\]` : latex;
+};
+
+/**
+ * O LaTeX do item que o perfil monta por faixas (`metadata.latexTemplate`, ver `book-guidorizzi-v1`): o texto exato da
+ * camada com a leitura da visão no lugar de cada imagem de fórmula. Cada faixa lida passa pelas travas (compila, não é
+ * uma frase do modelo, e na linha de prosa tem as palavras da página), e a que não passa fica com a reserva (`\fbox{?}`
+ * na imagem, o texto da camada na linha), com o motivo. `null` quando o item não é montado por faixas.
+ */
+export function composeSegments(item: ScanItem): { readonly latex: string; readonly problems: readonly string[] } | null {
+  const template = item.metadata["latexTemplate"];
+  if (typeof template !== "string") return null;
+  const list = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
+  const fallbacks = list(item.metadata["visionFallbacks"]);
+  const kinds = list(item.metadata["visionKinds"]);
+  const texts = list(item.metadata["visionTexts"]);
+  const segments = item.mathResult?.segments;
+  const problems: string[] = [];
+  let missing = 0;
+  const pieces = fallbacks.map((fallback, index) => {
+    const candidate = segments?.[index];
+    if (candidate === undefined || candidate.trim() === "") {
+      missing++;
+      return fallback;
+    }
+    const raw = withLatexSymbols(modelLatex(candidate)).trim();
+    // O `modelLatex` escreve em destaque a linha que é só conta; no meio da frase a conta é do texto corrido.
+    const display = /^\\\[\s*([\s\S]+?)\s*\\\]$/.exec(raw);
+    const cleaned = kinds[index] !== "display" && display ? `$${display[1]}$` : raw;
+    const expected = (texts[index] ?? "") === "" ? null : texts[index]!;
+    const problem =
+      segmentProblem(cleaned, expected) ??
+      (SEGMENT_META.test(cleaned) && !SEGMENT_META.test(expected ?? "") ? "a leitura é uma frase do modelo, não a fórmula" : null) ??
+      digitalLatexProblem(cleaned);
+    if (problem !== null) {
+      problems.push(`faixa ${index + 1}: ${problem}`);
+      return fallback;
+    }
+    const math = /\$|\\\[|\\\(/.test(cleaned) ? cleaned : `$${cleaned}$`;
+    return kinds[index] === "display" ? asDisplay(math) : math;
+  });
+  if (missing > 0) problems.push(`${missing} faixa(s) sem leitura da visão: ficou o texto da camada ou a marca \\fbox{?}`);
+  const latex = template.replace(new RegExp(`${VISION_OPEN}(\\d+)${VISION_CLOSE}`, "g"), (_, index: string) => pieces[Number(index)] ?? "");
+  return { latex, problems };
+}
+
 /**
  * As travas da captura do livro **digital** (a *Álgebra*; ver `digital-capture-guard.ts`) aplicadas ao
  * item: o que a pessoa revisou fica como ela deixou; a leitura da visão que não passa é descartada
@@ -314,7 +368,12 @@ export function guardDigital(item: ScanItem): DigitalGuarded {
     current = { ...current, metadata: { ...current.metadata, instruction: withoutUnsupported(instruction) } };
   }
 
-  if (item.mathResult !== null) {
+  const composed = composeSegments(item);
+  if (composed !== null) {
+    // Montado por faixas: o texto da camada com a leitura de cada faixa que valeu; não há leitura do item inteiro.
+    problems.push(...composed.problems);
+    current = { ...current, latex: composed.latex, mathResult: null };
+  } else if (item.mathResult !== null) {
     const ready = withLatexSymbols(readyLatex(item) ?? "");
     const reading = { ready, reference: { text: item.text, latex: item.latex }, number: item.number, answerless: item.metadata["answerless"] === 1 };
     const problem = question ? questionReadingProblem(reading) : contentReadingProblem(reading);

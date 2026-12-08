@@ -181,7 +181,7 @@ function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitio
       stats.ms += ms;
       writeFileSync(file, JSON.stringify({ key, mode: request.mode, prompt: request.prompt ?? null, bytes: request.image.length, at: new Date().toISOString(), ms, result }));
       appendFileSync(callLog, `${JSON.stringify({ key, ms, at: new Date().toISOString() })}\n`);
-      await sleep(1500);
+      await sleep(700);
       return result;
     },
   };

@@ -16,6 +16,7 @@ import {
   type GPage,
   type Rect,
 } from "./guidorizzi-layout";
+import { VISION_CLOSE, VISION_OPEN } from "../resolution-layout";
 import { semanticPrompt } from "./semantic-prompt";
 
 /**
@@ -85,7 +86,8 @@ export function boundsOf(pages: readonly PageModel[]): Bounds {
   const volume = sorted.slice(0, 12).flatMap((page) => [...pageText(page).matchAll(/\bvolume\s+([1-4])\b|\bv\.\s*([1-4])\b/gi)]).map((m) => Number(m[1] ?? m[2]))[0] ?? null;
   const scale = new Map(sorted.map((page) => [page.pageNumber, readGuidorizziPage(page)]));
   const headed = (page: PageModel): boolean => scale.get(page.pageNumber)!.lines.some((line) => sectionHeading(line) !== null);
-  const body = sorted.find((page) => headed(page) && hasProse(page))?.pageNumber ?? first;
+  // Uma varredura de páginas do meio do livro (a partir da 41) não tem capa nem sumário: o corpo é a primeira página.
+  const body = first > 40 ? first : (sorted.find((page) => headed(page) && hasProse(page))?.pageNumber ?? first);
   const answers = sorted.find((page) => page.pageNumber > body && /Abaixo as respostas da maioria/i.test(pageText(page)))?.pageNumber ?? null;
   const bibliography = sorted.find((page) => page.pageNumber > (answers ?? body) && /APOSTOL, T\. M\./.test(pageText(page)))?.pageNumber ?? null;
   const supplement = sorted.find((page) => page.pageNumber > body && /Materiais Suplementares do livro/i.test(pageText(page)))?.pageNumber ?? null;
@@ -213,17 +215,80 @@ function regionsOf(rows: readonly Row[], pages: ReadonlyMap<number, PageModel>):
     });
 }
 
-/** O texto e o LaTeX de uma lista de linhas: a letra `a)` abre linha; a palavra partida no fim da linha se junta. */
-function textOfRows(rows: readonly Row[]): { plain: string; latex: string; suspect: string[] } {
+/**
+ * A faixa que a visão lê dentro de um item: a imagem de fórmula (no meio da frase, ou em destaque) ou a linha que a
+ * geometria não explicou. O resto do item sai da camada de texto, exato, e a faixa entra no lugar dela (`latexTemplate`).
+ */
+interface Segment {
+  readonly page: GPage;
+  readonly rect: Rect;
+  /** `inline`: a fórmula no meio da frase; `display`: a conta em destaque; `text`: a linha de prosa com fórmula. */
+  readonly kind: "inline" | "display" | "text";
+  /** O que entra se a visão não leu ou a leitura não vale. */
+  readonly fallback: string;
+  /** O texto que a camada deu para a faixa (a linha suspeita); vazio na imagem. */
+  readonly expected: string;
+}
+
+interface Composed {
+  /** O texto da camada, sem as imagens. */
+  readonly plain: string;
+  /** O LaTeX com cada faixa pelo `fallback`. */
+  readonly latex: string;
+  /** O LaTeX com um marcador no lugar de cada faixa (`fillTemplate`). */
+  readonly template: string;
+  readonly segments: readonly Segment[];
+  readonly suspect: readonly string[];
+}
+
+const UNREAD = "\\fbox{?}";
+
+/**
+ * O texto e o LaTeX de uma lista de linhas: a letra `a)` abre linha; a palavra partida no fim da linha se junta; a
+ * imagem de fórmula entra como faixa no lugar em que a página a tem (as linhas de texto e as imagens, pela posição).
+ * A linha que a camada lê mal (símbolo ilegível, apóstrofo da derivada perdido) também vira faixa.
+ */
+function composeRows(rows: readonly Row[], textFirst = false): Composed {
+  const segments: Segment[] = [];
   const plains: string[] = [];
-  const latexes: string[] = [];
+  const templates: string[] = [];
+  const fallbacks: string[] = [];
   const suspect: string[] = [];
+  const marker = (segment: Segment): string => {
+    segments.push(segment);
+    return `${VISION_OPEN}${segments.length - 1}${VISION_CLOSE}`;
+  };
+  let first = true;
   for (const row of rows) {
-    if (row.lines.length === 0) continue;
-    const rendered = row.lines.map(renderLine);
-    plains.push(rendered.map((r) => r.plain).join(" "));
-    latexes.push(rendered.map((r) => r.latex).join(" "));
-    for (const r of rendered) for (const reason of r.suspect) if (!suspect.includes(reason)) suspect.push(reason);
+    const parts = [
+      ...row.lines.map((line) => ({ x: line.x0, line, image: null as Rect | null })),
+      ...row.images.map((image) => ({ x: image.x0, line: null as TextLine | null, image })),
+    ].sort((a, b) => a.x - b.x);
+    const plainParts: string[] = [];
+    const templateParts: string[] = [];
+    const fallbackParts: string[] = [];
+    for (const part of parts) {
+      if (part.image !== null) {
+        const kind = row.imageOnly ? "display" : textFirst && first ? "text" : "inline";
+        const segment: Segment = { page: row.page, rect: part.image, kind, fallback: UNREAD, expected: "" };
+        templateParts.push(marker(segment));
+        fallbackParts.push(UNREAD);
+      } else if (part.line !== null) {
+        const rendered = renderLine(part.line);
+        plainParts.push(rendered.plain);
+        for (const reason of rendered.suspect) if (!suspect.includes(reason)) suspect.push(reason);
+        if (rendered.suspect.length > 0) {
+          const segment: Segment = { page: row.page, rect: part.line, kind: "text", fallback: rendered.latex, expected: rendered.plain };
+          templateParts.push(marker(segment));
+        } else templateParts.push(rendered.latex);
+        fallbackParts.push(rendered.latex);
+      }
+    }
+    first = false;
+    if (templateParts.length === 0) continue;
+    plains.push(plainParts.join(" "));
+    templates.push(templateParts.join(" "));
+    fallbacks.push(fallbackParts.join(" "));
   }
   const glue = (parts: readonly string[]): string => {
     let out = "";
@@ -234,7 +299,25 @@ function textOfRows(rows: readonly Row[]): { plain: string; latex: string; suspe
     }
     return out;
   };
-  return { plain: glue(plains), latex: glue(latexes), suspect };
+  return { plain: glue(plains), latex: glue(fallbacks), template: glue(templates), segments, suspect };
+}
+
+/** Os metadados que levam as faixas à visão (`recognizeSegments`) e à aprovação (`guardDigital`). */
+function segmentMetadata(composed: Composed, pages: ReadonlyMap<number, PageModel>): Record<string, string | number | readonly string[]> {
+  if (composed.segments.length === 0) return {};
+  return {
+    latexTemplate: composed.template,
+    visionBoxes: composed.segments.map((segment) => {
+      const page = pages.get(segment.page.pageNumber)!;
+      const box = toNormalizedBox({ x0: segment.rect.x0 - 2, x1: segment.rect.x1 + 2, y0: segment.rect.y0 - 2, y1: segment.rect.y1 + 2 }, page);
+      return `${segment.page.pageNumber}|${box.x}|${box.y}|${box.width}|${box.height}`;
+    }),
+    visionFallbacks: composed.segments.map((segment) => segment.fallback),
+    visionTexts: composed.segments.map((segment) => segment.expected),
+    visionKinds: composed.segments.map((segment) => segment.kind),
+    segmentPrompt: "guidorizzi-formula",
+    captureNeedsVision: 1,
+  };
 }
 
 function buildItems(source: readonly PageModel[]): DraftItem[] {
@@ -300,11 +383,11 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
     const parentKey = parentOfBody();
     const inExample = exampleKey !== null;
     drafts.push(() => {
-      const { plain, latex, suspect } = textOfRows(rows);
-      if (plain.replace(/\s/g, "").length < 2 && !rows.some((row) => row.inline.length > 0)) return null;
-      const inlineImages = rows.some((row) => row.inline.length > 0);
-      const needsMath = inlineImages || suspect.length > 0;
-      const reasons = [...(inlineImages ? ["há imagem de fórmula no meio da frase"] : []), ...suspect];
+      const composed = composeRows(rows);
+      const { plain, latex, segments } = composed;
+      if (plain.replace(/\s/g, "").length < 2 && segments.length === 0) return null;
+      const needsMath = segments.length > 0;
+      const reasons = [...(rows.some((row) => row.images.length > 0) ? ["há imagem de fórmula no meio da frase"] : []), ...composed.suspect];
       return base({
         key: uniqueKey(`CONTENT:${rows[0]!.page.pageNumber}:${++contentCount}`),
         parentKey,
@@ -312,11 +395,14 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
         pageNumber: rows[0]!.page.pageNumber,
         regions: regionsOf(rows, pageModels),
         text: plain,
-        latex: needsMath ? null : latex,
+        latex,
         needsMath,
-        confidenceParts: { pattern: 0.9, layout: needsMath ? 0.6 : 0.92, continuity: 0.9 },
-        evidence: [inExample ? "parágrafo do exemplo resolvido" : "parágrafo de teoria", needsMath ? `visão: ${reasons.join("; ")}` : "texto da camada, com o expoente e o índice pela linha de base"],
-        metadata: { visionPrompt: "guidorizzi-texto", digitalGuard: 2, imageFormulas: 1, ...(needsMath ? { captureNeedsVision: 1 } : {}) },
+        confidenceParts: { pattern: 0.9, layout: needsMath ? 0.7 : 0.92, continuity: 0.9 },
+        evidence: [
+          inExample ? "parágrafo do exemplo resolvido" : "parágrafo de teoria",
+          needsMath ? `visão só nas faixas: ${reasons.join("; ")} (${segments.length})` : "texto da camada, com o expoente e o índice pela linha de base",
+        ],
+        metadata: { digitalGuard: 2, ...segmentMetadata(composed, pageModels) },
       });
     });
   };
@@ -337,17 +423,19 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
           metadata: { figureKind: "raster", widthFraction: Math.min(1, Math.round(((row.x1 - row.x0) / row.page.width) * 100) / 100) },
         });
       }
+      const composed = composeRows([row]);
       return base({
         key: uniqueKey(`CONTENT:${row.page.pageNumber}:${++contentCount}`),
         parentKey: owner,
         kind: "CONTENT",
         pageNumber: row.page.pageNumber,
         regions: regionsOf([row], pageModels),
-        text: "",
+        text: composed.plain,
+        latex: composed.latex,
         needsMath: true,
-        confidenceParts: { pattern: 0.85, layout: 0.6 },
+        confidenceParts: { pattern: 0.85, layout: 0.7 },
         evidence: ["conta em destaque em imagem: a visão lê o recorte"],
-        metadata: { visionPrompt: "guidorizzi-formula", digitalGuard: 2, imageFormulas: 1, captureNeedsVision: 1 },
+        metadata: { digitalGuard: 2, ...segmentMetadata(composed, pageModels) },
       });
     });
   };
@@ -481,7 +569,7 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
     drafts.push(() => {
       const numbers = closing.items.map((item) => Number(item.number));
       const gaps = numbers.some((n, i) => i > 0 && n !== numbers[i - 1]! + 1);
-      const instruction = textOfRows(closing.instruction).plain;
+      const instruction = composeRows(closing.instruction).plain;
       return base({
         key: closing.key,
         parentKey,
@@ -507,11 +595,14 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
   }
 
   function questionOf(key: string, parentKey: string, section: string, number: string, rows: readonly Row[], inferred: boolean): DraftItem {
-    const text = textOfRows(rows);
-    const formulas = rows.some((row) => row.inline.length > 0 || (row.imageOnly && !isFigureRow(row)));
-    const needsMath = formulas || inferred || text.suspect.length > 0 || text.plain.replace(/^\d+\.\s*/, "").trim() === "";
+    const composed = composeRows(rows, inferred);
+    const needsMath = composed.segments.length > 0;
     const label = `${number}.`;
-    const reasons = [...(inferred ? ["o número do exercício está na imagem e foi deduzido pela sequência"] : []), ...(formulas ? ["há imagem de fórmula no enunciado"] : []), ...text.suspect, ...(text.plain.replace(/^\d+\.\s*/, "").trim() === "" ? ["o enunciado é só imagem"] : [])];
+    const reasons = [
+      ...(inferred ? ["o número do exercício está na imagem e foi deduzido pela sequência"] : []),
+      ...(rows.some((row) => row.images.length > 0) ? ["há imagem de fórmula no enunciado"] : []),
+      ...composed.suspect,
+    ];
     return base({
       key,
       parentKey,
@@ -520,21 +611,19 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
       number,
       pageNumber: rows[0]!.page.pageNumber,
       regions: regionsOf(rows, pageModels),
-      text: text.plain,
-      latex: needsMath ? null : text.latex,
+      text: composed.plain,
+      latex: composed.latex,
       needsMath,
-      confidenceParts: { pattern: 0.92, layout: needsMath ? 0.6 : 0.92, continuity: 0.95 },
+      confidenceParts: { pattern: 0.92, layout: needsMath ? 0.7 : 0.92, continuity: 0.95 },
       evidence: [
         rows.some((row, index) => index > 0 && row.page.pageNumber !== rows[0]!.page.pageNumber) ? "exercício que atravessa a página" : "exercício numerado em Arial, na margem esquerda",
-        needsMath ? `visão: ${reasons.join("; ")}` : "texto da camada, com o expoente e o índice pela linha de base",
+        needsMath ? `visão só nas faixas: ${reasons.join("; ")} (${composed.segments.length})` : "texto da camada, com o expoente e o índice pela linha de base",
       ],
       metadata: {
         exercise: section,
-        visionPrompt: "guidorizzi-item",
         digitalGuard: 2,
-        imageFormulas: 1,
         answerless: 1,
-        ...(needsMath ? { captureNeedsVision: 1 } : {}),
+        ...segmentMetadata(composed, pageModels),
       },
     });
   }
