@@ -1,6 +1,7 @@
 import { algebraItemPrompt, algebraRespuestaPrompt, algebraTeoriaPrompt } from "./profiles/algebra-prompts";
 import { geometriaCajaPrompt, geometriaFichaPrompt, geometriaItemPrompt, geometriaTeoriaPrompt } from "./profiles/geometria-prompts";
 import { guidorizziFormulaPrompt, guidorizziItemPrompt, guidorizziRespostaPrompt, guidorizziTextoPrompt } from "./profiles/guidorizzi-prompts";
+import { elonItemPrompt, elonRespostaPrompt, elonTeoriaPrompt } from "./profiles/elon-prompts";
 import { stewartItemPrompt, stewartRespostaPrompt, stewartTeoriaPrompt } from "./profiles/stewart-prompts";
 import { larsonItemPrompt, larsonRespuestaPrompt, larsonTeoriaPrompt } from "./profiles/larson-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
@@ -24,6 +25,10 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   // As respostas do fim da Álgebra: um número de item e a resposta, curta, que a geometria não leu.
   "algebra-respuesta": algebraRespuestaPrompt,
   // O Cálculo de Stewart: o item, a fórmula da teoria e a resposta do apêndice (português, vírgula decimal).
+  // A Análise do Elon Lages Lima (Análise Real e Curso de Análise): o item, o trecho de teoria e a sugestão do fim do livro.
+  "elon-item": elonItemPrompt,
+  "elon-teoria": () => elonTeoriaPrompt(),
+  "elon-resposta": elonRespostaPrompt,
   "stewart-item": stewartItemPrompt,
   "stewart-teoria": () => stewartTeoriaPrompt(),
   "stewart-resposta": stewartRespostaPrompt,
