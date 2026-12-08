@@ -90,29 +90,78 @@ export interface ConferDeps {
   readonly lease?: LocalAiLease;
 }
 
-/** Os itens da mesma seção juntos, em lotes pequenos: o modelo local erra mais com lote grande. */
+/** O exercício de um item: o id sem a letra da alínea (`s10.e9a` e `s10.e9b` são o exercício `s10.e9`). */
+const exerciseOf = (b: BuiltItem): string => b.item.id.replace(/(\.e\d+)[a-z]$/, "$1");
+
+/** Exercício que classifica "as negações do exercício anterior": a regra de negação precisa do V/F dele. */
+const classifiesPreviousNegations = (b: BuiltItem): boolean => {
+  const text = `${b.item.enunciado_geral ?? ""} ${b.item.latex ?? ""}`.normalize("NFC");
+  return /nega[çc][õo]es/i.test(text) && /anterior/i.test(text);
+};
+
+/**
+ * Os itens da mesma seção juntos, em lotes pequenos: o modelo local erra mais com lote grande.
+ *
+ * Uma exceção, da regra de negação das instruções do Math Derive (seção 6, "Lógica"): o livro dá a
+ * negação sem V/F e o exercício seguinte ("classifique as negações do exercício anterior") dá o V/F;
+ * a IA só consegue usar um no outro se os dois vão na mesma chamada. Esse exercício e o anterior, inteiros,
+ * formam um lote só, sem o limite de itens.
+ */
 export function batchesOf(
   items: readonly BuiltItem[],
   maxItems: number,
   maxChars: number,
 ): BuiltItem[][] {
+  // As unidades que não se separam: um item, ou o exercício das negações com o que as classifica.
+  const units: BuiltItem[][] = [];
+  for (let i = 0; i < items.length; i += 1) {
+    const built = items[i] as BuiltItem;
+    const previous = units.at(-1);
+    const sameSection = previous !== undefined && previous[0]?.item.id.split(".")[0] === built.item.id.split(".")[0];
+    if (classifiesPreviousNegations(built) && sameSection) {
+      // Junta ao exercício anterior inteiro: as unidades de um item só dele, que vêm logo antes.
+      const key = exerciseOf(previous[0] as BuiltItem);
+      const joined: BuiltItem[] = [];
+      while (units.length > 0 && units.at(-1)?.length === 1 && exerciseOf((units.at(-1) as BuiltItem[])[0] as BuiltItem) === key) {
+        joined.unshift(...(units.pop() as BuiltItem[]));
+      }
+      if (joined.length > 0) {
+        units.push([...joined, built]);
+        continue;
+      }
+    }
+    // As alíneas do exercício que classifica ficam com o primeiro item dele.
+    if (previous !== undefined && previous.length > 1 && sameSection && exerciseOf(built) === exerciseOf(previous.at(-1) as BuiltItem)) {
+      previous.push(built);
+      continue;
+    }
+    units.push([built]);
+  }
+
   const batches: BuiltItem[][] = [];
   let current: BuiltItem[] = [];
   let chars = 0;
   const section = (b: BuiltItem): string => b.item.id.split(".")[0] as string;
-  for (const built of items) {
-    const size = JSON.stringify(built.item).length;
+  for (const unit of units) {
+    const size = unit.reduce((n, b) => n + JSON.stringify(b.item).length, 0);
+    const linked = unit.length > 1;
     const full =
-      current.length >= maxItems ||
+      linked ||
+      current.length + unit.length > maxItems ||
       (current.length > 0 && chars + size > maxChars) ||
-      (current.length > 0 && section(current[0] as BuiltItem) !== section(built));
-    if (full) {
+      (current.length > 0 && section(current[0] as BuiltItem) !== section(unit[0] as BuiltItem));
+    if (full && current.length > 0) {
       batches.push(current);
       current = [];
       chars = 0;
     }
-    current.push(built);
+    current.push(...unit);
     chars += size;
+    if (linked) {
+      batches.push(current);
+      current = [];
+      chars = 0;
+    }
   }
   if (current.length > 0) batches.push(current);
   return batches;

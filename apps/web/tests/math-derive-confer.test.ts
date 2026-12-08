@@ -43,6 +43,31 @@ describe("os lotes da IA", () => {
     expect(batchesOf([built("a.1", 400), built("a.2", 400)], 10, 600)).toHaveLength(2);
     expect(batchesOf([], 4, 100)).toEqual([]);
   });
+
+  it("o exercício das negações vai inteiro com o que classifica as negações, senão o V/F não chega à IA", () => {
+    const neg = (id: string): BuiltItem => ({
+      ...built(id),
+      item: { ...built(id).item, enunciado_geral: "Diga qual é a negação de cada proposição abaixo." },
+    });
+    const classifies = (id: string): BuiltItem => ({
+      ...built(id),
+      item: { ...built(id).item, latex: "Classifique em V ou F as negações construídas no exercício anterior." },
+    });
+    const items = [
+      built("cap01-s10.t18"),
+      ...["a", "b", "c", "d", "e", "f"].map((l) => neg(`cap01-s10.e9${l}`)),
+      classifies("cap01-s10.e10"),
+      built("cap01-s11.e1"),
+    ];
+    expect(batchesOf(items, 4, 10_000).map((b) => b.map((x) => x.item.id.replace("cap01-", "")))).toEqual([
+      ["s10.t18"],
+      ["s10.e9a", "s10.e9b", "s10.e9c", "s10.e9d", "s10.e9e", "s10.e9f", "s10.e10"],
+      ["s11.e1"],
+    ]);
+    // Se o exercício que classifica também tem alíneas, elas ficam juntas.
+    const withParts = [neg("cap01-s10.e9a"), neg("cap01-s10.e9b"), classifies("cap01-s10.e10a"), classifies("cap01-s10.e10b")];
+    expect(batchesOf(withParts, 1, 10_000)).toHaveLength(1);
+  });
 });
 
 /** Um motor de mentira: soma de inteiros, `<`, e o veredito pela igualdade do texto com o esperado. */
