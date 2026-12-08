@@ -1,7 +1,9 @@
 import { escapeLatexText } from "@modules/latex/domain/latex-escape";
 
 import { answerLatex, figureLatex, modelLatex, withLatexSymbols } from "./approval-latex";
-import { latexProblem, segmentProblem } from "./latex-guard";
+import { digitalLatexProblem as latexProblem, withoutUnsupported } from "./digital-capture-guard";
+import { segmentProblem } from "./latex-guard";
+import { repairLatex } from "./latex-repair";
 import { keepsModel } from "./recognition-drift";
 import { FIGURE_CLOSE, FIGURE_OPEN, VISION_CLOSE, VISION_OPEN } from "./resolution-layout";
 import type { ScanItem } from "./scan-item";
@@ -57,7 +59,7 @@ function placeFigures(template: string, figures: readonly ScanItem[]): { latex: 
 const decodedFallback = (item: ScanItem): string =>
   item.text
     .split("\n")
-    .map((line, index) => escapeLatexText(index === 0 ? line.replace(/^\s*\d{1,4}\s?\.\s*/, "") : line).trim())
+    .map((line, index) => escapeLatexText(withoutUnsupported(index === 0 ? line.replace(/^\s*\d{1,4}\s?\.\s*/, "") : line)).trim())
     .filter((line) => line !== "")
     .join("\n\n");
 
@@ -94,7 +96,7 @@ export function resolutionBody(item: ScanItem, figures: readonly ScanItem[]): Re
     const pieces = fallbacks.map((fallback, index) => {
       const candidate = segments[index];
       if (candidate === undefined || candidate.trim() === "") return fallback;
-      const cleaned = withLatexSymbols(modelLatex(candidate)).trim();
+      const cleaned = repairLatex(withLatexSymbols(modelLatex(candidate)).trim());
       const expected = texts[index] ?? null;
       const problem =
         segmentProblem(cleaned, expected) ?? (expected !== null && !keepsModel(expected, cleaned) ? "o reconhecimento não concorda com o texto da página" : null);
@@ -115,7 +117,7 @@ export function resolutionBody(item: ScanItem, figures: readonly ScanItem[]): Re
 
   // 3. A visão do item inteiro (o reconhecimento de antes das faixas, e o do Solucionario).
   if (item.reviewedLatex === null && item.mathResult !== null && segments === undefined) {
-    const whole = answerLatex(item, figures).trim();
+    const whole = repairLatex(answerLatex(item, figures).trim());
     const problem = latexProblem(whole) ?? segmentProblem(whole, item.text);
     if (problem === null) return { latex: whole, problems, accepted: 1 };
     problems.push(`o reconhecimento do item inteiro não vale (${problem}); entrou o texto decodificado da página`);

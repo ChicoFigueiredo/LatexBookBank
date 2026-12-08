@@ -66,16 +66,30 @@ const integerOf = (value: string | null | undefined): string | null => {
   return digits === undefined ? null : String(Number.parseInt(digits, 10));
 };
 
-const hasText = (text: string): boolean => text.trim() !== "";
-
 /**
- * A chave do grupo da resposta: o "N" do "Ejercicio N" (um inteiro) ou a seção "3.2" do *Guidorizzi*, que o
- * `integerOf` tomaria por "3". Os dois jeitos de chave moram em livros diferentes e nunca se misturam.
+ * A chave do bloco de exercícios: o "17" do "Ejercicio 17" do Baldor, e o código do *Cálculo* de Stewart — "1.2" (seção
+ * 1.2), "1.VF" (Revisão do capítulo 1, Testes Verdadeiro-Falso), "1.RE", "1.VC", "1.PS", "1.PQ". Vale para o rótulo do
+ * grupo ("Exercícios 1.2", "Revisão 1: Testes Verdadeiro-Falso") e para o `answerGroup` já no código. Quando o livro numera
+ * os conjuntos por seção, o rótulo inteiro é a chave ("1.1", "P.2", "3.R": *Cálculo* de Larson e Edwards).
  */
-export const groupKeyOf = (value: string | null | undefined): string | null => {
-  const section = value === null || value === undefined ? undefined : /(\d+)\.(\d+)/.exec(value);
-  return section ? `${Number.parseInt(section[1]!, 10)}.${Number.parseInt(section[2]!, 10)}` : integerOf(value);
-};
+export function groupKeyOf(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  const text = value.trim();
+  if (/^\d+\.(?:\d+|VC|VF|RE|PS|PQ)$/.test(text)) return text;
+  const dotted = /^([A-Za-z0-9]{1,3}\.[A-Za-z0-9]{1,3})$/.exec(text)?.[1];
+  if (dotted !== undefined) return dotted.toUpperCase();
+  const chapter = /(\d+)/.exec(text)?.[1];
+  if (chapter !== undefined && /verdadeiro/i.test(text)) return `${Number.parseInt(chapter, 10)}.VF`;
+  if (chapter !== undefined && /verifica/i.test(text)) return `${Number.parseInt(chapter, 10)}.VC`;
+  if (chapter !== undefined && /revis[ãa]o/i.test(text) && /exerc/i.test(text)) return `${Number.parseInt(chapter, 10)}.RE`;
+  if (chapter !== undefined && /quentes/i.test(text)) return `${Number.parseInt(chapter, 10)}.PQ`;
+  if (chapter !== undefined && /princ[ií]pios/i.test(text)) return `${Number.parseInt(chapter, 10)}.PS`;
+  const section = /(\d+\.\d+)/.exec(text)?.[1];
+  if (section !== undefined) return section.split(".").map((part) => String(Number.parseInt(part, 10))).join(".");
+  return integerOf(text);
+}
+
+const hasText = (text: string): boolean => text.trim() !== "";
 
 /** Quem é um bloco de respostas lido de uma vez só (a página inteira do *Guidorizzi*, que é imagem): a visão a lê, e o plano a reparte. */
 export const isAnswerBlock = (item: Pick<ScanItem, "metadata">): boolean => item.metadata["answerBlock"] !== undefined;
@@ -141,7 +155,15 @@ function bodyOf(item: ScanItem): { readonly latex: string; readonly problem: str
   const raw = own && item.latex !== null && item.latex.trim() !== "" ? item.latex.trim() : answerLatex(item, []);
   const text = raw.trim();
   if (!hasText(text)) return { missing: "a resposta não tem texto" };
-  return { latex: text, problem: latexProblem(text) };
+  const problem = latexProblem(text);
+  if (problem === null) return { latex: text, problem };
+  // A resposta que é só uma conta, sem cifrões ("\ln x + C"): a visão não a abriu em matemática, e o comando cai fora
+  // dela. Sem delimitador nenhum no texto, a conta inteira entra entre cifrões.
+  if (/fora de matemática/.test(problem) && !/[$]|\\[(\[]/.test(text) && !/[A-Za-zÀ-ÿ]{4,} +[A-Za-zÀ-ÿ]{3,}/.test(text.replace(/\\[A-Za-z]+/g, " "))) {
+    const wrapped = `$${text}$`;
+    if (latexProblem(wrapped) === null) return { latex: wrapped, problem: null };
+  }
+  return { latex: text, problem };
 }
 
 export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPlan {

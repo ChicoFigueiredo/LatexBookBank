@@ -118,6 +118,22 @@ function wordsAgree(text: string, latex: string): boolean {
 }
 
 /**
+ * A frase que o modelo escreve **sobre** a imagem em vez de transcrevê-la ("A imagem fornecida não contém o
+ * item 26… Por favor, envie…"). Vem numa linha à parte, depois da leitura certa, e levava o item todo para a
+ * camada de texto (os números dela "não batiam"). Sai a partir da primeira linha dessas, se antes houver leitura.
+ */
+const MODEL_CHATTER =
+  /^\s*(?:(?:A|Esta|Na|Como\s+a|Infelizmente,?\s+a)\s+(?:imagem|figura\s+fornecida)|Observa[çc][ãa]o\s*:|Nota\s*:|Sinto\s+muito|Desculpe|Lamento|Por\s+favor,?\s+(?:envie|forne)|N[ãa]o\s+(?:foi\s+poss[íi]vel|[ée]\s+poss[íi]vel)|The\s+image|This\s+image|I'm\s+sorry|Please\s+(?:send|provide))/i;
+
+export function withoutModelChatter(latex: string): string {
+  const lines = latex.split("\n");
+  const at = lines.findIndex((line, index) => index > 0 && MODEL_CHATTER.test(line));
+  if (at < 0) return latex;
+  const kept = lines.slice(0, at).join("\n").trimEnd();
+  return kept.replace(/[\s.]/g, "") === "" ? latex : kept;
+}
+
+/**
  * O modelo que resolve o exercício em vez de transcrevê-lo (vol. 1, exercícios 181, 183 e 184).
  *
  * "Obtenha a equação da reta que passa pelo ponto (−2, 4)…" saía com a resolução embaixo — linhas

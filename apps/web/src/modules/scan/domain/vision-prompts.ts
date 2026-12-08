@@ -1,6 +1,8 @@
 import { algebraItemPrompt, algebraRespuestaPrompt, algebraTeoriaPrompt } from "./profiles/algebra-prompts";
 import { geometriaCajaPrompt, geometriaFichaPrompt, geometriaItemPrompt, geometriaTeoriaPrompt } from "./profiles/geometria-prompts";
 import { guidorizziFormulaPrompt, guidorizziItemPrompt, guidorizziRespostaPrompt, guidorizziTextoPrompt } from "./profiles/guidorizzi-prompts";
+import { stewartItemPrompt, stewartRespostaPrompt, stewartTeoriaPrompt } from "./profiles/stewart-prompts";
+import { larsonItemPrompt, larsonRespuestaPrompt, larsonTeoriaPrompt } from "./profiles/larson-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
 import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
@@ -21,6 +23,10 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "algebra-teoria": () => algebraTeoriaPrompt(),
   // As respostas do fim da Álgebra: um número de item e a resposta, curta, que a geometria não leu.
   "algebra-respuesta": algebraRespuestaPrompt,
+  // O Cálculo de Stewart: o item, a fórmula da teoria e a resposta do apêndice (português, vírgula decimal).
+  "stewart-item": stewartItemPrompt,
+  "stewart-teoria": () => stewartTeoriaPrompt(),
+  "stewart-resposta": stewartRespostaPrompt,
   // A Geometría: o trecho de teoria, o item solto (a leitura item a item, para reprocessar um só), a caixa de
   // exercícios inteira — de onde os itens saem separados pelos números — e a ficha do guia, sem respostas.
   // O Guidorizzi (cálculo): o item de exercício, o parágrafo com fórmula no meio, a conta em destaque e as respostas do fim.
@@ -32,6 +38,10 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "geometria-teoria": () => geometriaTeoriaPrompt(),
   "geometria-caja": geometriaCajaPrompt,
   "geometria-ficha": geometriaFichaPrompt,
+  // O Cálculo de Larson: o item, o trecho de teoria/exemplo e a resposta dos ímpares do fim do livro.
+  "larson-item": larsonItemPrompt,
+  "larson-teoria": () => larsonTeoriaPrompt(),
+  "larson-respuesta": larsonRespuestaPrompt,
 };
 
 export function visionPromptFor(key: unknown, number: string | null): string | undefined {

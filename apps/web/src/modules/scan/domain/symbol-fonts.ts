@@ -57,7 +57,7 @@ export type SpanTextDecoder = (fontName: string, text: string) => string | null;
  * de chave (`H20898`…`H20921`), o arco sobre três letras (`H6114`) e os polígonos pequenos
  * (`H17034`, `H17040`) não têm um caractere que os represente, e a visão os lê melhor.
  */
-const GLYPH: Readonly<Record<string, string>> = {
+export const GLYPH: Readonly<Record<string, string>> = {
   // Aritmética (MathematicalPi-One).
   H11001: "+",
   H11002: "−",

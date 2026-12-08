@@ -140,6 +140,24 @@ const SYMBOL_PI_FONT = /MathematicalPi/i;
 const ASCII = /[!-~]/g;
 
 /**
+ * O caractere que representa o glifo `H<n>` (ou `HS<n>`) da MathematicalPi, quando o pdf.js não acha Unicode
+ * para ele: o plano 15 da área privada (U+F0000 + n) para `H`, o plano 16 (U+100000 + n) para `HS`. Vem do
+ * leitor (`withGlyphNames`) e é lido pelo decodificador do perfil (`glyphNameOf`); sem decodificador, o
+ * `toTextSpan` o troca pelo marcador de ilegível.
+ */
+export const glyphNameChar = (special: boolean, n: number): string => String.fromCodePoint((special ? 0x100000 : 0xf0000) + n);
+
+/** O inverso de `glyphNameChar`: `H11005`, `HS33527`, ou `null` se o caractere não é um glifo nomeado. */
+export function glyphNameOf(char: string): string | null {
+  const cp = char.codePointAt(0) ?? 0;
+  if (cp >= 0x100000 && cp <= 0x10fffd) return `HS${cp - 0x100000}`;
+  if (cp >= 0xf0000 && cp <= 0xffffd) return `H${cp - 0xf0000}`;
+  return null;
+}
+
+const NAMED_GLYPH = /[\u{F0000}-\u{10FFFD}]/gu;
+
+/**
  * `decode` é o gancho `decodeSpanText` do perfil: quando devolve texto, ele decide o trecho (e o
  * ASCII-é-símbolo acima não se aplica, porque o decodificador já sabe o que cada código é); quando
  * devolve `null`, a fonte não é dele e o trecho segue o caminho de sempre.
@@ -147,7 +165,7 @@ const ASCII = /[!-~]/g;
 export function toTextSpan(raw: RawSpan, decode?: SpanTextDecoder): TextSpan {
   const traits = fontTraits(raw.fontName);
   const decoded = decode?.(raw.fontName, raw.text) ?? null;
-  const normalized = (decoded ?? raw.text).normalize("NFC").replace(NUL, NUL_STAND_IN);
+  const normalized = (decoded ?? raw.text).normalize("NFC").replace(NUL, NUL_STAND_IN).replace(NAMED_GLYPH, NUL_STAND_IN);
   const text =
     decoded === null && SYMBOL_PI_FONT.test(raw.fontName) ? normalized.replace(ASCII, NUL_STAND_IN) : normalized;
   const hanging = EXTENSION_FONT.test(traits.family);

@@ -33,8 +33,9 @@ const MATH_ONLY = words(`
   varsigma tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega
   mathbb mathcal mathrm mathbf mathit mathsf mathscr operatorname overline overrightarrow overleftarrow overleftrightarrow widehat widetilde hat bar vec tilde dot ddot
   left right big Big bigg Bigg binom stackrel overset underset displaystyle textstyle scriptstyle limits nolimits substack
-  sin cos tan cot sec csc log ln exp max min sup inf det gcd deg arg lg Pr mod bmod pmod
+  sin cos tan cot sec csc log ln exp max min sup inf det gcd deg arg lg Pr mod bmod pmod sinh cosh tanh coth iint iiint
   sen tg cotg cossec cosec arcsen arctg arccotg arcsin arccos arctan senh tgh cotgh mdc mmc
+  sinh cosh tanh coth iint iiint iiiint idotsint
   cancel xcancel bcancel colorcancel boxed phantom prime surd
   iint iiint iiiint idotsint underbrace overbrace mathring bigoplus bigotimes bigwedge bigvee biguplus bigsqcup bigodot
   sqcup sqcap uplus ominus odot oslash dagger ddagger triangleq hookrightarrow hookleftarrow rightleftharpoons leftrightharpoons
@@ -109,6 +110,41 @@ function mathMask(latex: string): boolean[] {
   return mask;
 }
 
+/**
+ * Matemática dentro de matemática: um `$0$` dentro do `\\begin{cases}`, um `$x$` dentro de `\\(…\\)`, um `\\(` dentro de
+ * `$…$`. O `$` de dentro fecha a matemática de fora, e o pdflatex para com "Missing $ inserted" — a visão faz isso ao
+ * pôr cada ramo da função por partes entre cifrões.
+ */
+function nestedMath(latex: string): string | null {
+  let mode: "none" | "dollar" | "paren" | "bracket" = "none";
+  let envDepth = 0;
+  for (let i = 0; i < latex.length; i++) {
+    const char = latex[i]!;
+    if (char === "\\") {
+      const rest = latex.slice(i);
+      const next = latex[i + 1] ?? "";
+      if (next === "(" || next === "[") {
+        if (mode !== "none" || envDepth > 0) return "matemática dentro de matemática";
+        mode = next === "(" ? "paren" : "bracket";
+      } else if (next === ")" && mode === "paren") mode = "none";
+      else if (next === "]" && mode === "bracket") mode = "none";
+      else {
+        const env = /^\\(begin|end)\{([A-Za-z*]+)\}/.exec(rest);
+        if (env && MATH_ENVIRONMENTS.has(env[2]!.replace(/\*$/, ""))) {
+          if (env[1] === "begin") envDepth++;
+          else if (envDepth > 0) envDepth--;
+        }
+      }
+      i++;
+      continue;
+    }
+    if (char !== "$") continue;
+    if (mode === "paren" || mode === "bracket" || envDepth > 0) return "matemática dentro de matemática";
+    mode = mode === "dollar" ? "none" : "dollar";
+  }
+  return null;
+}
+
 /** A repetição que não é conta: um `\quad` cinco mil vezes, a mesma linha de novo e de novo. */
 function degenerate(latex: string): string | null {
   const tokens = latex.match(/\\[A-Za-z]+|\\.|\S/g) ?? [];
@@ -173,7 +209,7 @@ export function latexProblem(latex: string): string | null {
     if (depth < 0) return "chave } sem abrir";
   }
   if (depth !== 0) return "chave { sem fechar";
-  const opened = (latex.match(/\\\[/g) ?? []).length + (latex.match(/\\\(/g) ?? []).length;
+  const opened = (latex.match(/(?<!\\)\\\[/g) ?? []).length + (latex.match(/\\\(/g) ?? []).length;
   const closed = (latex.match(/\\\]/g) ?? []).length + (latex.match(/\\\)/g) ?? []).length;
   if (opened !== closed) return "\\[ ou \\( sem fechar";
 
@@ -188,6 +224,9 @@ export function latexProblem(latex: string): string | null {
     else if (stack.pop() !== name) return `\\end{${name}} sem o \\begin certo`;
   }
   if (stack.length > 0) return `\\begin{${stack.at(-1)}} sem fechar`;
+
+  const nested = nestedMath(latex);
+  if (nested) return nested;
 
   const mask = mathMask(latex);
   for (const found of latex.matchAll(/\\([A-Za-z]+)/g)) {

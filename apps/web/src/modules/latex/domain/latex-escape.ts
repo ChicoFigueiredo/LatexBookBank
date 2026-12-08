@@ -80,6 +80,8 @@ const UNREADABLE_MARK = "\\fbox{?}";
  */
 export const UNICODE_MATH: Readonly<Record<string, string>> = {
   "−": "-",
+  "′": "'",
+  "″": "''",
   "≤": "\\leq",
   "≥": "\\geq",
   "≠": "\\neq",
@@ -117,6 +119,14 @@ export const UNICODE_MATH: Readonly<Record<string, string>> = {
   // O pdflatex não aceita estes no texto ("Unicode character √ not set up"): a camada de texto do
   // *Fundamentos* entrega a raiz, o ponto de produto, o perpendicular e as letras gregas soltos.
   "√": "\\surd",
+  // O primo e as derivadas parciais que a camada do Larson entrega soltos ("f′(c)", "∂f/∂x", "∇", "〈a, b〉").
+  "‴": "'''",
+  "∂": "\\partial",
+  "∇": "\\nabla",
+  "∆": "\\Delta",
+  "〈": "\\langle",
+  "〉": "\\rangle",
+  "ϵ": "\\epsilon",
   "⋅": "\\cdot",
   "⊥": "\\perp",
   α: "\\alpha",
@@ -178,6 +188,13 @@ export const UNICODE_MATH: Readonly<Record<string, string>> = {
   // O somatório e o produtório soltos na camada de texto (vols. 4 e 6).
   "∑": "\\sum",
   "∏": "\\prod",
+  // Os do *Cálculo* de Stewart (`stewart-symbols.ts`): derivada parcial, gradiente, ângulo, colchetes angulares, norma.
+  "∠": "\\angle",
+  "∓": "\\mp",
+  "⟨": "\\langle",
+  "⟩": "\\rangle",
+  "‖": "\\|",
+  ℛ: "\\mathcal{R}",
   // Índice e expoente em Unicode, da camada de texto ("log₃"): o pdflatex não os aceita. O ² e o ³
   // ficam de fora — o pdflatex os aceita no texto ("m²"), e é assim que o livro os escreve.
   ...Object.fromEntries([..."₀₁₂₃₄₅₆₇₈₉"].map((char, digit) => [char, `_{${digit}}`])),
