@@ -4,6 +4,8 @@ import path from "node:path";
 
 import type { NormalizedBox } from "@/shared/geometry/normalized-box";
 import { BlankRegionError, isBlankRegion, type OpenedPdf, type PdfDocumentOpener } from "@modules/scan/application/pdf-document";
+import { glyphNameChar } from "@modules/scan/domain/page";
+import { insertLost, lostGlyphs } from "./pdfjs-lost-glyphs";
 import type { Graphic, PagePixels, RawPage, RawSpan } from "@modules/scan/domain/page";
 import type * as NapiCanvas from "@napi-rs/canvas";
 import type * as PdfJsModule from "pdfjs-dist/legacy/build/pdf.mjs";
@@ -18,6 +20,8 @@ import type * as PdfJsModule from "pdfjs-dist/legacy/build/pdf.mjs";
  */
 
 type PdfJs = typeof PdfJsModule;
+
+const GLYPH_NAME = /^(HS?)(\d{3,6})$/;
 
 let pdfjsPromise: Promise<PdfJs> | null = null;
 
@@ -176,6 +180,26 @@ function mergeDrawings(drawings: Graphic[]): Graphic[] {
   return merged;
 }
 
+/**
+ * Troca o caractere que o pdf.js deu pelo nome do glifo, quando o nome não tem Unicode.
+ *
+ * A MathematicalPi do *Cálculo* de Stewart (Cengage, Acrobat Distiller) renumera os glifos **a cada
+ * objeto de fonte**: o código 3 é "=" num objeto, "+" noutro e "−" num terceiro, e a `/Differences` de
+ * cada objeto diz qual. O pdf.js não acha Unicode para `H11005` e devolve o próprio código ("\u0003"),
+ * e o código sozinho não diz o símbolo. O nome diz — e o nome de um glifo `H<n>` vira o caractere
+ * `glyphNameChar(n)`, que vale em qualquer objeto de fonte. Só o glifo sem Unicode é trocado.
+ */
+export function withGlyphNames(text: string, table: readonly (string | undefined)[] | null): string {
+  if (table === null) return text;
+  let out = "";
+  for (const char of text) {
+    const name = table[char.codePointAt(0) ?? -1];
+    const named = typeof name === "string" ? GLYPH_NAME.exec(name) : null;
+    out += named ? glyphNameChar(named[1] === "HS", Number(named[2])) : char;
+  }
+  return out;
+}
+
 export class PdfjsDocumentReader implements PdfDocumentOpener {
   async open(bytes: Uint8Array): Promise<OpenedPdf> {
     const pdfjs = await loadPdfJs();
@@ -186,6 +210,9 @@ export class PdfjsDocumentReader implements PdfDocumentOpener {
       ...(await nodeOptions()),
       disableFontFace: true,
       useSystemFonts: false,
+      // O `differences` da fonte (código → nome do glifo) só vem com as propriedades extras: é dele que
+      // sai o símbolo do livro cuja fonte renumera os glifos a cada objeto de fonte (Stewart, ADR 0019).
+      fontExtraProperties: true,
       verbosity: 0,
     });
     const doc = await task.promise;
@@ -215,6 +242,21 @@ export class PdfjsDocumentReader implements PdfDocumentOpener {
         return name;
       };
 
+      const glyphTables = new Map<string, readonly (string | undefined)[] | null>();
+      const glyphTableOf = (id: string): readonly (string | undefined)[] | null => {
+        const known = glyphTables.get(id);
+        if (known !== undefined) return known;
+        let table: readonly (string | undefined)[] | null = null;
+        try {
+          const font = page.commonObjs.get(id) as { differences?: unknown } | undefined;
+          if (Array.isArray(font?.differences)) table = font.differences as (string | undefined)[];
+        } catch {
+          // Fonte ainda não resolvida: sem tabela, o texto segue como o pdf.js o deu.
+        }
+        glyphTables.set(id, table);
+        return table;
+      };
+
       const spans: RawSpan[] = [];
       for (const item of content.items) {
         if (!("str" in item)) continue;
@@ -223,7 +265,7 @@ export class PdfjsDocumentReader implements PdfDocumentOpener {
         if (!Number.isFinite(size) || size <= 0) continue;
 
         spans.push({
-          text: item.str,
+          text: withGlyphNames(item.str, glyphTableOf(item.fontName)),
           x0: m[4],
           x1: m[4] + item.width * viewport.scale,
           baseline: m[5],
@@ -233,10 +275,13 @@ export class PdfjsDocumentReader implements PdfDocumentOpener {
         });
       }
 
+      // O glifo que o pdf.js tomou por espaço em branco (o "+" da MathematicalPi do Stewart) volta pela lista de operadores.
+      const lost = lostGlyphs({ ops, OPS: pdfjs.OPS as unknown as Record<string, number>, base, tableOf: glyphTableOf, nameOf: fontNameOf });
+
       const { graphics, pieces } = collectGraphics(pdfjs, ops, base, viewport.width, viewport.height);
       page.cleanup();
 
-      return { pageNumber, width: viewport.width, height: viewport.height, spans, graphics, pieces };
+      return { pageNumber, width: viewport.width, height: viewport.height, spans: lost.length > 0 ? insertLost(spans, lost) : spans, graphics, pieces };
     };
 
     /*

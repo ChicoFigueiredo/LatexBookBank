@@ -1,5 +1,6 @@
 import { algebraItemPrompt, algebraRespuestaPrompt, algebraTeoriaPrompt } from "./profiles/algebra-prompts";
 import { geometriaCajaPrompt, geometriaFichaPrompt, geometriaItemPrompt, geometriaTeoriaPrompt } from "./profiles/geometria-prompts";
+import { stewartItemPrompt, stewartRespostaPrompt, stewartTeoriaPrompt } from "./profiles/stewart-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
 import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
@@ -20,6 +21,10 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "algebra-teoria": () => algebraTeoriaPrompt(),
   // As respostas do fim da Álgebra: um número de item e a resposta, curta, que a geometria não leu.
   "algebra-respuesta": algebraRespuestaPrompt,
+  // O Cálculo de Stewart: o item, a fórmula da teoria e a resposta do apêndice (português, vírgula decimal).
+  "stewart-item": stewartItemPrompt,
+  "stewart-teoria": () => stewartTeoriaPrompt(),
+  "stewart-resposta": stewartRespostaPrompt,
   // A Geometría: o trecho de teoria, o item solto (a leitura item a item, para reprocessar um só), a caixa de
   // exercícios inteira — de onde os itens saem separados pelos números — e a ficha do guia, sem respostas.
   "geometria-item": geometriaItemPrompt,

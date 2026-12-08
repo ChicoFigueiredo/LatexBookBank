@@ -157,6 +157,12 @@ const MATH_MAP: Readonly<Record<string, string>> = {
   _: "\\_",
   "°": "^{\\circ}",
   "′": "'",
+  // O segundo, o terceiro e o expoente que a fonte de rótulos de gráfico entrega num caractere só (`stewart-symbols.ts`).
+  "″": "''",
+  "‴": "'''",
+  "¹": "^{1}",
+  "²": "^{2}",
+  "³": "^{3}",
   "√": "\\surd ",
   "∞": "\\infty ",
   "≅": "\\cong ",
@@ -900,6 +906,28 @@ function collapse(
       const { bar } = piece;
       const content = live.filter((g) => within(bar, g) && g.baseline - bar.y >= 0.25 * g.size && g.baseline - bar.y <= 1.3 * g.size);
       if (content.length === 0) return fail("collapse#1");
+      // O "√" da camada de texto encostado no começo do traço (o *Cálculo* de Stewart): o traço é o teto da raiz, e não uma
+      // linha por cima. O índice ("³√") é o glifo pequeno acima do "√".
+      const root = live.find((g) => g.ch === "√" && !content.includes(g) && Math.abs(g.x1 - bar.x0) <= 0.45 * S + 1.5 && g.baseline >= bar.y - 0.2 * S);
+      if (root) {
+        const index = live.filter((g) => !content.includes(g) && g !== root && g.size < 0.8 * S && centerOf(g) >= root.x0 - 3 && centerOf(g) <= root.x1 + 1 && g.baseline < root.baseline - 0.2 * S && g.baseline > root.baseline - 1.2 * S);
+        const inner = latexOfGroup([...content, ...spacesAmong(pool, content)], [], stats);
+        if (inner === null) return fail("collapse#2");
+        let marker = "";
+        if (index.length > 0) {
+          const idx = latexOfGroup(index, [], stats);
+          if (idx === null) return fail("collapse#7");
+          marker = idx.latex;
+        }
+        stats.boxes++;
+        const used = new Set<Glyph>([...content, ...spacesAmong(pool, content), root, ...index]);
+        const ready = readyGlyph(
+          [...content, root, ...index],
+          { latex: marker === "" ? `\\sqrt{${inner.latex}}` : `\\sqrt[${marker}]{${inner.latex}}`, plain: `${marker}√(${inner.plain})` },
+        );
+        pool = [...pool.filter((g) => !used.has(g)), ready];
+        continue;
+      }
       const body = latexOfGroup([...content, ...spacesAmong(pool, content)], [], stats);
       if (body === null) return fail("collapse#2");
       stats.boxes++;

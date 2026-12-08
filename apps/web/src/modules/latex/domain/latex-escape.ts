@@ -178,6 +178,15 @@ export const UNICODE_MATH: Readonly<Record<string, string>> = {
   // O somatório e o produtório soltos na camada de texto (vols. 4 e 6).
   "∑": "\\sum",
   "∏": "\\prod",
+  // Os do *Cálculo* de Stewart (`stewart-symbols.ts`): derivada parcial, gradiente, ângulo, colchetes angulares, norma.
+  "∂": "\\partial",
+  "∇": "\\nabla",
+  "∠": "\\angle",
+  "∓": "\\mp",
+  "⟨": "\\langle",
+  "⟩": "\\rangle",
+  "‖": "\\|",
+  ℛ: "\\mathcal{R}",
   // Índice e expoente em Unicode, da camada de texto ("log₃"): o pdflatex não os aceita. O ² e o ³
   // ficam de fora — o pdflatex os aceita no texto ("m²"), e é assim que o livro os escreve.
   ...Object.fromEntries([..."₀₁₂₃₄₅₆₇₈₉"].map((char, digit) => [char, `_{${digit}}`])),
