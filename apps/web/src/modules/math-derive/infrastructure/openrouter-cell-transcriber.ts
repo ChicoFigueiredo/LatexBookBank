@@ -60,7 +60,8 @@ export interface OpenRouterRequest {
   readonly body: Record<string, unknown>;
 }
 
-export const DEFAULT_MAX_TOKENS = 16_000;
+/** Os modelos que pensam gastam boa parte do teto raciocinando: 16 mil cortava o lote 9+10 e o item 18. */
+export const DEFAULT_MAX_TOKENS = 32_000;
 const MAX_ATTEMPTS = 3;
 
 export class OpenRouterCellTranscriber implements CellTranscriber {
