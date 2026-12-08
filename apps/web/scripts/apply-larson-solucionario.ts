@@ -159,6 +159,7 @@ function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitio
         try {
           result = await inner.recognize(request);
         } catch (second) {
+          appendFileSync(path.join(CACHE_DIR, "erros.jsonl"), `${JSON.stringify({ key: key.slice(0, 12), at: new Date().toISOString(), message: String(second instanceof Error ? second.message : second).slice(0, 300) })}\n`);
           throw new MathRecognitionError(second instanceof Error ? second.message : String(second), inner.id, second);
         }
       }
@@ -222,7 +223,18 @@ async function aprovar(runIds: string[]): Promise<Record<string, unknown>> {
   if (tomos.length === 0) throw new Error("aprovar pede --tomo1 e/ou --tomo2 (os livros que o Solucionario resolve)");
 
   for (const runId of runIds) {
-    const pending = (await store.listItems(runId)).filter((item) => !item.approvedAt && item.reviewState !== "APPROVED" && item.reviewState !== "REJECTED");
+    const open = (await store.listItems(runId)).filter((item) => !item.approvedAt && item.reviewState !== "APPROVED" && item.reviewState !== "REJECTED");
+    // O item que precisa da visão e não tem leitura (a nuvem falhou nele) NÃO entra: o texto da camada é só `\fbox{?}`.
+    const unread = open.filter((item) => item.needsMath && item.mathResult === null && item.reviewedLatex === null && item.reviewedText === null);
+    for (let start = 0; start < unread.length; start += 1000) {
+      await reviewScan({ store, newId: () => crypto.randomUUID() }, runId, { type: "reject", itemIds: unread.slice(start, start + 1000).map((item) => item.id) });
+    }
+    if (unread.length > 0) {
+      log(`execução ${runId.slice(0, 8)}: ${unread.length} itens sem leitura da visão ficam de fora (rejeitados); rode a leitura de novo para eles`);
+      report["semLeitura"] = [...((report["semLeitura"] as string[] | undefined) ?? []), ...unread.map((item) => item.key)];
+    }
+    const skip = new Set(unread.map((item) => item.id));
+    const pending = open.filter((item) => !skip.has(item.id));
     for (let start = 0; start < pending.length; start += 1000) {
       await reviewScan({ store, newId: () => crypto.randomUUID() }, runId, {
         type: "accept",

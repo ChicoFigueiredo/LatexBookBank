@@ -159,8 +159,9 @@ function safeBody(
  * O LaTeX que o caminho de sempre montou (o do Solucionario, de dois níveis), com as mesmas travas:
  * se não compila, entra o texto da camada — o `latex` do perfil, ou o decodificado, escapado.
  */
-export function guardedLatex(raw: string, item: ScanItem, figures: readonly ScanItem[]): ResolutionBody {
+export function guardedLatex(original: string, item: ScanItem, figures: readonly ScanItem[]): ResolutionBody {
   const problems: string[] = [];
+  const raw = repairLatex(original);
   const problem = latexProblem(raw);
   if (problem === null) return { latex: raw, problems, accepted: item.mathResult === null ? 0 : 1 };
   problems.push(`o LaTeX não compila (${problem}); entrou o texto da página`);
