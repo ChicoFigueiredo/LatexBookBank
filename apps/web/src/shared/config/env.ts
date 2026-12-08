@@ -116,6 +116,8 @@ export interface AppEnv {
   readonly mathDeriveAi: string | null;
   /** A profundidade do pensamento do Haiku: `low` ou `medium` (padrão). */
   readonly mathDeriveEffort: string | null;
+  /** O teto de tokens de saída por chamada (openrouter e openai); sem ele, o padrão do transcritor. */
+  readonly mathDeriveMaxTokens: number | null;
   /**
    * O Acervo de Células do Math Derive (o registro central na VPS do dono): a origem do serviço e a
    * chave do cliente `latexbookbank`. A chave vem direto de `MATH_ACERVO_KEY` ou de um arquivo
@@ -286,6 +288,7 @@ export function loadEnv(source: EnvSource = process.env): AppEnv {
     mathDeriveModel: get("MATH_DERIVE_MODEL"),
     mathDeriveAi: get("MATH_DERIVE_AI"),
     mathDeriveEffort: get("MATH_DERIVE_EFFORT"),
+    mathDeriveMaxTokens: positiveInteger(get("MATH_DERIVE_MAX_TOKENS")),
     mathAcervoUrl,
     mathAcervoKey: get("MATH_ACERVO_KEY"),
     mathAcervoKeyFile: get("MATH_ACERVO_KEY_FILE"),

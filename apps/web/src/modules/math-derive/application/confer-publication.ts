@@ -42,6 +42,8 @@ export interface ConferOptions {
   readonly batchChars?: number;
   /** Só os `n` primeiros itens (para ensaio rápido). */
   readonly limit?: number;
+  /** Chamadas à IA ao mesmo tempo (padrão 1). Só faz sentido na nuvem: a placa local atende uma de cada vez. */
+  readonly concurrency?: number;
   /** O que a revisão da transcrição recusou: as células saem de Conferida (nível Recusada). */
   readonly refusals?: ReviewRefusals;
   readonly onProgress?: (message: string) => void;
@@ -254,6 +256,7 @@ export async function transcribeBatches(
   publication: LoadedPublication,
   batches: readonly (readonly BuiltItem[])[],
   log: (message: string) => void = () => undefined,
+  concurrency = 1,
 ): Promise<Transcribed> {
   const problems: string[] = [];
   const cellsByItem = new Map<string, ItemCells>();
@@ -270,7 +273,7 @@ export async function transcribeBatches(
     if (outcome.refused) aiRefusals.push(...items.map((i) => i.id));
   };
   await lease.run(async () => {
-    for (const [index, batch] of batches.entries()) {
+    const doBatch = async (index: number, batch: readonly BuiltItem[]): Promise<void> => {
       const items = batch.map((b) => b.item);
       const outcome = await deps.transcriber.transcribe(items, publication.convention);
       track(items, outcome);
@@ -294,7 +297,16 @@ export async function transcribeBatches(
         }
       }
       log(`IA ${index + 1}/${batches.length}${outcome.cached ? " (cache)" : ""}: ${(outcome.elapsedMs / 1000).toFixed(1)} s`);
-    }
+    };
+    // Um balde de trabalhadores: cada um pega o próximo lote. Com 1, é a mesma ordem de sempre.
+    let next = 0;
+    const worker = async (): Promise<void> => {
+      while (next < batches.length) {
+        const index = next++;
+        await doBatch(index, batches[index] as readonly BuiltItem[]);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, batches.length)) }, worker));
   });
   return { cellsByItem, problems, aiCalls, aiCached, aiMs, aiUsage, aiRefusals };
 }
@@ -309,6 +321,7 @@ export async function conferPublication(deps: ConferDeps, options: ConferOptions
     publication,
     batches,
     log,
+    options.concurrency,
   );
 
   // Das células da IA às que vão ao motor, por capítulo: as definições valem dali para baixo.
