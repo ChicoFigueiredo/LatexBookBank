@@ -440,7 +440,7 @@ export function createMathPass(baseRecognizer: MathRecognitionProvider, model: s
           stopped = true;
           return;
         }
-        if (index > 0) await progress?.(index, targets.length);
+        if (index > 0) await serial(async () => progress?.(index, targets.length));
         try {
           // O livro de resoluções entrega à visão só as faixas que a geometria não explicou.
           const segments = visionSegments(item);
