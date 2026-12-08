@@ -99,6 +99,15 @@ export interface AppEnv {
   /** A profundidade do pensamento do Haiku: `low` ou `medium` (padrão). */
   readonly mathDeriveEffort: string | null;
   /**
+   * O Acervo de Células do Math Derive (o registro central na VPS do dono): a origem do serviço e a
+   * chave do cliente `latexbookbank`. A chave vem direto de `MATH_ACERVO_KEY` ou de um arquivo
+   * (`MATH_ACERVO_KEY_FILE`, lido por `readAcervoKey`); só o servidor a vê, nunca o browser, e ela
+   * não entra em log, erro nem relatório.
+   */
+  readonly mathAcervoUrl: string | null;
+  readonly mathAcervoKey: string | null;
+  readonly mathAcervoKeyFile: string | null;
+  /**
    * Qual instância é esta: `local` no uso de todo dia, `e2e` no servidor que o Playwright sobe.
    *
    * Existe para o E2E conferir, antes do primeiro teste, que está falando com o servidor dele —
@@ -192,6 +201,11 @@ export function loadEnv(source: EnvSource = process.env): AppEnv {
     problems.push("RENDERER_BASE_URL definido sem RENDERER_SECRET");
   }
 
+  const mathAcervoUrl = get("MATH_ACERVO_URL")?.replace(/\/+$/, "") ?? null;
+  if (mathAcervoUrl && !isHttpUrl(mathAcervoUrl)) {
+    problems.push("MATH_ACERVO_URL não é uma URL http(s)");
+  }
+
   const publicBaseUrl = get("PUBLIC_BASE_URL");
   if (publicBaseUrl && !isOrigin(publicBaseUrl)) {
     problems.push(
@@ -234,6 +248,9 @@ export function loadEnv(source: EnvSource = process.env): AppEnv {
     mathDeriveModel: get("MATH_DERIVE_MODEL"),
     mathDeriveAi: get("MATH_DERIVE_AI"),
     mathDeriveEffort: get("MATH_DERIVE_EFFORT"),
+    mathAcervoUrl,
+    mathAcervoKey: get("MATH_ACERVO_KEY"),
+    mathAcervoKeyFile: get("MATH_ACERVO_KEY_FILE"),
     instance: instance as AppInstance,
     backupDestination: get("BACKUP_DESTINATION"),
     // Valor inválido volta ao padrão, como sempre voltou: o intervalo só pinta o indicador.

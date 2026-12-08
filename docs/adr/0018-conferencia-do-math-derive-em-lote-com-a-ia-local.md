@@ -63,3 +63,24 @@ do texto dos livros à Anthropic. O Ollama continua como opção.
   casadas pela chave. As células a mais e as que faltam saem à parte, para o placar valer igual nos dois
   lados.
 - A chave da API fica fora do git e de qualquer log.
+
+## Revisão de 08/12/2026: as células vão ao Acervo de Células
+
+O dono decidiu que cada Célula Conferida e cada Célula Confirmada vai ao Acervo de Células do Math Derive
+(`POST /v1/registros`, ADR 0025 do Math Derive), além do PR por capítulo. Isso substitui, para o acervo, o
+"botão nasce desligado" acima: o envio liga com a chave do cliente `latexbookbank`, que fica no servidor.
+
+- A configuração é `MATH_ACERVO_URL` e `MATH_ACERVO_KEY` ou `MATH_ACERVO_KEY_FILE`. A chave não entra em log,
+  erro, relatório nem teste, e o módulo é `server-only` (`tests/acervo-key-boundary.test.ts`).
+- Há uma **fila de saída** no banco (`math_derive_acervo_envios`), por célula: pendente, enviada ou erro, com
+  a data e a versão que o acervo devolveu. Ela é amarrada ao `cell_id` do acervo (`lbb-` + a chave), não à
+  linha da célula, porque reconferir um item recria as células. Só se reenvia quando o hash do pedido (sem a
+  data) muda.
+- O lote (`--enviar-acervo`) manda por capítulo, em blocos de até 200, sem `apagar_ausentes`. Rede, 5xx e 429
+  repetem com espera exponencial; 413 divide o bloco; 400, 403, 404 e 422 não repetem e ficam no erro da
+  célula. `--reenviar-acervo` refaz só as pendentes e as sem mapeamento (`--incluir-recusadas` inclui as
+  recusadas).
+- `confirmarCelulas` marca a Confirmada e envia a questão na hora. Se o envio falha, a confirmação vale e a
+  célula fica pendente.
+- Coleção, livro e capítulo vêm do `livros/publicacoes.json` do Math Derive. Livro fora dele não é enviado:
+  as células ficam com o erro "livro sem mapeamento".

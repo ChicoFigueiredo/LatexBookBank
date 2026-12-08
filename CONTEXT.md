@@ -505,3 +505,11 @@ _Avoid_: confirmada, validada, aprovada
 A célula que uma pessoa aceitou no editor, com o livro aberto, tenha ou não batido com a resposta.
 Vale mais que a conferida.
 _Avoid_: conferida, revisada
+
+**Acervo de Células**:
+O registro central das células do Math Derive, na VPS do dono (`acervo.chicofigueiredo.com.br`). O LBB
+envia a ele cada Célula Conferida e cada Célula Confirmada, por uma **fila de saída** no banco: sem rede,
+a célula fica pendente e vai depois, e o pedido é idempotente. O acervo registra; quem manda é o
+notebook no repositório do Math Derive. O livro só é enviado se estiver no `publicacoes.json` do Math
+Derive.
+_Avoid_: banco do Math Derive, nuvem
