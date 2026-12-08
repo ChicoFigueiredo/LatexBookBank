@@ -41,6 +41,8 @@ export interface OpenRouterTranscriberOptions {
    */
   readonly openaiCompatible?: boolean;
   readonly maxTokens?: number;
+  /** O esforço de raciocínio que o OpenRouter repassa ao modelo (`reasoning.effort`); sem ele, o padrão do modelo. */
+  readonly reasoningEffort?: "low" | "medium" | "high";
   readonly timeoutMs?: number;
   readonly fetch?: typeof fetch;
   /** Espera entre tentativas (o teste troca por uma que não espera). */
@@ -88,7 +90,15 @@ export class OpenRouterCellTranscriber implements CellTranscriber {
     const userMessage = JSON.stringify(items.map(({ hash: _hash, ...rest }) => rest));
     const system = this.options.instructions + conventionAddendum(convention, "itens");
     const key = createHash("sha256")
-      .update(JSON.stringify(["openrouter", SCHEMA_VERSION, this.model, this.instructionsDigest, convention, userMessage]))
+      .update(JSON.stringify([
+          "openrouter",
+          SCHEMA_VERSION,
+          this.model,
+          ...(this.options.reasoningEffort ? [`reasoning:${this.options.reasoningEffort}`] : []),
+          this.instructionsDigest,
+          convention,
+          userMessage,
+        ]))
       .digest("hex");
     const systemContent = !this.options.openaiCompatible && /^anthropic\//.test(this.model)
       ? [{ type: "text", text: system, cache_control: { type: "ephemeral" } }]
@@ -107,6 +117,7 @@ export class OpenRouterCellTranscriber implements CellTranscriber {
           type: "json_schema",
           json_schema: { name: "celulas_math_derive", strict: true, schema: OUTPUT_FORMAT.schema },
         },
+        ...(this.options.reasoningEffort ? { reasoning: { effort: this.options.reasoningEffort } } : {}),
         ...(this.options.openaiCompatible ? {} : { provider: { require_parameters: true, data_collection: "deny" } }),
       },
     };

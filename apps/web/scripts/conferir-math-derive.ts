@@ -52,7 +52,8 @@ import { RodadaLivroEngine } from "../src/modules/math-derive/infrastructure/rod
  *     --max-tokens N      o teto de tokens de saída por chamada (openrouter e openai; padrão:
  *                         MATH_DERIVE_MAX_TOKENS, depois 32000). Com o llama-server o teto mais o
  *                         prompt cabem no contexto dele (-c)
- *     --esforco low|medium   a profundidade do pensamento do Haiku (padrão: MATH_DERIVE_EFFORT, depois medium)
+ *     --esforco low|medium   a profundidade do pensamento do Haiku (padrão: MATH_DERIVE_EFFORT, depois medium).
+ *                         No openrouter, só vale se vier na linha de comando: vira `reasoning.effort` do pedido
  *     --enviar-lote       manda os pedidos que o cache não tem pela Message Batches API (50% mais barata)
  *                         e imprime os ids dos lotes; não confere nada
  *     --coletar-lote ID[,ID]  espera o lote terminar e grava as respostas no cache; depois, rode sem
@@ -210,12 +211,18 @@ async function main(): Promise<void> {
       throw new Error("Sem OPENROUTER_API_KEY: ponha a chave em apps/web/.env.local (OPENROUTER_API_KEY=...).");
     }
     const configured = option(args, "--modelo") ?? env.mathDeriveModel;
+    const effortFlag = option(args, "--esforco");
+    if (effortFlag !== undefined && effortFlag !== "low" && effortFlag !== "medium" && effortFlag !== "high") {
+      throw new Error(`--esforco inválido: ${effortFlag} (low, medium ou high)`);
+    }
+    const openrouterEffort = effortFlag as "low" | "medium" | "high" | undefined;
     transcriber = new OpenRouterCellTranscriber({
       apiKey: apiKey.trim(),
       model: configured?.includes("/") ? configured : DEFAULT_OPENROUTER_MODEL,
       instructions,
       cacheDir: cacheDir ?? null,
       ...(maxTokens ? { maxTokens } : {}),
+      ...(openrouterEffort ? { reasoningEffort: openrouterEffort } : {}),
       ...(exportDir !== undefined ? { cacheOnly: true } : {}),
     });
   } else if (ai === "openai") {

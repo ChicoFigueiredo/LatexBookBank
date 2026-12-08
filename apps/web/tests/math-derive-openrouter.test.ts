@@ -136,6 +136,17 @@ describe("a IA pelo OpenRouter", () => {
     expect(typeof sent[1]?.body["messages"][0].content).toBe("string");
   });
 
+  it("o esforço de raciocínio vai no pedido e na chave do cache; sem ele, nada muda", () => {
+    const { fn } = fakeFetch(() => json({}));
+    const base = { apiKey: KEY, model: "qwen/qwen4-35b-a3b", instructions: "INSTRUÇÕES", cacheDir: null, fetch: fn } as const;
+    const items = [item("a.e1", "x")];
+    const plain = new OpenRouterCellTranscriber(base).prepare(items, BRAZILIAN_CONVENTION);
+    const low = new OpenRouterCellTranscriber({ ...base, reasoningEffort: "low" }).prepare(items, BRAZILIAN_CONVENTION);
+    expect(plain.body).not.toHaveProperty("reasoning");
+    expect(low.body["reasoning"]).toEqual({ effort: "low" });
+    expect(low.key).not.toBe(plain.key);
+  });
+
   it("lê o {itens}, o usage e o custo em dólares, e guarda tudo no cache sem a chave", async () => {
     const { sent, fn } = fakeFetch((s) => json(completion(JSON.parse(String(s.body.messages[1].content))[0].id)));
     const transcriber = make(fn);
