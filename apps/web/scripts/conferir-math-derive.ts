@@ -14,6 +14,10 @@ import {
 import type { CellTranscriber } from "../src/modules/math-derive/application/ports.ts";
 import { costOf, sumUsage } from "../src/modules/math-derive/domain/ai-cost.ts";
 import {
+  DEFAULT_OPENROUTER_MODEL,
+  OpenRouterCellTranscriber,
+} from "../src/modules/math-derive/infrastructure/openrouter-cell-transcriber.ts";
+import {
   AnthropicCellTranscriber,
   explainError,
   type Effort,
@@ -36,8 +40,9 @@ import { RodadaLivroEngine } from "../src/modules/math-derive/infrastructure/rod
  *     bun --conditions=react-server run scripts/conferir-math-derive.ts <publicationId> [opções]
  *
  *     --capitulo N        só o capítulo N do livro (1 = "I"); sem ele, o livro inteiro
- *     --ia anthropic|ollama  qual IA monta as células (padrão: MATH_DERIVE_AI, depois anthropic)
- *     --modelo M          o modelo (anthropic: claude-haiku-5-5; ollama: MATH_DERIVE_MODEL, depois AI_MODEL)
+ *     --ia openrouter|anthropic|ollama  qual IA monta as células (padrão: MATH_DERIVE_AI, depois openrouter)
+ *     --modelo M          o modelo (openrouter: padrão deepseek/deepseek-v4.1-flash-1017; anthropic:
+ *                         claude-haiku-5-5; ollama: MATH_DERIVE_MODEL, depois AI_MODEL)
  *     --esforco low|medium   a profundidade do pensamento do Haiku (padrão: MATH_DERIVE_EFFORT, depois medium)
  *     --enviar-lote       manda os pedidos que o cache não tem pela Message Batches API (50% mais barata)
  *                         e imprime os ids dos lotes; não confere nada
@@ -54,7 +59,10 @@ import { RodadaLivroEngine } from "../src/modules/math-derive/infrastructure/rod
  *     --relatorio ARQ     grava o relatório (JSON) neste arquivo
  *     --sem-pausa         (só ollama) não pausa os outros consumidores da IA local
  *
- * Com a Anthropic a Conferência NÃO usa a placa: não passa pelo gpu-turno.sh nem pausa o dag. A
+ * Com o OpenRouter a chave vem de OPENROUTER_API_KEY (apps/web/.env.local), nunca é impressa; o pedido
+ * exige provedor que aceite o JSON Schema e que não guarde nem treine com o texto dos livros.
+ *
+ * Com a Anthropic ou o OpenRouter a Conferência NÃO usa a placa: não passa pelo gpu-turno.sh nem pausa o dag. A
  * credencial vem de ANTHROPIC_API_KEY ou do perfil do `ant auth login`; nunca é impressa nem gravada.
  * O texto dos livros sai da máquina (o dono aceitou em 07/12/2026).
  *
@@ -81,15 +89,29 @@ async function main(): Promise<void> {
   if (!guard.allowed) throw new Error(`Recusado: ${guard.reason}`);
 
   if (env.mathDeriveDir === null) throw new Error("MATH_DERIVE_DIR não definido (a pasta do repositório do Math Derive).");
-  const ai = option(args, "--ia") ?? env.mathDeriveAi ?? "anthropic";
-  if (ai !== "anthropic" && ai !== "ollama") throw new Error(`--ia / MATH_DERIVE_AI inválido: ${ai} (anthropic ou ollama)`);
+  const ai = option(args, "--ia") ?? env.mathDeriveAi ?? "openrouter";
+  if (ai !== "openrouter" && ai !== "anthropic" && ai !== "ollama") {
+    throw new Error(`--ia / MATH_DERIVE_AI inválido: ${ai} (openrouter, anthropic ou ollama)`);
+  }
   const cacheDir = option(args, "--cache") ?? env.mathDeriveCacheDir;
   const instructions = await loadInstructions(env.mathDeriveDir);
 
   let transcriber: CellTranscriber;
   let anthropicTranscriber: AnthropicCellTranscriber | null = null;
   let client: Anthropic | null = null;
-  if (ai === "anthropic") {
+  if (ai === "openrouter") {
+    const apiKey = process.env["OPENROUTER_API_KEY"];
+    if (apiKey === undefined || apiKey.trim() === "") {
+      throw new Error("Sem OPENROUTER_API_KEY: ponha a chave em apps/web/.env.local (OPENROUTER_API_KEY=...).");
+    }
+    const configured = option(args, "--modelo") ?? env.mathDeriveModel;
+    transcriber = new OpenRouterCellTranscriber({
+      apiKey: apiKey.trim(),
+      model: configured?.includes("/") ? configured : DEFAULT_OPENROUTER_MODEL,
+      instructions,
+      cacheDir: cacheDir ?? null,
+    });
+  } else if (ai === "anthropic") {
     const effort = option(args, "--esforco") ?? env.mathDeriveEffort ?? "medium";
     if (effort !== "low" && effort !== "medium") throw new Error(`--esforco inválido: ${effort} (low ou medium)`);
     const configured = option(args, "--modelo") ?? env.mathDeriveModel;
@@ -189,7 +211,7 @@ async function main(): Promise<void> {
     `IA: ${report.aiCalls} chamadas (${report.aiCached} do cache), ${(report.aiMs / 1000).toFixed(0)} s · ` +
       `motor ${(report.engineMs / 1000).toFixed(0)} s · total ${(totalMs / 1000).toFixed(0)} s`,
   );
-  if (ai === "anthropic") {
+  if (ai !== "ollama") {
     const usage = sumUsage(report.aiUsage);
     const total = (batch: boolean | null): number | null => {
       let sum = 0;
@@ -218,8 +240,8 @@ async function main(): Promise<void> {
       const wave = Number(option(args, "--estimar-itens") ?? "20000");
       console.log(`custo real pelo usage: US$ ${cost.toFixed(4)} (US$ ${(cost / items).toFixed(5)} por item)`);
       console.log(
-        `estimativa para ${wave} itens: US$ ${((costDirect / items) * wave).toFixed(0)} em chamadas diretas, ` +
-          `US$ ${((costBatch / items) * wave).toFixed(0)} em lote`,
+        `estimativa para ${wave} itens: US$ ${((costDirect / items) * wave).toFixed(0)} em chamadas diretas` +
+          (ai === "anthropic" ? `, US$ ${((costBatch / items) * wave).toFixed(0)} em lote` : ""),
       );
     }
     if (report.aiRefusals.length > 0) console.log(`recusados pela IA: ${report.aiRefusals.join(", ")}`);

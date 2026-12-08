@@ -11,6 +11,10 @@ export interface TokenPrices {
 /** Haiku 5.5. Outro modelo precisa do próprio preço: não se chuta. */
 export const PRICES: Readonly<Record<string, TokenPrices>> = {
   "claude-haiku-5-5": { inputPerMillion: 0.1, outputPerMillion: 0.5 },
+  // Pelo OpenRouter (o custo real vem no `usage.cost`; isto serve de conferência e de estimativa).
+  "anthropic/claude-haiku-5.5": { inputPerMillion: 0.1, outputPerMillion: 0.5 },
+  "deepseek/deepseek-v4.1-flash-1017": { inputPerMillion: 0.02, outputPerMillion: 0.2 },
+  "z-ai/glm-5.3-flash": { inputPerMillion: 0.04, outputPerMillion: 0.078 },
 };
 
 export interface TokenUsage {
@@ -19,6 +23,7 @@ export interface TokenUsage {
   readonly cacheReadTokens: number;
   readonly cacheWriteTokens: number;
   readonly batch: boolean;
+  readonly costUsd?: number | null;
 }
 
 export const CACHE_WRITE_FACTOR = 1.25;
@@ -27,6 +32,7 @@ export const BATCH_FACTOR = 0.5;
 
 /** Em dólares; `null` quando não se sabe o preço do modelo. */
 export function costOf(model: string, usage: TokenUsage): number | null {
+  if (typeof usage.costUsd === "number" && !usage.batch) return usage.costUsd;
   const price = PRICES[model];
   if (price === undefined) return null;
   const input =

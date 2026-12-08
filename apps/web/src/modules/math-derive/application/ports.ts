@@ -20,6 +20,8 @@ export interface AiUsage {
   readonly cacheWriteTokens: number;
   /** Veio da Message Batches API (metade do preço). */
   readonly batch: boolean;
+  /** O custo em dólares que o provedor informou (OpenRouter: `usage.cost`); sem ele, calcula-se pela tabela de preços. */
+  readonly costUsd?: number | null;
 }
 
 export interface TranscribeOutcome {

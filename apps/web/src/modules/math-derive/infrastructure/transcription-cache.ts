@@ -38,6 +38,7 @@ function readUsage(raw: unknown): AiUsage | null {
     cacheReadTokens: n(u["cacheReadTokens"]),
     cacheWriteTokens: n(u["cacheWriteTokens"]),
     batch: u["batch"] === true,
+    ...(typeof u["costUsd"] === "number" ? { costUsd: u["costUsd"] } : {}),
   };
 }
 
