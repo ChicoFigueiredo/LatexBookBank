@@ -8,6 +8,9 @@ import { carryRecognition } from "../src/modules/scan/domain/carry-recognition.t
 import { isInProgress } from "../src/modules/scan/domain/scan-run.ts";
 import type { ScanItem } from "../src/modules/scan/domain/scan-item.ts";
 import { PrismaScanApproval } from "../src/modules/scan/infrastructure/prisma-scan-approval.ts";
+import { storageKeyOfAsset } from "../src/modules/scan/infrastructure/prisma-scan-store.ts";
+import { mathPassFromEnv } from "../src/modules/scan/infrastructure/scan-passes.ts";
+import { asStorageKey } from "@shared/ports/storage-provider";
 import { scanDeps } from "../src/modules/scan/infrastructure/scan-deps.ts";
 
 /**
@@ -64,6 +67,31 @@ if (mode === "apply") {
   const after = await deps.store.listItems(run.id);
   const stillNeed = after.filter((item) => item.needsMath && item.mathResult === null).length;
   console.log(`execução ${run.id}: ${fresh.length} itens; leituras devolvidas ${carry.carried}, sem item que as receba ${carry.dropped}; ainda sem leitura ${stillNeed}`);
+
+  // NUVEM=yes (só numa CÓPIA): o que o cache não cobre (o texto da camada mudou com o perfil novo) vai à visão, e só isso: a passada
+  // pula o item que já tem leitura. O cache novo, com tudo, sai em `<cache.json>.novo` (nunca sobrescreve o de entrada).
+  if (process.env["NUVEM"] === "yes" && stillNeed > 0) {
+    if (!/copia/.test(process.env["DATABASE_URL"] ?? "")) throw new Error("recuso: NUVEM=yes só numa cópia (DATABASE_URL sem 'copia')");
+    const math = mathPassFromEnv();
+    if (!math) throw new Error("sem visão no ambiente (AI_BASE_URL, AI_VISION_MODEL e a chave da nuvem)");
+    const current = (await deps.store.findRun(run.id))!;
+    const key = await storageKeyOfAsset(current.sourceAssetId);
+    if (!key) throw new Error("PDF fonte ausente");
+    const pdf = await deps.opener.open((await deps.storage.get(asStorageKey(key))).content);
+    const result = await math.run({
+      run: current,
+      items: await deps.store.listItems(run.id),
+      pdf,
+      policy: "auto",
+      save: (changes) => deps.store.saveItemChanges(run.id, changes),
+      cancelled: async () => false,
+    });
+    const rest = (await deps.store.listItems(run.id)).filter((item) => item.needsMath && item.mathResult === null).length;
+    console.log(`visão: ${result.calls} chamadas; ainda sem leitura ${rest}; avisos ${result.warnings.length}`);
+    const keep = (await deps.store.listItems(run.id)).filter((item) => item.mathResult !== null || Object.keys(item.metadata).some((k) => k.startsWith("structure")));
+    writeFileSync(`${file}.novo`, JSON.stringify(keep));
+    console.log(`${keep.length} leituras guardadas em ${file}.novo`);
+  }
 
   if (process.env["CONFIRM"] !== "yes") {
     console.log("ensaio: nada aprovado. Para aprovar, rode de novo com CONFIRM=yes.");
