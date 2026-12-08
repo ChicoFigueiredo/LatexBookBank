@@ -3,6 +3,7 @@ import "server-only";
 import { prisma } from "@infrastructure/database/sqlite/client";
 import { slugifyLibrary } from "@modules/workspaces/domain/library";
 import type {
+  LibraryActivitySummary,
   LibraryContents,
   LibraryRepository,
   LibrarySummary,
@@ -20,6 +21,45 @@ export class PrismaLibraryRepository implements LibraryRepository {
       select: SELECT,
     });
     return rows.map(toSummary);
+  }
+
+  /**
+   * Atividade = o maior entre `workspaces.updatedAt`, `publications.updatedAt` e
+   * `scan_runs.updatedAt` da biblioteca.
+   *
+   * Importar ou cadastrar um livro cria/atualiza a linha em `publications`; capturar e aprovar
+   * mexe em `scan_runs` (criação, andamento, estado `APPROVED`). As duas tabelas são pequenas (uma
+   * linha por livro e por captura) e `workspaceId` já está em ambas — dois `groupBy` baratos.
+   *
+   * `document_nodes` e `questions` ficam de fora de propósito: têm centenas de milhares de linhas,
+   * nenhum índice por `updatedAt`, e `Question` nem tem chave de biblioteca. Editar uma questão
+   * mexe só em `questions.updatedAt`, então não aparece aqui.
+   */
+  async listByActivity(): Promise<readonly LibraryActivitySummary[]> {
+    const [rows, livros, capturas] = await Promise.all([
+      prisma.workspace.findMany({ select: SELECT }),
+      prisma.publication.groupBy({ by: ["workspaceId"], _max: { updatedAt: true } }),
+      prisma.scanRun.groupBy({ by: ["workspaceId"], _max: { updatedAt: true } }),
+    ]);
+
+    const latest = new Map<string, Date>();
+    for (const group of [...livros, ...capturas]) {
+      const at = group._max.updatedAt;
+      const seen = latest.get(group.workspaceId);
+      if (at && (!seen || at > seen)) latest.set(group.workspaceId, at);
+    }
+
+    return rows
+      .map((row): LibraryActivitySummary => {
+        const own = row.updatedAt;
+        const nested = latest.get(row.id);
+        return { ...toSummary(row), lastActivityAt: nested && nested > own ? nested : own };
+      })
+      .sort(
+        (a, b) =>
+          b.lastActivityAt.getTime() - a.lastActivityAt.getTime() ||
+          a.name.localeCompare(b.name, "pt-BR"),
+      );
   }
 
   async findById(id: string): Promise<LibrarySummary | null> {

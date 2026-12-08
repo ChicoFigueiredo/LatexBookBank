@@ -91,6 +91,7 @@ const LIBRARY: LibrarySummary = {
 
 const libraries: LibraryRepository = {
   list: async () => [LIBRARY],
+  listByActivity: async () => [{ ...LIBRARY, lastActivityAt: LIBRARY.updatedAt }],
   findById: async (id) => (id === LIBRARY.id ? LIBRARY : null),
   findBySlug: async () => LIBRARY,
   listSlugs: async () => [LIBRARY.slug],
