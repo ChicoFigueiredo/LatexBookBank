@@ -80,6 +80,7 @@ const UNREADABLE_MARK = "\\fbox{?}";
  */
 export const UNICODE_MATH: Readonly<Record<string, string>> = {
   "−": "-",
+  "∝": "\\propto",
   "′": "'",
   "″": "''",
   "≤": "\\leq",
@@ -96,6 +97,10 @@ export const UNICODE_MATH: Readonly<Record<string, string>> = {
   "⊇": "\\supseteq",
   "∪": "\\cup",
   "∩": "\\cap",
+  // A diferença e a diferença simétrica dos *Schaum's Outline* (`schaum-symbols.ts`); o "⊈" do Schaum é o do Elon, mais abaixo.
+  "∖": "\\setminus",
+  "⊕": "\\oplus",
+  "⊉": "\\nsupseteq",
   "∅": "\\emptyset",
   "∀": "\\forall",
   "∃": "\\exists",
@@ -161,6 +166,8 @@ export const UNICODE_MATH: Readonly<Record<string, string>> = {
   // til de semelhança e de negação, o triângulo, "divide", o ℓ, a integral e as letras gregas que
   // a `Symbol` dá e que faltavam. Sem eles o `pdflatex` recusava o documento inteiro.
   "∼": "\\sim",
+  // O intervalo de classe fechado à esquerda ("4,00 ⊢ 8,00") dos livros de Estatística.
+  "⊢": "\\vdash",
   "∣": "\\mid",
   ℓ: "\\ell",
   "△": "\\triangle",
