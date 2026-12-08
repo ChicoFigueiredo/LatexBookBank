@@ -62,7 +62,13 @@ const BOOKS: Readonly<Record<string, Book>> = {
     label: "Morettin e Bussab",
   },
   salsa: { publicationId: "bdf96841-f343-412f-bd69-5042f9b547ef", profile: "book-salsa-estatistica-v1", label: "Salsa e outros" },
-  anpec: { publicationId: "1ef5cbe6-376e-43fc-93e3-c40b9ec4351a", profile: "book-anpec-estatistica-v1", label: "Questões ANPEC: Estatística" },
+  anpec: {
+    publicationId: "1ef5cbe6-376e-43fc-93e3-c40b9ec4351a",
+    profile: "book-anpec-estatistica-v1",
+    // As resoluções estão intercaladas com as questões: a varredura de respostas lê o livro todo.
+    answers: { profile: "book-anpec-estatistica-respostas-v1", pages: [1, 358] },
+    label: "Questões ANPEC: Estatística",
+  },
 };
 
 // ─── Argumentos ─────────────────────────────────────────────────────────────
