@@ -178,6 +178,7 @@ export const UNICODE_MATH: Readonly<Record<string, string>> = {
   // O P cursivo das partes de um conjunto, "𝒫(A)".
   "℘": "\\wp",
   "∴": "\\therefore",
+  "↦": "\\mapsto",
   "∫": "\\int",
   "↑": "\\uparrow",
   ι: "\\iota",
@@ -218,7 +219,14 @@ export const UNICODE_MATH: Readonly<Record<string, string>> = {
   ⁿ: "^{n}",
 };
 
-export const UNICODE_MATH_CHARS = new RegExp(`[${Object.keys(UNICODE_MATH).join("")}]`, "g");
+/** As letras cursivas "𝒜…𝒵" (as das fontes CMSY, `\mathcal`): as BMP (ℬ ℰ ℱ ℋ ℐ ℒ ℳ ℛ) e as de dois códigos (par substituto). */
+const SCRIPT_HOLES: Readonly<Record<string, string>> = { B: "ℬ", E: "ℰ", F: "ℱ", H: "ℋ", I: "ℐ", L: "ℒ", M: "ℳ", R: "ℛ" };
+export const scriptCapital = (letter: string): string => SCRIPT_HOLES[letter] ?? String.fromCodePoint(0x1d49c + letter.charCodeAt(0) - 65);
+for (const letter of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") (UNICODE_MATH as Record<string, string>)[scriptCapital(letter)] = `\\mathcal{${letter}}`;
+
+// As letras cursivas de dois códigos ficam de fora da classe (sem a flag `u` ela as partiria no meio): entram por alternância.
+const BMP_KEYS = Object.keys(UNICODE_MATH).filter((key) => key.length === 1);
+export const UNICODE_MATH_CHARS = new RegExp(`[${BMP_KEYS.join("")}]|\\ud835[\\udc9c-\\udcb5]`, "g");
 
 export const escapeLatexText = (text: string): string =>
   text
