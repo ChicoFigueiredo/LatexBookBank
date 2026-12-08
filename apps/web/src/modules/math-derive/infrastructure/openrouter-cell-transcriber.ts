@@ -6,7 +6,7 @@ import type { MathItem } from "../domain/item";
 import type { NumericConvention } from "../domain/numeric-convention";
 import type { AiUsage, CellTranscriber, TranscribeOutcome } from "../application/ports";
 import { conventionAddendum } from "./ollama-cell-transcriber";
-import { OUTPUT_FORMAT, unwrapItems } from "./structured-output";
+import { OUTPUT_FORMAT, SCHEMA_VERSION, unwrapItems } from "./structured-output";
 import { readCache, writeCache } from "./transcription-cache";
 
 /**
@@ -80,7 +80,7 @@ export class OpenRouterCellTranscriber implements CellTranscriber {
     const userMessage = JSON.stringify(items.map(({ hash: _hash, ...rest }) => rest));
     const system = this.options.instructions + conventionAddendum(convention, "itens");
     const key = createHash("sha256")
-      .update(JSON.stringify(["openrouter", this.model, this.instructionsDigest, convention, userMessage]))
+      .update(JSON.stringify(["openrouter", SCHEMA_VERSION, this.model, this.instructionsDigest, convention, userMessage]))
       .digest("hex");
     const systemContent = /^anthropic\//.test(this.model)
       ? [{ type: "text", text: system, cache_control: { type: "ephemeral" } }]
