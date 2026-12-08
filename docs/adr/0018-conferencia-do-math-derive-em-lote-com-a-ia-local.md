@@ -84,3 +84,24 @@ O dono decidiu que cada Célula Conferida e cada Célula Confirmada vai ao Acerv
   célula fica pendente.
 - Coleção, livro e capítulo vêm do `livros/publicacoes.json` do Math Derive. Livro fora dele não é enviado:
   as células ficam com o erro "livro sem mapeamento".
+
+## Revisão de 08/12/2026: a IA é o GLM-5.3 Flash pelo OpenRouter, abaixo do corte
+
+O dono achou a API da Anthropic cara e trocou para o OpenRouter. Nenhum modelo barato chegou a 115 das 128
+células com gabarito do FME vol. 1, cap. I:
+
+| Modelo | Placar | Custo estimado para 20 mil itens |
+|---|---|---|
+| `z-ai/glm-5.3-flash` | 110 | US$ 23 |
+| `google/gemma-4-31b-it` | 103 | US$ 7 |
+| `qwen/qwen4-35b-a3b` | 102 | US$ 8 |
+| `qwen/qwen3.8-flash` | 77 | US$ 39 |
+
+O Kimi K3.1 Pro ficaria perto de US$ 650. O Haiku não foi medido. **O dono escolheu o GLM mesmo assim.** A
+falta é de células não geradas, quase todas numa só questão de teoria com quantificadores, e não de Saída
+errada. Uma Célula Conferida só existe quando o motor bate com a Resposta do livro. Por isso, o que vai ao
+acervo continua certo; o que muda é que sobram mais divergências para uma pessoa olhar.
+
+- O GLM pensa muito: 8 itens do capítulo foram cortados pelo limite de saída e refeitos um a um. O cache de
+  prompt dele quase não pega.
+- O custo de um livro inteiro pode passar do limite de US$ 10 da chave; quem sobe o limite é o dono.
