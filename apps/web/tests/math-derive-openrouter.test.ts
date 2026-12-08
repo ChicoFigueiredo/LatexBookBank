@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { costOf } from "@modules/math-derive/domain/ai-cost";
 import type { MathItem } from "@modules/math-derive/domain/item";
 import { BRAZILIAN_CONVENTION } from "@modules/math-derive/domain/numeric-convention";
+import { OUTPUT_FORMAT } from "@modules/math-derive/infrastructure/structured-output";
 import { OpenRouterCellTranscriber } from "@modules/math-derive/infrastructure/openrouter-cell-transcriber";
 
 const KEY = "sk-or-chave-secreta-de-teste";
@@ -61,6 +62,26 @@ afterEach(async () => {
 
 const make = (fetchFn: typeof fetch, model = "deepseek/deepseek-v4.1-flash-1017", cacheDir: string | null = dir) =>
   new OpenRouterCellTranscriber({ apiKey: KEY, model, instructions: "INSTRUÇÕES", cacheDir, fetch: fetchFn, wait: async () => undefined });
+
+describe("o schema da saída estruturada", () => {
+  it("a célula de cálculo não pode omitir o esperado (null é a resposta de quem não tem)", () => {
+    const variants = OUTPUT_FORMAT.schema.properties.itens.items.properties.celulas.items.anyOf;
+    const calc = variants.find((v) => (v.properties.papel as unknown as { enum: readonly string[] }).enum[0] === "calculo");
+    expect(calc?.required).toEqual(["papel", "latex", "unicode", "esperado", "origem"]);
+    expect(JSON.stringify((calc?.properties as Record<string, unknown>)["esperado"])).toContain('"type":"null"');
+    // Cada papel é um objeto fechado: o modelo não inventa campo (como o "para" que apareceu num texto).
+    expect(variants.every((v) => v.additionalProperties === false)).toBe(true);
+    expect(variants.find((v) => (v.properties.papel as unknown as { enum: readonly string[] }).enum[0] === "texto")?.required).toEqual(["papel", "markdown"]);
+  });
+
+  it("o schema entra na chave do cache: mudar de versão não reaproveita resposta antiga", async () => {
+    const { fn } = fakeFetch(() => json({}));
+    const t = make(fn);
+    const request = t.prepare([item("a.e1", "x")], BRAZILIAN_CONVENTION);
+    expect(request.key).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(request.body["response_format"])).toContain('"required":["papel","latex","unicode","esperado","origem"]');
+  });
+});
 
 describe("a IA pelo OpenRouter", () => {
   it("pede o schema estrito, só provedor que o aceita e não guarda os dados, com a instrução primeiro", async () => {

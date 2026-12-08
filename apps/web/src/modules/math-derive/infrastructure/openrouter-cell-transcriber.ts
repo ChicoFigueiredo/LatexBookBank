@@ -6,7 +6,7 @@ import type { MathItem } from "../domain/item";
 import type { NumericConvention } from "../domain/numeric-convention";
 import type { AiUsage, CellTranscriber, TranscribeOutcome } from "../application/ports";
 import { conventionAddendum } from "./ollama-cell-transcriber";
-import { OUTPUT_FORMAT, unwrapItems } from "./structured-output";
+import { OUTPUT_FORMAT, SCHEMA_VERSION, unwrapItems } from "./structured-output";
 import { readCache, writeCache } from "./transcription-cache";
 
 /**
@@ -60,7 +60,8 @@ export interface OpenRouterRequest {
   readonly body: Record<string, unknown>;
 }
 
-export const DEFAULT_MAX_TOKENS = 16_000;
+/** Os modelos que pensam gastam boa parte do teto raciocinando: 16 mil cortava o lote 9+10 e o item 18. */
+export const DEFAULT_MAX_TOKENS = 32_000;
 const MAX_ATTEMPTS = 3;
 
 export class OpenRouterCellTranscriber implements CellTranscriber {
@@ -80,7 +81,7 @@ export class OpenRouterCellTranscriber implements CellTranscriber {
     const userMessage = JSON.stringify(items.map(({ hash: _hash, ...rest }) => rest));
     const system = this.options.instructions + conventionAddendum(convention, "itens");
     const key = createHash("sha256")
-      .update(JSON.stringify(["openrouter", this.model, this.instructionsDigest, convention, userMessage]))
+      .update(JSON.stringify(["openrouter", SCHEMA_VERSION, this.model, this.instructionsDigest, convention, userMessage]))
       .digest("hex");
     const systemContent = /^anthropic\//.test(this.model)
       ? [{ type: "text", text: system, cache_control: { type: "ephemeral" } }]

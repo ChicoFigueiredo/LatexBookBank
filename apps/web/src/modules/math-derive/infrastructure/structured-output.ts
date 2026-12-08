@@ -4,42 +4,82 @@
  */
 
 /**
- * O formato 2.3 em JSON Schema estrito. Toda a saída estruturada exige `additionalProperties: false`,
- * então as camadas livres do gráfico (`camadas`, `pontos`, `janela`) não cabem: o motor não as lê na
- * Conferência (a figura só é conferida por quem revisa), e Venn e flechas têm os campos próprios.
+ * A versão do schema entra na chave do cache em disco: mudou o schema, as respostas antigas não valem.
+ * 2: um objeto por papel, com os campos obrigatórios (na versão 1 tudo menos `papel` era opcional e o
+ * GLM devolvia a célula de cálculo só com `unicode`, sem `esperado`: o veredito virava `sem_gabarito`).
+ */
+export const SCHEMA_VERSION = 2;
+
+const text = { type: "string" } as const;
+
+const EXPECTED_SCHEMA = {
+  anyOf: [
+    { type: "null" },
+    {
+      type: "object",
+      properties: {
+        tipo: { type: "string", enum: ["verdade", "valor", "expressao", "nao_proposicao"] },
+        valor: text,
+        latex: text,
+      },
+      required: ["tipo"],
+      additionalProperties: false,
+    },
+  ],
+} as const;
+
+/**
+ * O formato 2.3 em JSON Schema estrito, um objeto por papel (`anyOf`). Toda a saída estruturada exige
+ * `additionalProperties: false`, então as camadas livres do gráfico (`camadas`, `pontos`, `janela`) não
+ * cabem: o motor não as lê na Conferência (a figura só é conferida por quem revisa). Na célula de
+ * cálculo `latex`, `unicode`, `esperado` (pode ser `null`) e `origem` são obrigatórios: o modelo não
+ * pode omitir o esperado sem dizer que não há.
  */
 const CELL_SCHEMA = {
-  type: "object",
-  properties: {
-    papel: { type: "string", enum: ["texto", "calculo", "grafico", "venn", "flechas"] },
-    markdown: { type: "string" },
-    latex: { type: "string" },
-    unicode: { type: "string" },
-    esperado: {
-      anyOf: [
-        { type: "null" },
-        {
-          type: "object",
-          properties: {
-            tipo: { type: "string", enum: ["verdade", "valor", "expressao", "nao_proposicao"] },
-            valor: { type: "string" },
-            latex: { type: "string" },
-          },
-          required: ["tipo"],
-          additionalProperties: false,
-        },
-      ],
+  anyOf: [
+    {
+      type: "object",
+      properties: { papel: { type: "string", enum: ["texto"] }, markdown: text, suspeita: text },
+      required: ["papel", "markdown"],
+      additionalProperties: false,
     },
-    origem: { type: "string" },
-    suspeita: { type: "string" },
-    conjuntos: { type: "array", items: { type: "string" } },
-    sombrear: { type: "string" },
-    de: { type: "string" },
-    para: { type: "string" },
-    relacao: { type: "string" },
-  },
-  required: ["papel"],
-  additionalProperties: false,
+    {
+      type: "object",
+      properties: {
+        papel: { type: "string", enum: ["calculo"] },
+        latex: text,
+        unicode: text,
+        esperado: EXPECTED_SCHEMA,
+        origem: text,
+        suspeita: text,
+      },
+      required: ["papel", "latex", "unicode", "esperado", "origem"],
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: { papel: { type: "string", enum: ["grafico"] }, suspeita: text },
+      required: ["papel"],
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: {
+        papel: { type: "string", enum: ["venn"] },
+        conjuntos: { type: "array", items: text },
+        sombrear: text,
+        suspeita: text,
+      },
+      required: ["papel", "conjuntos"],
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: { papel: { type: "string", enum: ["flechas"] }, de: text, para: text, relacao: text, suspeita: text },
+      required: ["papel"],
+      additionalProperties: false,
+    },
+  ],
 } as const;
 
 export const OUTPUT_FORMAT = {
