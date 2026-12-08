@@ -58,7 +58,7 @@ describe("o livro: capítulo, seção, exemplos e exercícios", () => {
     expect(prosa.latex).toContain("Quantas palavras");
     const conta = byKey.get("QUESTION:2.1:6")!;
     expect(conta.needsMath).toBe(true);
-    expect(conta.metadata["visionPrompt"]).toBe("estat-item");
+    expect(conta.metadata["visionPrompt"]).toBe("estat-mr-item");
   });
 
   it("nenhuma chave se repete", () => {
@@ -75,7 +75,7 @@ describe("as respostas do fim: uma página por bloco, lida inteira pela visão",
       expect(item.kind).toBe("ANSWER");
       expect(item.needsMath).toBe(true);
       expect(item.metadata["answerBlock"]).toBeDefined();
-      expect(item.metadata["visionPrompt"]).toBe("estat-resposta");
+      expect(item.metadata["visionPrompt"]).toBe("estat-mr-resposta");
     }
   });
 

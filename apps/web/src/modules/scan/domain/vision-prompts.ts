@@ -6,7 +6,7 @@ import { estatItemPrompt, estatRespostaPrompt, estatTeoriaPrompt } from "./profi
 import { stewartItemPrompt, stewartRespostaPrompt, stewartTeoriaPrompt } from "./profiles/stewart-prompts";
 import { estatPgExemploPrompt, estatPgItemPrompt, estatPgTextoPrompt } from "./profiles/estat-prompts-pinheiro-gujarati";
 import { larsonItemPrompt, larsonRespuestaPrompt, larsonTeoriaPrompt } from "./profiles/larson-prompts";
-import { estatItemPrompt, estatRespostaPrompt, estatRespostaRossPrompt, estatResolucaoPrompt, estatTeoriaPrompt } from "./profiles/estat-prompts";
+import { estatMrItemPrompt, estatMrRespostaPrompt, estatMrRespostaRossPrompt, estatMrResolucaoPrompt, estatMrTeoriaPrompt } from "./profiles/estat-prompts-morgado-ross";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
 import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
@@ -59,11 +59,11 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "estat-pg-texto": () => estatPgTextoPrompt(),
   "estat-pg-exemplo": () => estatPgExemploPrompt(),
   // Morgado e Ross (escaneados, com camada de OCR): o exercício, o trecho de teoria/exemplo, as respostas do fim e a solução.
-  "estat-item": estatItemPrompt,
-  "estat-teoria": () => estatTeoriaPrompt(),
-  "estat-resposta": () => estatRespostaPrompt(),
-  "estat-resposta-ross": () => estatRespostaRossPrompt(),
-  "estat-resolucao": estatResolucaoPrompt,
+  "estat-mr-item": estatMrItemPrompt,
+  "estat-mr-teoria": () => estatMrTeoriaPrompt(),
+  "estat-mr-resposta": () => estatMrRespostaPrompt(),
+  "estat-mr-resposta-ross": () => estatMrRespostaRossPrompt(),
+  "estat-mr-resolucao": estatMrResolucaoPrompt,
 };
 
 export function visionPromptFor(key: unknown, number: string | null): string | undefined {

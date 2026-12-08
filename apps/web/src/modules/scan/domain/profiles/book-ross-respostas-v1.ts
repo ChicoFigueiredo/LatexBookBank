@@ -2,7 +2,7 @@ import { toNormalizedBox } from "@/shared/geometry/normalized-box";
 
 import type { CaptureProfile, DraftItem } from "../capture-profile";
 import type { PageModel } from "../page";
-import { bodyLinesOf, blockRect } from "./estat-kit";
+import { bodyLinesOf, blockRect } from "./estat-kit-morgado-ross";
 import { semanticPrompt } from "./semantic-prompt";
 
 /**
@@ -13,7 +13,7 @@ import { semanticPrompt } from "./semantic-prompt";
  * (bloco P, `book-ross-v1`) selecionados, com a numeração recomeçando em cada capítulo, e a camada de OCR perde
  * as frações ("1.113" é 1/13) e até capítulos inteiros (os capítulos 1 e 2 estão na imagem e não na camada).
  * Por isso cada **página é um bloco** (`metadata.answerBlock`): a visão lê a página inteira (prompt
- * `estat-resposta-ross`, que escreve `Exercícios N.1` para o "CAPÍTULO N" e uma resposta por linha), e a aprovação
+ * `estat-mr-resposta-ross`, que escreve `Exercícios N.1` para o "CAPÍTULO N" e uma resposta por linha), e a aprovação
  * (`planAnswerApproval`) reparte a leitura pelo grupo `N.1` e pelo número, gravando na Resposta da questão
  * `QUESTION:<N>.1:<número>` do próprio livro.
  *
@@ -45,7 +45,7 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
       confidence: 0,
       confidenceParts: { pattern: 0.85, layout: 0.7 },
       evidence: [`respostas da p. ${page.pageNumber}: a visão lê o bloco inteiro e a aprovação o reparte por seção, número e letra`],
-      metadata: { answerGroup: "bloco", answerBlock: 1, answersTo: "QUESTION", visionPrompt: "estat-resposta-ross", captureNeedsVision: 1 },
+      metadata: { answerGroup: "bloco", answerBlock: 1, answersTo: "QUESTION", visionPrompt: "estat-mr-resposta-ross", captureNeedsVision: 1 },
       lines: [],
     });
   }

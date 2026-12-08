@@ -18,7 +18,7 @@ import type { Graphic, PagePixels } from "./page";
  * 5. devolve cada caixa como `drawing`, em pontos do PDF: o `figures.ts` do motor faz o resto (absorve o rótulo que o
  *    OCR leu, separa a legenda "Figura 1.2", recorta).
  *
- * Medido no Ross, sem figura inventada: ver `docs/adr/0021`.
+ * Medido no Ross, sem figura inventada: ver `docs/adr/0022`.
  */
 
 const BIG_MIN = 24;

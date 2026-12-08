@@ -2,7 +2,7 @@ import { toNormalizedBox } from "@/shared/geometry/normalized-box";
 
 import type { CaptureProfile, DraftItem } from "../capture-profile";
 import type { PageModel } from "../page";
-import { bodyLinesOf, blockRect } from "./estat-kit";
+import { bodyLinesOf, blockRect } from "./estat-kit-morgado-ross";
 import { semanticPrompt } from "./semantic-prompt";
 
 /**
@@ -12,7 +12,7 @@ import { semanticPrompt } from "./semantic-prompt";
  * O capítulo é uma lista corrida por seção ("Seção 2.1 / 1) 15 600; 2) 9 765 625; 6) a) 3864; b) 1567; …"), com
  * a numeração recomeçando em cada seção, o resultado de várias partes na mesma linha e a matemática ("Cn,p",
  * "2ⁿ", frações) que a camada de OCR devolve em pedaços soltos ("C„C22", "2"2-n"). Por isso cada **página é um
- * bloco** (`metadata.answerBlock`): a visão lê a página inteira (prompt `estat-resposta`, que escreve
+ * bloco** (`metadata.answerBlock`): a visão lê a página inteira (prompt `estat-mr-resposta`, que escreve
  * `Exercícios N.M` e uma resposta por linha, `número. resposta`), e a aprovação (`planAnswerApproval`) reparte a
  * leitura pela seção, pelo número e pela letra, gravando na Resposta da questão `QUESTION:<seção>:<número>`
  * (subquestão `…:<letra>`) do próprio livro.
@@ -45,7 +45,7 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
       confidence: 0,
       confidenceParts: { pattern: 0.85, layout: 0.7 },
       evidence: [`respostas da p. ${page.pageNumber}: a visão lê o bloco inteiro e a aprovação o reparte por seção, número e letra`],
-      metadata: { answerGroup: "bloco", answerBlock: 1, answersTo: "QUESTION", visionPrompt: "estat-resposta", captureNeedsVision: 1 },
+      metadata: { answerGroup: "bloco", answerBlock: 1, answersTo: "QUESTION", visionPrompt: "estat-mr-resposta", captureNeedsVision: 1 },
       lines: [],
     });
   }

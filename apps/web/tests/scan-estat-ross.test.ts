@@ -69,7 +69,7 @@ describe("o livro: capítulo, seções, exemplos e os três blocos de exercício
     expect(prosa.latex).toContain("Uma criança tem 12 blocos");
     const conta = byKey.get("QUESTION:1.1:24")!;
     expect(conta.needsMath).toBe(true);
-    expect(conta.metadata["visionPrompt"]).toBe("estat-item");
+    expect(conta.metadata["visionPrompt"]).toBe("estat-mr-item");
   });
 
   it("nenhuma chave se repete", () => {
@@ -84,7 +84,7 @@ describe("as respostas do fim: uma página por bloco, repartida por capítulo", 
     expect(items).toHaveLength(2);
     for (const item of items) {
       expect(item.kind).toBe("ANSWER");
-      expect(item.metadata["visionPrompt"]).toBe("estat-resposta-ross");
+      expect(item.metadata["visionPrompt"]).toBe("estat-mr-resposta-ross");
       expect(item.metadata["answerBlock"]).toBeDefined();
     }
   });

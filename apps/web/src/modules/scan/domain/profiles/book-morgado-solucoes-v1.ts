@@ -4,7 +4,7 @@ import { toNormalizedBox } from "@/shared/geometry/normalized-box";
 import type { CaptureProfile, DraftItem } from "../capture-profile";
 import type { PageModel, TextLine } from "../page";
 import type { ProposedRegion } from "../proposal";
-import { blockRect, bodyLinesOf, dehyphenate, flowText, mathSignals } from "./estat-kit";
+import { blockRect, bodyLinesOf, dehyphenate, flowText, mathSignals } from "./estat-kit-morgado-ross";
 import { semanticPrompt } from "./semantic-prompt";
 
 /**
@@ -150,7 +150,7 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
       ],
       metadata: {
         resolutionGroup: solution.group,
-        ...(needsMath ? { visionPrompt: "estat-resolucao", visionReasons: [...reasons] } : {}),
+        ...(needsMath ? { visionPrompt: "estat-mr-resolucao", visionReasons: [...reasons] } : {}),
       },
       lines: [],
     };

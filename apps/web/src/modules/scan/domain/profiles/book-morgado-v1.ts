@@ -3,7 +3,7 @@ import type { PageModel, TextLine } from "../page";
 import type { ScanKind } from "../proposal";
 import { stripAccents } from "../text";
 import { measureStyle, relativeSize } from "../typography";
-import { rekey, withVisionCriterion } from "./estat-kit";
+import { rekey, withVisionCriterion } from "./estat-kit-morgado-ross";
 import { semanticPrompt } from "./semantic-prompt";
 
 /**
@@ -17,7 +17,7 @@ import { semanticPrompt } from "./semantic-prompt";
  *
  * **A camada de OCR e a visão.** A camada acerta as palavras e erra a matemática ("f : A B" sem a seta, "h2m3" no
  * lugar de h₂m₃). O texto corrido sai da camada; o item que tem sinal de matemática (`mathSignals`, em
- * `estat-kit.ts`) vai à visão inteiro, com o prompt `estat-item` (exercício) ou `estat-teoria` (o resto).
+ * `estat-kit-morgado-ross.ts`) vai à visão inteiro, com o prompt `estat-mr-item` (exercício) ou `estat-mr-teoria` (o resto).
  *
  * **A chave estável** é a seção + o número: `QUESTION:<seção>:<número>` ("QUESTION:2.1:6"), e a letra da
  * subquestão depois dela ("QUESTION:2.1:6:a"; a subquestão nasce na aprovação, ADR 0012, e vira "2.1.6.a" no
@@ -314,7 +314,7 @@ export const bookMorgadoV1: CaptureProfile = {
       return null;
     });
     return keyed.map((draft) => {
-      const prompt = draft.kind === "EXERCISE" ? "estat-item" : "estat-teoria";
+      const prompt = draft.kind === "EXERCISE" ? "estat-mr-item" : "estat-mr-teoria";
       const withCriterion = withVisionCriterion(draft, prompt);
       return draft.kind === "EXERCISE_GROUP" && draft.number !== null
         ? { ...withCriterion, metadata: { ...withCriterion.metadata, exercise: draft.number } }

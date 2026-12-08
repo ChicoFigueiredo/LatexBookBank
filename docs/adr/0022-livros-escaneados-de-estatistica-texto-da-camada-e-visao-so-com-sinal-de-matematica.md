@@ -9,7 +9,7 @@ matemática: o título de capítulo em corpo grande às vezes não está na cama
 duas colunas vêm juntas ("4.1 Duas bolas… 4.9 Repita…") ou na ordem trocada.
 
 **Decidimos que o texto de cada item vem da camada quando ela basta, e a visão lê o item inteiro quando a camada
-tem sinal de matemática.** O critério é `mathSignals` (`profiles/estat-kit.ts`), aplicado ao texto achatado do item:
+tem sinal de matemática.** O critério é `mathSignals` (`profiles/estat-kit-morgado-ross.ts`), aplicado ao texto achatado do item:
 
 | sinal | exemplo |
 |---|---|
@@ -22,9 +22,9 @@ tem sinal de matemática.** O critério é `mathSignals` (`profiles/estat-kit.ts
 
 Não contam: ordinais (`2o`), intervalo de anos (`1687-1768`) e as palavras "a", "e", "o". Sem sinal, o item é só
 prosa: o `latex` é o texto da camada, dehifenizado e com os caracteres do LaTeX escapados, e o item não vai à visão
-(`needsMath` falso). Com sinal, `needsMath` é verdadeiro e o item leva `metadata.visionPrompt` (`estat-item` para
-exercício, `estat-teoria` para teoria, exemplo e conteúdo, `estat-resposta` e `estat-resposta-ross` para a página
-de respostas, `estat-resolucao` para a solução) e `metadata.visionReasons` (os sinais achados, para medir o critério).
+(`needsMath` falso). Com sinal, `needsMath` é verdadeiro e o item leva `metadata.visionPrompt` (`estat-mr-item` para
+exercício, `estat-mr-teoria` para teoria, exemplo e conteúdo, `estat-mr-resposta` e `estat-mr-resposta-ross` para a página
+de respostas, `estat-mr-resolucao` para a solução) e `metadata.visionReasons` (os sinais achados, para medir o critério).
 
 A alternativa, usada no FME, é mandar tudo à visão; ela reescreve o que a camada já tem exato e custa horas de
 placa a mais. A alternativa de montar o item por faixas de texto e imagem de fórmula (Guidorizzi, ADR 0020) não

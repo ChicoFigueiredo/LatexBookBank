@@ -4,7 +4,7 @@ import type { ScanKind } from "../proposal";
 import { stripAccents } from "../text";
 import { inkFigureGraphics } from "../ink-figures";
 import { measureStyle, relativeSize } from "../typography";
-import { rekey, withVisionCriterion } from "./estat-kit";
+import { rekey, withVisionCriterion } from "./estat-kit-morgado-ross";
 import { semanticPrompt } from "./semantic-prompt";
 
 /**
@@ -29,7 +29,7 @@ import { semanticPrompt } from "./semantic-prompt";
  * O bloco que a camada de OCR não leu como título (só "PROBLEMAS" aparece em todo capítulo) é achado pelo
  * recomeço da numeração: o `3.1` depois do `3.40` abre o bloco seguinte.
  *
- * A camada acerta as palavras e erra a matemática, e a visão lê o item que a camada não representa (`estat-kit.ts`).
+ * A camada acerta as palavras e erra a matemática, e a visão lê o item que a camada não representa (`estat-kit-morgado-ross.ts`).
  */
 
 const EXAMPLE = /^Exemplo\s+(\d{1,2})\s?([a-z])\b/i;
@@ -412,7 +412,7 @@ export const bookRossV1: CaptureProfile = {
       if (draft.kind === "ITEM") return parent !== null && draft.number !== null ? `${parent.key}:${draft.number}` : null;
       return null;
     });
-    return keyed.map((draft) => withVisionCriterion(draft, draft.kind === "EXERCISE" ? "estat-item" : "estat-teoria"));
+    return keyed.map((draft) => withVisionCriterion(draft, draft.kind === "EXERCISE" ? "estat-mr-item" : "estat-mr-teoria"));
   },
 
   isProtected(line, style) {

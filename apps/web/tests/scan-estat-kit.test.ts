@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { DraftItem } from "@modules/scan/domain/capture-profile";
 import { captureProfile } from "@modules/scan/domain/profiles";
 import { blockOf } from "@modules/scan/domain/profiles/book-ross-v1";
-import { dehyphenate, flowText, mathSignals, rekey, withVisionCriterion } from "@modules/scan/domain/profiles/estat-kit";
+import { dehyphenate, flowText, mathSignals, rekey, withVisionCriterion } from "@modules/scan/domain/profiles/estat-kit-morgado-ross";
 import { visionPromptFor } from "@modules/scan/domain/vision-prompts";
 
 /**
@@ -83,13 +83,13 @@ describe("rekey: a chave estável", () => {
 
 describe("withVisionCriterion", () => {
   it("prosa fica com o texto da camada; com sinal pede a visão e o prompt", () => {
-    const prosa = withVisionCriterion(draft("p", null, { text: "De quantos modos se arruma a fila?" }), "estat-item");
+    const prosa = withVisionCriterion(draft("p", null, { text: "De quantos modos se arruma a fila?" }), "estat-mr-item");
     expect(prosa.needsMath).toBe(false);
     expect(prosa.latex).toContain("De quantos modos");
-    const conta = withVisionCriterion(draft("q", null, { text: "Calcule n! quando n = 5." }), "estat-item");
+    const conta = withVisionCriterion(draft("q", null, { text: "Calcule n! quando n = 5." }), "estat-mr-item");
     expect(conta.needsMath).toBe(true);
     expect(conta.latex).toBeNull();
-    expect(conta.metadata["visionPrompt"]).toBe("estat-item");
+    expect(conta.metadata["visionPrompt"]).toBe("estat-mr-item");
   });
 });
 
@@ -98,7 +98,7 @@ describe("os perfis estão registrados e os prompts existem", () => {
     expect(captureProfile(id)).toBeDefined();
   });
 
-  it.each(["estat-item", "estat-teoria", "estat-resposta", "estat-resposta-ross", "estat-resolucao"])("prompt %s", (name) => {
+  it.each(["estat-mr-item", "estat-mr-teoria", "estat-mr-resposta", "estat-mr-resposta-ross", "estat-mr-resolucao"])("prompt %s", (name) => {
     expect(visionPromptFor(name, "3")).toMatch(/\S/);
   });
 });

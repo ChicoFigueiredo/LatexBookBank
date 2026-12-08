@@ -158,7 +158,7 @@ if (mode === "rodar") {
     await approve(run.id);
   }
 } else if (mode === "criterio") {
-  // Mede o critério de visão (ADR 0021): lê pela visão uma amostra dos itens que o critério MANDOU à visão e dos que NÃO mandou,
+  // Mede o critério de visão (ADR 0022): lê pela visão uma amostra dos itens que o critério MANDOU à visão e dos que NÃO mandou,
   // e guarda a leitura ao lado do texto da camada. `criterio <livro> <etapa> <saida.json> [--n 40]`.
   const [stageId, file] = rest;
   const stage = book.stages.find((entry) => entry.id === stageId);
@@ -185,7 +185,7 @@ if (mode === "rodar") {
   const pdf = await deps.opener.open(stored.content);
   const out: unknown[] = [];
   for (const item of chosen) {
-    const name = (item.metadata["visionPrompt"] as string | undefined) ?? (item.kind === "EXERCISE" ? "estat-item" : item.kind === "RESOLUTION" ? "estat-resolucao" : "estat-teoria");
+    const name = (item.metadata["visionPrompt"] as string | undefined) ?? (item.kind === "EXERCISE" ? "estat-mr-item" : item.kind === "RESOLUTION" ? "estat-mr-resolucao" : "estat-mr-teoria");
     const prompt = visionPromptFor(name, item.number);
     const started = Date.now();
     try {
