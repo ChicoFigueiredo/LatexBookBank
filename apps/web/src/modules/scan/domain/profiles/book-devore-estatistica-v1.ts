@@ -2,6 +2,7 @@ import type { AnchorMatch, CaptureProfile, DocumentZone, WalkContext } from "../
 import { decodeDevoreText } from "../estat-symbols";
 import type { Graphic, PageModel, TextLine } from "../page";
 import type { ScanKind } from "../proposal";
+import { splitBands, unshiftRegions } from "./estat-bands";
 import { firstBigText, refineEstat, skipZone, stripPrefix, withoutLines } from "./estat-kit-larson-devore";
 import { semanticPrompt } from "./semantic-prompt";
 
@@ -37,7 +38,7 @@ const SEEN = new WeakMap<object, Set<number>>();
 const chapterNumber = (context: WalkContext): string => context.open.find((element) => element.kind === "CHAPTER")?.number ?? "0";
 
 function prepare(pages: readonly PageModel[]): PageModel[] {
-  return withoutLines(pages, (line) => /\.qxd\b/.test(line.text) || (line.y0 < 42 && line.size <= 8.5));
+  return withoutLines(pages, (line) => /\.qxd\b/.test(line.text) || (line.y0 < 42 && line.size <= 8.5)).map(splitBands);
 }
 
 export function zonesOf(pages: readonly PageModel[]): DocumentZone[] {
@@ -240,7 +241,7 @@ export const bookDevoreEstatisticaV1: CaptureProfile = {
   refineDrafts(drafts, context) {
     const byPage = new Map<number, Graphic[]>();
     for (const g of context.full?.graphics ?? context.doc.graphics) (byPage.get(g.pageNumber) ?? byPage.set(g.pageNumber, []).get(g.pageNumber)!).push(g);
-    return refineEstat(drafts, context, {
+    return refineEstat(drafts.map(unshiftRegions), context, {
       profileId: "book-devore-estatistica-v1",
       visionItem: "estat-item",
       visionText: "estat-teoria",

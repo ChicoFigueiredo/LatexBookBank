@@ -2,6 +2,7 @@ import type { AnchorMatch, CaptureProfile, DocumentZone, WalkContext } from "../
 import { decodeLarsonEstatText } from "../estat-symbols";
 import type { Graphic, PageModel, TextLine } from "../page";
 import type { ProposedRegion, ScanKind } from "../proposal";
+import { splitBands } from "./estat-bands";
 import { firstBigText, refineEstat, skipZone, stripPrefix, withoutLines } from "./estat-kit-larson-devore";
 import { semanticPrompt } from "./semantic-prompt";
 
@@ -120,7 +121,11 @@ function prepare(pages: readonly PageModel[]): PageModel[] {
     if (/blogspot\.com/.test(line.text)) return true;
     return margins.get(page.pageNumber)?.has(line) === true;
   });
-  const ordered = clean.map(reorderContinuedColumn);
+  const ordered = clean.map((page) => {
+    const moved = reorderContinuedColumn(page);
+    if (moved !== page) return moved;
+    return splitBands(page);
+  });
   // O título de capítulo em duas linhas de 38 pt ("Correlação" / "e regressão"): a segunda, que começa em minúscula, vira parte da primeira.
   return ordered.map((page) => {
     const lines: TextLine[] = [];
