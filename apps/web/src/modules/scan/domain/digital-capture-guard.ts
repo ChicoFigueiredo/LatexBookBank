@@ -41,6 +41,8 @@ const DIGITAL_VISION_PROMPTS: ReadonlySet<string> = new Set([
   "estat-item",
   "estat-teoria",
   "estat-resposta",
+  "schaum-formula",
+  "schaum-item",
 ]);
 
 /**

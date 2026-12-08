@@ -33,6 +33,7 @@ import { bookMorgadoV1 } from "./book-morgado-v1";
 import { bookRossRespostasV1 } from "./book-ross-respostas-v1";
 import { bookRossSolucoesV1 } from "./book-ross-solucoes-v1";
 import { bookRossV1 } from "./book-ross-v1";
+import { bookSchaumV1 } from "./book-schaum-v1";
 import { bookV1 } from "./book-v1";
 import { examEnemV1 } from "./exam-enem-v1";
 import { examV1 } from "./exam-v1";
@@ -78,6 +79,7 @@ registerCaptureProfile(bookMorgadoSolucoesV1);
 registerCaptureProfile(bookRossV1);
 registerCaptureProfile(bookRossRespostasV1);
 registerCaptureProfile(bookRossSolucoesV1);
+registerCaptureProfile(bookSchaumV1);
 registerCaptureProfile(examV1);
 registerCaptureProfile(examEnemV1);
 

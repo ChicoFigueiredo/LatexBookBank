@@ -7,6 +7,7 @@ import { stewartItemPrompt, stewartRespostaPrompt, stewartTeoriaPrompt } from ".
 import { estatPgExemploPrompt, estatPgItemPrompt, estatPgTextoPrompt } from "./profiles/estat-prompts-pinheiro-gujarati";
 import { larsonItemPrompt, larsonRespuestaPrompt, larsonTeoriaPrompt } from "./profiles/larson-prompts";
 import { estatMrItemPrompt, estatMrRespostaPrompt, estatMrRespostaRossPrompt, estatMrResolucaoPrompt, estatMrTeoriaPrompt } from "./profiles/estat-prompts-morgado-ross";
+import { schaumFormulaPrompt, schaumItemPrompt } from "./profiles/schaum-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
 import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
@@ -64,6 +65,9 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "estat-mr-resposta": () => estatMrRespostaPrompt(),
   "estat-mr-resposta-ross": () => estatMrRespostaRossPrompt(),
   "estat-mr-resolucao": estatMrResolucaoPrompt,
+  // Os Schaum's Outline de probabilidade e estatística (inglês, ponto decimal): a faixa de fórmula e o item inteiro.
+  "schaum-formula": () => schaumFormulaPrompt(),
+  "schaum-item": schaumItemPrompt,
 };
 
 export function visionPromptFor(key: unknown, number: string | null): string | undefined {

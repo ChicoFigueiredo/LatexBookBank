@@ -602,8 +602,14 @@ function markBold(
  * figuras dela logo abaixo, na ordem do livro. Cada linha do gabarito é um item da resposta
  * ("a) …", "b) …"), e por isso as linhas viram parágrafos, e não uma frase corrida.
  */
-export function answerLatex(item: ScanItem, figures: readonly ScanItem[]): string {
-  const recognized = readyLatex(item);
+export function answerLatex(source: ScanItem, figures: readonly ScanItem[]): string {
+  /*
+    A resposta que o próprio perfil leu da camada de texto (`metadata.profileAnswer`, os *Schaum's Outline*, em que a
+    resposta é parte da varredura do livro): passa pelas travas do livro digital como a questão, e o LaTeX do perfil
+    vale quando a visão não leu — sem ele, o texto da camada escapado perderia a conta.
+  */
+  const item = source.metadata["profileAnswer"] === 1 ? guardBook(source).item : source;
+  const recognized = readyLatex(item) ?? (source.metadata["profileAnswer"] === 1 ? profileLatex(item) : null);
   const text =
     recognized !== null
       ? withoutLeadLabel(withLatexSymbols(recognized).trim(), item.originalLabel)
