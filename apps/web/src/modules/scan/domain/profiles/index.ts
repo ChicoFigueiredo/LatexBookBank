@@ -13,6 +13,8 @@ import { bookFmeResolucoesV1 } from "./book-fme-resolucoes-v1";
 import { bookFmeV1 } from "./book-fme-v1";
 import { bookStewartCalculoV1 } from "./book-stewart-calculo-v1";
 import { bookStewartCalculoRespostasV1 } from "./book-stewart-calculo-respostas-v1";
+import { bookGujaratiEconometriaV1 } from "./book-gujarati-econometria-v1";
+import { bookPinheiroEstatisticaV1 } from "./book-pinheiro-estatistica-v1";
 import { bookV1 } from "./book-v1";
 import { examEnemV1 } from "./exam-enem-v1";
 import { examV1 } from "./exam-v1";
@@ -36,6 +38,8 @@ registerCaptureProfile(bookStewartCalculoV1);
 registerCaptureProfile(bookStewartCalculoRespostasV1);
 registerCaptureProfile(bookLarsonCalculoV1);
 registerCaptureProfile(bookLarsonCalculoRespuestasV1);
+registerCaptureProfile(bookPinheiroEstatisticaV1);
+registerCaptureProfile(bookGujaratiEconometriaV1);
 registerCaptureProfile(examV1);
 registerCaptureProfile(examEnemV1);
 

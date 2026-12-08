@@ -2,6 +2,7 @@ import { algebraItemPrompt, algebraRespuestaPrompt, algebraTeoriaPrompt } from "
 import { geometriaCajaPrompt, geometriaFichaPrompt, geometriaItemPrompt, geometriaTeoriaPrompt } from "./profiles/geometria-prompts";
 import { guidorizziFormulaPrompt, guidorizziItemPrompt, guidorizziRespostaPrompt, guidorizziTextoPrompt } from "./profiles/guidorizzi-prompts";
 import { stewartItemPrompt, stewartRespostaPrompt, stewartTeoriaPrompt } from "./profiles/stewart-prompts";
+import { estatItemPrompt, estatTextoPrompt } from "./profiles/estat-prompts";
 import { larsonItemPrompt, larsonRespuestaPrompt, larsonTeoriaPrompt } from "./profiles/larson-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
@@ -42,6 +43,9 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "larson-item": larsonItemPrompt,
   "larson-teoria": () => larsonTeoriaPrompt(),
   "larson-respuesta": larsonRespuestaPrompt,
+  // Os livros de estatística (Pinheiro, Gujarati): o exercício (com a resolução, se houver) e o trecho de teoria ou exemplo.
+  "estat-item": estatItemPrompt,
+  "estat-texto": () => estatTextoPrompt(),
 };
 
 export function visionPromptFor(key: unknown, number: string | null): string | undefined {

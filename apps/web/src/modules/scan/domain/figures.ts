@@ -264,7 +264,7 @@ export function findFigures(input: FigureInput): readonly Figure[] {
       que está dentro é uma grade, a moldura é tabela, e engole tudo o que tem dentro — o
       cabeçalho também, que é longo demais para rótulo.
     */
-    const insideFrame = sameColumn.filter((line) => insideRatio(line, group.box) >= 0.6);
+    const insideFrame = sameColumn.filter((line) => insideRatio(line, group.box) >= 0.6 && !input.protect?.(line));
     if (insideFrame.length >= 3 && input.isTable?.(insideFrame.map((line) => line.id))) {
       figures.push({
         pageNumber: group.pageNumber,
