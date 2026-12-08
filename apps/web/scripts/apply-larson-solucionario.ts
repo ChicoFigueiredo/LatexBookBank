@@ -140,7 +140,7 @@ function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitio
       if (!ALLOW_AI || inner === null) {
         throw new Error(`leitura fora do cache (${key.slice(0, 12)}) e a IA não foi liberada (--ia): nada foi aprovado`);
       }
-      await waitCool();
+      if (process.env["AI_NO_THERMAL"] !== "1") await waitCool();
       const started = Date.now();
       let result;
       try {
@@ -148,7 +148,7 @@ function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitio
       } catch (error) {
         // Falha da IA não vira "sem leitura" em silêncio: tenta uma vez mais, e depois deixa o erro subir.
         await sleep(5000);
-        await waitCool();
+        if (process.env["AI_NO_THERMAL"] !== "1") await waitCool();
         try {
           result = await inner.recognize(request);
         } catch (second) {
