@@ -43,7 +43,7 @@ describe("o capítulo e as seções", () => {
     const content = items.filter((item) => item.kind === "CONTENT");
     expect(content.length).toBeGreaterThan(3);
     expect(content.some((item) => !item.needsMath && item.latex !== null)).toBe(true);
-    expect(content.some((item) => item.needsMath && item.latex === null && item.metadata["visionPrompt"] === "estat-texto")).toBe(true);
+    expect(content.some((item) => item.needsMath && item.latex === null && item.metadata["visionPrompt"] === "estat-pg-texto")).toBe(true);
   });
 });
 

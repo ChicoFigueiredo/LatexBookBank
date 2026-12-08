@@ -17,7 +17,7 @@ const COMMON = [
 ];
 
 /** O exercício: o rótulo, o enunciado e, nos exercícios resolvidos, a linha "SOLUÇÃO:" sozinha e a resolução. */
-export function estatItemPrompt(number: string | null): string {
+export function estatPgItemPrompt(number: string | null): string {
   const which = number === null ? "o exercício que começa no alto do recorte" : `o exercício de número ${number}`;
   return [
     "A imagem é o recorte de UM exercício de um livro de probabilidade, estatística ou econometria, em português. Nas bordas podem aparecer pedaços de exercícios vizinhos: ignore-os.",
@@ -27,7 +27,7 @@ export function estatItemPrompt(number: string | null): string {
 }
 
 /** O parágrafo de teoria ou de exemplo, com fórmula no meio da frase. */
-export function estatTextoPrompt(): string {
+export function estatPgTextoPrompt(): string {
   return [
     "A imagem é o recorte de UM trecho de um livro de probabilidade, estatística ou econometria, em português: prosa com fórmula no meio da frase, uma definição, um exemplo resolvido ou uma sequência de contas.",
     "Transcreva SOMENTE o que está no recorte, na ordem em que está impresso, em LaTeX. A prosa fica como texto, sem `$`; a conta em destaque fica numa linha própria.",
@@ -36,7 +36,7 @@ export function estatTextoPrompt(): string {
 }
 
 /** O exemplo resolvido (caixa com legenda lateral no Gujarati, bloco com sinal de fim no Pinheiro): a prosa, a conta e a tabela do exemplo. */
-export function estatExemploPrompt(): string {
+export function estatPgExemploPrompt(): string {
   return [
     "A imagem é o recorte de UM exemplo resolvido de um livro de probabilidade, estatística ou econometria, em português: um enunciado com dados, contas e a conclusão, às vezes com uma tabela de dados, uma figura ou uma legenda na lateral.",
     "Transcreva SOMENTE o que está no recorte, na ordem em que está impresso, em LaTeX. A prosa fica como texto, sem `$`; a conta em destaque fica numa linha própria. O texto da legenda lateral entra uma vez só, antes do corpo do exemplo.",

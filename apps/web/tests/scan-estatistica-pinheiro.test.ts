@@ -79,8 +79,8 @@ describe("os exercícios resolvidos e propostos", () => {
     const resolved = itemsOf("resolvidos").filter((item) => item.kind === "QUESTION");
     expect(resolved[0]!.needsMath).toBe(true);
     expect(resolved[0]!.latex).toBeNull();
-    expect(resolved[0]!.metadata["visionPrompt"]).toBe("estat-item");
-    expect(visionPromptFor("estat-item", "R1.1")).toMatch(/SOLUÇÃO/);
+    expect(resolved[0]!.metadata["visionPrompt"]).toBe("estat-pg-item");
+    expect(visionPromptFor("estat-pg-item", "R1.1")).toMatch(/SOLUÇÃO/);
     const prose = itemsOf("abertura").find((item) => item.kind === "CONTENT" && /^Nos cursos de Física/.test(item.text));
     // "v = 2gh" e "cm/seg2" têm expoente e fórmula: este parágrafo também vai à visão; já a prosa sem conta fica na camada.
     expect(prose!.needsMath).toBe(true);

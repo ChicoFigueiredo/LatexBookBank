@@ -233,7 +233,7 @@ export const bookPinheiroEstatisticaV1: CaptureProfile = {
       const page = draft.parentKey === null ? undefined : openers.get(draft.parentKey);
       return page === undefined || draft.pageNumber !== page;
     });
-    return applyVisionCriterion(cleaned, { item: "estat-item", teoria: "estat-texto", exemplo: "estat-exemplo" });
+    return applyVisionCriterion(cleaned, { item: "estat-pg-item", teoria: "estat-pg-texto", exemplo: "estat-pg-exemplo" });
   },
 
   buildSemanticPrompt: (input) =>

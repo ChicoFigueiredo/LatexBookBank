@@ -3,7 +3,7 @@
  * `book-pinheiro-estatistica-v1`) e a *Econometria Básica* (Gujarati e Porter, `book-gujarati-econometria-v1`).
  *
  *   DATABASE_URL=file:<banco> STORAGE_ROOT=<pasta> AI_BASE_URL=… AI_VISION_MODEL=… \
- *   bun --conditions=react-server run scripts/apply-estatistica.ts --livro pinheiro|gujarati|all \
+ *   bun --conditions=react-server run scripts/apply-estat-pinheiro-gujarati.ts --livro pinheiro|gujarati|all \
  *     [--etapa capturar|aprovar|tudo] [--sem-visao] [--ia | --contar] [--aplicar] [--cache <pasta>] [--saida <json>] [--paginas A-B]
  *
  * As publicações já estão importadas na biblioteca Estatística (e4b489a0…): este script NÃO importa nada, e usa os ids
@@ -19,7 +19,7 @@
  * depois de um backup, lendo só o cache (sem IA) — quem roda é o supervisor:
  *
  *   cd apps/web && DATABASE_URL=file:<banco real> STORAGE_ROOT=<storage real> \
- *     mise exec -- bun --conditions=react-server run scripts/apply-estatistica.ts --livro all --etapa tudo --aplicar \
+ *     mise exec -- bun --conditions=react-server run scripts/apply-estat-pinheiro-gujarati.ts --livro all --etapa tudo --aplicar \
  *     --cache /mnt/bak/LatexBookBank/ensaios/estatistica-cache
  */
 import { createHash } from "node:crypto";

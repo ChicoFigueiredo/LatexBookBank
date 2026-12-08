@@ -4,7 +4,7 @@ import { guidorizziFormulaPrompt, guidorizziItemPrompt, guidorizziRespostaPrompt
 import { elonItemPrompt, elonRespostaPrompt, elonTeoriaPrompt } from "./profiles/elon-prompts";
 import { estatItemPrompt, estatRespostaPrompt, estatTeoriaPrompt } from "./profiles/estat-prompts-larson-devore";
 import { stewartItemPrompt, stewartRespostaPrompt, stewartTeoriaPrompt } from "./profiles/stewart-prompts";
-import { estatExemploPrompt, estatItemPrompt, estatTextoPrompt } from "./profiles/estat-prompts";
+import { estatPgExemploPrompt, estatPgItemPrompt, estatPgTextoPrompt } from "./profiles/estat-prompts-pinheiro-gujarati";
 import { larsonItemPrompt, larsonRespuestaPrompt, larsonTeoriaPrompt } from "./profiles/larson-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
@@ -54,9 +54,9 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "larson-teoria": () => larsonTeoriaPrompt(),
   "larson-respuesta": larsonRespuestaPrompt,
   // Os livros de estatística (Pinheiro, Gujarati): o exercício (com a resolução, se houver) e o trecho de teoria ou exemplo.
-  "estat-item": estatItemPrompt,
-  "estat-texto": () => estatTextoPrompt(),
-  "estat-exemplo": () => estatExemploPrompt(),
+  "estat-pg-item": estatPgItemPrompt,
+  "estat-pg-texto": () => estatPgTextoPrompt(),
+  "estat-pg-exemplo": () => estatPgExemploPrompt(),
 };
 
 export function visionPromptFor(key: unknown, number: string | null): string | undefined {
