@@ -16,6 +16,26 @@ describe("configuração de ambiente", () => {
     expect(env.calibreLibraryRoot).toBeNull();
   });
 
+  it("os ajustes da IA remota valem o comportamento de sempre quando não há nada configurado", () => {
+    expect(loadEnv(base).aiTuning).toEqual({ concurrency: 1, saveBatch: 1, retryMax: 6, extraBody: null, costLog: null, itemLog: null });
+  });
+
+  it("lê os ajustes da IA remota, limita o pool a 64 e recusa corpo extra que não é objeto JSON", () => {
+    const tuning = loadEnv({
+      ...base,
+      AI_CONCURRENCY: "200",
+      AI_SAVE_BATCH: "25",
+      AI_RETRY_MAX: "0",
+      AI_EXTRA_BODY: '{"provider":{"data_collection":"deny"}}',
+      AI_COST_LOG: "/tmp/custo.jsonl",
+    }).aiTuning;
+
+    expect(tuning).toMatchObject({ concurrency: 64, saveBatch: 25, retryMax: 0, costLog: "/tmp/custo.jsonl" });
+    expect(tuning.extraBody).toEqual({ provider: { data_collection: "deny" } });
+    expect(() => loadEnv({ ...base, AI_EXTRA_BODY: "[1]" })).toThrow(/AI_EXTRA_BODY/);
+    expect(() => loadEnv({ ...base, AI_EXTRA_BODY: "{" })).toThrow(/AI_EXTRA_BODY/);
+  });
+
   it("lê a pasta da biblioteca Calibre", () => {
     // Endereço de máquina, e a máquina muda: o acervo já saiu de `/mnt/t` para `/mnt/bak`, e o
     // Calibre para `/mnt/e/Livros`. Consertar isso é uma linha de configuração, não um commit.

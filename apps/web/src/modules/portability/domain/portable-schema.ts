@@ -219,6 +219,12 @@ export interface PortablePublication {
   readonly otherIdentifier: string | null;
   readonly edition: string | null;
   readonly editionYear: number | null;
+  /**
+   * A Convenção numérica do livro (ADR 0018): o separador decimal e o de milhar. Não é derivável do
+   * texto, e a Conferência do Math Derive traduz os números do livro por ela.
+   */
+  readonly decimalSeparator?: string;
+  readonly thousandsSeparator?: string;
   /** ISO 8601. */
   readonly publicationDate: string | null;
   readonly language: string | null;

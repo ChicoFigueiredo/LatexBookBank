@@ -220,3 +220,66 @@ describe("o contador de chamadas da matemática", () => {
     expect(outcome.counters).toEqual({ mathCalls: 42 });
   });
 });
+
+describe("a passada com pedidos em paralelo (nuvem)", () => {
+  const many = Array.from({ length: 12 }, (_, index) => item(`i${index}`, 1 + (index % 6), 0.1 + (index % 3) * 0.2));
+
+  it("lê todos os itens, com vários em voo ao mesmo tempo, e grava cada um uma vez", async () => {
+    const { pdf } = fakePdf();
+    let inFlight = 0;
+    let peak = 0;
+    const slow: MathRecognitionProvider = {
+      id: "fake-vision",
+      recognize: async (request) => {
+        inFlight += 1;
+        peak = Math.max(peak, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        inFlight -= 1;
+        return recognizer.recognize(request);
+      },
+    };
+    const savedIds: string[] = [];
+
+    const result = await createMathPass(slow, "m", { concurrency: 4 }).run({
+      run,
+      items: many,
+      pdf,
+      policy: "auto",
+      save: async (changes) => {
+        savedIds.push(...changes.upserts.map((saved) => saved.id));
+      },
+      cancelled: never,
+    });
+
+    expect(result.calls).toBe(12);
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(4);
+    expect([...savedIds].sort()).toEqual(many.map((entry) => entry.id).sort());
+  });
+
+  it("grava em lote: poucas gravações, nenhum item perdido, e o contador acompanha", async () => {
+    const { pdf } = fakePdf();
+    const batches: number[] = [];
+    const read: number[] = [];
+    const tallied: number[] = [];
+
+    await createMathPass(recognizer, "m", { concurrency: 3, saveBatch: 5, onItemRead: (page) => read.push(page) }).run({
+      run,
+      items: many,
+      pdf,
+      policy: "auto",
+      save: async (changes) => {
+        batches.push(changes.upserts.length);
+      },
+      cancelled: never,
+      tally: async (calls) => {
+        tallied.push(calls);
+      },
+    });
+
+    expect(batches.reduce((sum, size) => sum + size, 0)).toBe(12);
+    expect(batches.length).toBeLessThan(12);
+    expect(read).toHaveLength(12);
+    expect(tallied.at(-1)).toBe(12);
+  });
+});

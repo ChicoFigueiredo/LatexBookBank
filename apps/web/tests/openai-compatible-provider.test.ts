@@ -263,6 +263,46 @@ describe("execução", () => {
     ).rejects.toThrow(/HTTP 429/);
   });
 
+  it("com `retryMax`, o 429 de um endpoint remoto espera e tenta de novo; sem ele, o erro chega na hora", async () => {
+    vi.useFakeTimers();
+    try {
+      let attempts = 0;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() => {
+          attempts += 1;
+          return Promise.resolve(
+            attempts === 1
+              ? new Response("devagar", { status: 429, headers: { "retry-after": "1" } })
+              : new Response(JSON.stringify(TEXT_COMPLETION), { status: 200 }),
+          );
+        }),
+      );
+
+      const pending = new OpenAiCompatibleProvider({ ...OPENROUTER, retryMax: 2 }).run({
+        model: "m",
+        messages: [{ role: "user", content: "oi" }],
+      });
+      await vi.advanceTimersByTimeAsync(3_000);
+
+      await expect(pending).resolves.toMatchObject({ text: expect.stringContaining("alternativa") });
+      expect(attempts).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("`extraBody` entra no corpo do pedido (OpenRouter: provider.data_collection)", async () => {
+    const calls = stubFetch(TEXT_COMPLETION);
+
+    await new OpenAiCompatibleProvider({ ...OPENROUTER, extraBody: { provider: { data_collection: "deny" } } }).run({
+      model: "m",
+      messages: [{ role: "user", content: "oi" }],
+    });
+
+    expect(JSON.parse(String(calls[0]!.init.body))).toMatchObject({ model: "m", provider: { data_collection: "deny" } });
+  });
+
   it("falha de rede vira erro com o endereço, não um `TypeError: fetch failed`", async () => {
     vi.stubGlobal(
       "fetch",
