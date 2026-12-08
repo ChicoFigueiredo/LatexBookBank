@@ -443,6 +443,15 @@ export function createMathPass(baseRecognizer: MathRecognitionProvider, model: s
         queue = result.catch(() => undefined);
         return result;
       };
+      // Gravação em lote (`AI_SAVE_BATCH`, padrão 1 = item a item): num disco lento, cada gravação é uma espera; o lote paga uma só.
+      const batchSize = Math.max(1, Number.parseInt(process.env["AI_SAVE_BATCH"] ?? "1", 10) || 1);
+      const unsaved: ScanItem[] = [];
+      const flushSaves = () =>
+        serial(async () => {
+          const upserts = unsaved.splice(0);
+          if (upserts.length > 0) await save({ upserts, deletedIds: [] });
+          if (batchSize > 1) await tally?.(calls);
+        });
       const worker = async (): Promise<void> => {
         while (!stopped) {
         const index = cursor++;
@@ -478,7 +487,8 @@ export function createMathPass(baseRecognizer: MathRecognitionProvider, model: s
           const metadata = isBoxGroup(item) ? Object.fromEntries(Object.entries(item.metadata).filter(([key]) => key !== "boxReconciled")) : item.metadata;
           const saved = { ...item, metadata, mathResult, reviewState, diagnostic: diagnosticAfter(item, mathResult.latex) };
           latest.set(item.id, saved);
-          await serial(() => save({ upserts: [saved], deletedIds: [] }));
+          unsaved.push(saved);
+          if (unsaved.length >= batchSize) await flushSaves();
           logItemDone(item.pageNumber);
         } catch (error) {
           // Cancelado na pausa térmica: o item fica como estava (sem LaTeX, sem aviso) e a passada acaba.
@@ -496,10 +506,14 @@ export function createMathPass(baseRecognizer: MathRecognitionProvider, model: s
           warnings.push(`${item.originalLabel ?? item.kind} (p. ${item.pageNumber}): ${error.message}`);
         }
         // O contador vai ao banco a cada item: parar no meio da passada não pode zerá-lo.
-        await serial(async () => tally?.(calls));
+        if (batchSize === 1) await serial(async () => tally?.(calls));
         }
       };
-      await Promise.all(Array.from({ length: Math.min(concurrency, targets.length) }, worker));
+      try {
+        await Promise.all(Array.from({ length: Math.min(concurrency, targets.length) }, worker));
+      } finally {
+        await flushSaves();
+      }
 
       /*
         As caixas lidas inteiras viram questões: a leitura é repartida pelos números, a trava corta o que passou
