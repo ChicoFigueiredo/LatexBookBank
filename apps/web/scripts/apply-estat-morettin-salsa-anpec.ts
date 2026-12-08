@@ -2,7 +2,7 @@
  * Captura e aprova os livros da biblioteca **Estatística** com os perfis `book-*-estatistica-*`.
  *
  *   DATABASE_URL=file:<banco> STORAGE_ROOT=<pasta> AI_BASE_URL=… AI_VISION_MODEL=… \
- *   bun --conditions=react-server run scripts/apply-estatistica.ts --livro morettin|salsa|anpec [--respostas]
+ *   bun --conditions=react-server run scripts/apply-estat-morettin-salsa-anpec.ts --livro morettin|salsa|anpec [--respostas]
  *     [--etapa capturar|aprovar|tudo] [--paginas A-B] [--sem-visao | --ia | --contar] [--aplicar] [--cache <pasta>] [--saida <json>]
  *
  * As publicações (PDF digital já importado do Calibre) existem no banco; o script não importa nada:
@@ -20,7 +20,7 @@
  * depois de um backup, lendo só o cache (sem IA):
  *
  *   cd apps/web && DATABASE_URL=file:<banco real> STORAGE_ROOT=<storage real> mise exec -- bun --conditions=react-server \
- *     run scripts/apply-estatistica.ts --livro morettin --etapa tudo --aplicar --cache /mnt/bak/LatexBookBank/ensaios/estatistica-cache
+ *     run scripts/apply-estat-morettin-salsa-anpec.ts --livro morettin --etapa tudo --aplicar --cache /mnt/bak/LatexBookBank/ensaios/estatistica-cache
  *   (e de novo com --respostas, depois que o livro está aprovado)
  */
 import { createHash } from "node:crypto";
