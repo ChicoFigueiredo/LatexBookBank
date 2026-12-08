@@ -148,9 +148,9 @@ async function apply(): Promise<void> {
     }
 
     const fresh = await store.listItems(run.id);
-    const carried = carryRecognition(entry.items, fresh);
+    const carried = carryRecognition(entry.items, fresh, { byRegions: true });
     if (carried.changed.length > 0) await store.saveItemChanges(run.id, { upserts: [...carried.changed], deletedIds: [] });
-    console.log(`leituras devolvidas: ${carried.carried}; sem item que as receba (voltariam à visão): ${carried.dropped}`);
+    console.log(`leituras devolvidas: ${carried.carried} (${carried.byRegion} pelo recorte, porque a chave ou a camada de texto mudou); sem item que as receba (voltariam à visão): ${carried.dropped}`);
 
     const items = await store.listItems(run.id);
     const pending = items.filter((item) => !item.approvedAt && item.reviewState !== "APPROVED" && item.reviewState !== "REJECTED");

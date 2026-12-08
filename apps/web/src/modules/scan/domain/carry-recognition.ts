@@ -38,25 +38,68 @@ export interface CarriedRecognition {
   readonly carried: number;
   /** Quantas leituras antigas ficaram sem item que as receba (a chave, o texto ou os recortes mudaram): voltam à visão. */
   readonly dropped: number;
+  /** Dessas leituras levadas, quantas foram pelo recorte (`byRegions`) e não pela chave. */
+  readonly byRegion: number;
 }
 
-export function carryRecognition(previous: readonly ScanItem[], fresh: readonly ScanItem[]): CarriedRecognition {
+/**
+ * O recorte do item, arredondado: a página e a caixa (x, y, largura, altura) de cada região. É o que o item *é* na
+ * página; a chave e o texto mudam quando o perfil ou a camada de texto mudam, o recorte não.
+ */
+const regionSignature = (item: ScanItem): string =>
+  item.regions.map((region) => `${region.pageNumber}:${[region.box.x, region.box.y, region.box.width, region.box.height].map((v) => v.toFixed(3)).join(",")}`).join("|");
+
+/** O texto sem espaço nem o marcador de ilegível (U+F8FF e a área privada), para comparar a camada de duas varreduras. */
+const bare = (text: string): string => text.replace(/[\s\ue000-\uf8ff]+/gu, "");
+
+/** O parecido entre dois textos, de 0 a 1 (Dice sobre os pares de caracteres, sem espaço). */
+export function textLikeness(a: string, b: string): number {
+  const left = bare(a);
+  const right = bare(b);
+  if (left === right) return 1;
+  const pairs = (text: string): Map<string, number> => {
+    const counts = new Map<string, number>();
+    for (let at = 0; at < text.length - 1; at++) counts.set(text.slice(at, at + 2), (counts.get(text.slice(at, at + 2)) ?? 0) + 1);
+    return counts;
+  };
+  const one = pairs(left);
+  const two = pairs(right);
+  let common = 0;
+  for (const [pair, count] of one) common += Math.min(count, two.get(pair) ?? 0);
+  const total = Math.max(0, left.length - 1) + Math.max(0, right.length - 1);
+  return total === 0 ? 0 : (2 * common) / total;
+}
+
+/** Quanto o texto das duas varreduras pode diferir para a leitura ainda ser a *daquele* recorte (só a camada mudou). */
+export const SAME_REGION_LIKENESS = 0.8;
+
+export interface CarryOptions {
+  /**
+   * Depois do casamento exato, o que sobrou casa pelo **recorte** (mesmo tipo, mesma página e mesma caixa) quando o
+   * texto ainda é parecido. Serve quando a camada de texto mudou de uma varredura para a outra (o decodificador de
+   * símbolos, o espaço em torno do hífen) e a chave, que conta itens, deslizou junto: a leitura é da imagem do
+   * recorte, e a imagem é a mesma. A retomada não liga isto (ela refaz a *mesma* varredura); a aplicação do cache de
+   * outra varredura (`scripts/larson-calculo.ts`) liga.
+   */
+  readonly byRegions?: boolean;
+}
+
+export function carryRecognition(previous: readonly ScanItem[], fresh: readonly ScanItem[], options: CarryOptions = {}): CarriedRecognition {
   const byKey = new Map(fresh.map((item) => [item.key, item]));
+  const byRegions = new Map<string, ScanItem[]>();
+  if (options.byRegions) {
+    for (const item of fresh) {
+      const at = `${item.kind}|${regionSignature(item)}`;
+      byRegions.set(at, [...(byRegions.get(at) ?? []), item]);
+    }
+  }
+  const taken = new Set<string>();
   const changed: ScanItem[] = [];
   let carried = 0;
   let dropped = 0;
+  let byRegion = 0;
 
-  for (const old of previous) {
-    const read = old.mathResult !== null;
-    const verdict = VERDICT_KEYS.some((key) => old.metadata[key] !== undefined);
-    if ((!read && !verdict) || (read && isBoxSlice(old))) continue;
-
-    const item = byKey.get(old.key);
-    if (!item || !sameShape(old, item) || item.reviewState === "REJECTED") {
-      if (read) dropped++;
-      continue;
-    }
-
+  const accept = (old: ScanItem, item: ScanItem, read: boolean): void => {
     const metadata = { ...item.metadata };
     for (const key of VERDICT_KEYS) if (old.metadata[key] !== undefined) metadata[key] = old.metadata[key]!;
     if (isBoxGroup(item)) delete metadata["boxReconciled"];
@@ -73,8 +116,37 @@ export function carryRecognition(previous: readonly ScanItem[], fresh: readonly 
           }
         : { ...item, metadata },
     );
+    taken.add(item.id);
     if (read) carried++;
+  };
+
+  const later: ScanItem[] = [];
+  for (const old of previous) {
+    const read = old.mathResult !== null;
+    const verdict = VERDICT_KEYS.some((key) => old.metadata[key] !== undefined);
+    if ((!read && !verdict) || (read && isBoxSlice(old))) continue;
+
+    const item = byKey.get(old.key);
+    if (!item || !sameShape(old, item) || item.reviewState === "REJECTED") {
+      if (options.byRegions) later.push(old);
+      else if (read) dropped++;
+      continue;
+    }
+    accept(old, item, read);
   }
 
-  return { changed, carried, dropped };
+  // O segundo passo: o que a chave não casou, o recorte casa (o item que a chave já levou não recebe outra leitura).
+  for (const old of later) {
+    const read = old.mathResult !== null;
+    const candidates = (byRegions.get(`${old.kind}|${regionSignature(old)}`) ?? []).filter((item) => !taken.has(item.id) && item.reviewState !== "REJECTED");
+    const item = candidates.sort((a, b) => textLikeness(b.text, old.text) - textLikeness(a.text, old.text))[0];
+    if (!item || textLikeness(item.text, old.text) < SAME_REGION_LIKENESS) {
+      if (read) dropped++;
+      continue;
+    }
+    accept(old, item, read);
+    if (read) byRegion++;
+  }
+
+  return { changed, carried, dropped, byRegion };
 }

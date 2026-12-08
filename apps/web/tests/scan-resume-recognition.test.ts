@@ -88,6 +88,31 @@ describe("carryRecognition: a leitura volta ao item novo onde chave, tipo, texto
     expect(carryRecognition(read, gone)).toMatchObject({ changed: [], carried: 0, dropped: 1 });
   });
 
+  it("de outra varredura (`byRegions`): o recorte casa quando a chave deslizou e a camada de texto mudou só um pouco", () => {
+    const target = paragraph ?? before.find((item) => item.kind === "QUESTION")!;
+    const read = before.map((item) => (item.id === target.id ? { ...item, mathResult: reading("lido") } : item));
+
+    // A camada mudou (hífen com espaço, marcador de ilegível) e a chave deslizou: nada casa pela chave.
+    const shifted = stored([fixture(121), fixture(122)], "d").map((item) =>
+      item.key === target.key ? { ...item, key: `${item.key}-deslocada`, text: `${item.text} ` } : item,
+    );
+    expect(carryRecognition(read, shifted)).toMatchObject({ changed: [], carried: 0, dropped: 1 });
+    const byRegions = carryRecognition(read, shifted, { byRegions: true });
+    expect(byRegions).toMatchObject({ carried: 1, dropped: 0, byRegion: 1 });
+    expect(byRegions.changed[0]!.key).toBe(`${target.key}-deslocada`);
+    expect(byRegions.changed[0]!.mathResult?.latex).toBe("lido");
+
+    // Outro texto de verdade no mesmo recorte (não é a mesma coisa): a leitura não vai.
+    const other = stored([fixture(121), fixture(122)], "d").map((item) => (item.key === target.key ? { ...item, key: "outra", text: "texto de outra coisa inteiramente" } : item));
+    expect(carryRecognition(read, other, { byRegions: true })).toMatchObject({ changed: [], carried: 0, dropped: 1 });
+
+    // Outro recorte: a leitura não vai.
+    const moved = stored([fixture(121), fixture(122)], "d").map((item) =>
+      item.key === target.key ? { ...item, key: "outra", regions: item.regions.map((region) => ({ ...region, box: { ...region.box, y: region.box.y + 0.01 } })) } : item,
+    );
+    expect(carryRecognition(read, moved, { byRegions: true })).toMatchObject({ changed: [], carried: 0, dropped: 1 });
+  });
+
   it("a questão repartida da caixa não atravessa (a repartição a refaz), e o veredito da estrutura atravessa", () => {
     const question = before.find((item) => item.kind === "QUESTION")!;
     const read = before.map((item) =>
