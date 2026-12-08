@@ -1,4 +1,5 @@
 import type { Graphic, PageModel, TextSpan } from "../page";
+import { captionFor, figureSpots, type FigureCaption, type FigureSpot } from "./digital-figures";
 import { bandsOf, dedupe, isBold, mergeSystems, plainOf, renderBand, type Band, type BandLanguage, type Rect, type Rendered } from "./algebra-layout";
 
 /**
@@ -46,6 +47,11 @@ export type Mark =
   | { readonly kind: "project"; readonly title: string; readonly rect: Rect }
   | { readonly kind: "example"; readonly number: number; readonly rect: Rect };
 
+export interface StewartPlot {
+  readonly spot: FigureSpot;
+  readonly caption: FigureCaption | null;
+}
+
 export interface StewartPage {
   readonly pageNumber: number;
   readonly width: number;
@@ -55,6 +61,8 @@ export interface StewartPage {
   readonly marks: readonly Mark[];
   readonly bars: readonly Graphic[];
   readonly figures: readonly Rect[];
+  /** Os gráficos, diagramas e tabelas desenhadas da página, com a legenda que o livro imprime embaixo. */
+  readonly plots: readonly StewartPlot[];
   /** Onde a teoria começa e termina na horizontal (o resto é margem lateral). */
   readonly body: { readonly left: number; readonly right: number };
   /** A página é a abertura de um capítulo (sumário e epígrafe: nada a capturar além do título). */
@@ -217,6 +225,37 @@ export function readStewartPage(page: PageModel): StewartPage {
     .filter((s) => !used.has(s) && !dropped.has(s) && !isFigureText(s, figures))
     .map((s) => (s.size >= 12.5 && s.text.trim().length <= 3 && BIG_DELIMITER.test(s.fontName) ? { ...s, fontName: "Symbol-Stewart" } : s));
 
+  // Os desenhos que viram figura: o gráfico traz os rótulos de eixo (8 pt) em volta; a moldura de teoria, não.
+  const isNumber = (s: TextSpan): boolean => UNIVERS_BOLD.test(s.fontName) && /^\d{1,3}(?:\.|\s*[–-]\s*\d{1,3})$/.test(s.text.trim());
+  const spots = opening
+    ? []
+    : figureSpots({
+        graphics: page.graphics,
+        pieces: page.pieces,
+        spans: all,
+        minWidth: 40,
+        minHeight: 40,
+        maxWidth: page.width - 100,
+        maxHeight: 500,
+        labelReach: { x: 14, top: 12, bottom: 14 },
+        ignore: isNumber,
+        top: HEADER_BASELINE,
+      });
+  // A legenda: "FIGURA 3" em Univers de 8,5 pt e, logo abaixo, o texto em Times de 9 pt.
+  const legends: FigureCaption[] = captions.map((cap) => {
+    const rest = all
+      .filter((s) => dropped.has(s) && s !== cap && s.baseline > cap.baseline && s.baseline <= cap.baseline + 36 && s.x1 >= cap.x0 - 110 && s.x0 <= cap.x1 + 140)
+      .sort((a, b) => a.baseline - b.baseline || a.x0 - b.x0);
+    const text = rest.map((s) => s.text.trim()).filter((t) => t !== "").join(" ").replace(/\s+/g, " ").trim();
+    return {
+      label: /^FIGURA\s+(\d+)/.exec(cap.text.trim()) ? `Figura ${/^FIGURA\s+(\d+)/.exec(cap.text.trim())![1]}` : cap.text.trim(),
+      text: text === "" || /[-�]/u.test(text) ? null : text,
+      rect: rectOf([cap, ...rest]),
+    };
+  });
+  const usedLegends = new Set<FigureCaption>();
+  const plots = spots.map((spot) => ({ spot, caption: captionFor(spot, legends, usedLegends) }));
+
   return {
     pageNumber: page.pageNumber,
     width: page.width,
@@ -225,6 +264,7 @@ export function readStewartPage(page: PageModel): StewartPage {
     marks,
     bars: page.pieces ?? [],
     figures,
+    plots,
     body: { left, right },
     opening,
   };

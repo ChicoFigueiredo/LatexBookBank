@@ -2,6 +2,7 @@ import { zoneOfPage, type CaptureProfile, type DocumentZone, type DraftItem } fr
 import type { Graphic, PageModel, TextSpan } from "../page";
 import type { ProposedRegion, ScanKind } from "../proposal";
 import { toNormalizedBox } from "@/shared/geometry/normalized-box";
+import { centerX, centerY, figureDraft, placeFigures, type FigureSpot } from "./digital-figures";
 import { bandsOf, extentOf, isBold, joinText, plainOf, type Band, type Rect, type Rendered } from "./algebra-layout";
 import {
   BODY_BOTTOM,
@@ -51,8 +52,11 @@ import { semanticPrompt } from "./semantic-prompt";
  * (`composeMath`), mas as fontes de matemática deste PDF perdem símbolos ("=", "−" e parênteses somem do texto):
  * onde há buraco (`holeIn`), o item vai à visão, com o recorte do próprio item.
  *
- * Fora do escopo, declarado: as figuras (o que está dentro de um gráfico não é texto do livro), as respostas dos
- * ímpares do fim do volume (varredura própria, ADR 0017), o apêndice e o índice. Zonas `skip`.
+ * **As figuras** (gráficos, diagramas e tabelas desenhadas) saem como `FIGURE` (ADR 0005): a do exercício liga-se à
+ * questão em cuja faixa está; a da teoria, ao título que a contém — ou ao exemplo, quando está no bloco dele —, na
+ * posição em que o livro a imprime. Os rótulos de eixo vão no recorte, e não no texto do item.
+ *
+ * Fora do escopo, declarado: as respostas dos ímpares do fim do volume (varredura própria, ADR 0017), o apêndice e o índice. Zonas `skip`.
  */
 
 const FRONT_LABEL = "Capa e introdução";
@@ -123,6 +127,9 @@ const boldRatio = (spans: readonly TextSpan[]): number => {
   return spans.filter((s) => isBold(s) || /Univers/i.test(s.fontName)).reduce((n, s) => n + s.text.trim().length, 0) / total;
 };
 
+/** A largura do corpo do texto, para a proporção em que a figura entra no LaTeX. */
+const BODY_WIDTH = 520;
+
 const LEAD_MARKER = /^(\d{1,3})\.(?:\s|$)/;
 const SUB_MARKER = /^\(?[a-z]\)\s/;
 const BOILERPLATE = /^(?:Consulte (?:CalcChat|LarsonCalculus)|con numeraci[oó]n impar|El s[ií]mbolo\b|indica los ejercicios donde|La resoluci[oó]n de los dem[aá]s ejercicios)/i;
@@ -164,6 +171,8 @@ interface ItemAcc {
   readonly pieces: Pieces;
   instruction: string;
   continued: boolean;
+  /** Os gráficos do item, na faixa dele (ao lado do número ou abaixo do enunciado). */
+  readonly plots: { readonly pageNumber: number; readonly spot: FigureSpot }[];
   /** A coluna de que o item vai ate o fim (para pegar as figuras do espaço dele). */
   slot: { readonly x0: number; readonly x1: number; readonly y0: number; y1: number } | null;
 }
@@ -232,6 +241,20 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
   const bandPage = new Map<Band, number>();
   const barsOfPage = new Map<number, readonly Graphic[]>();
   const currentParent = (): string | null => sub?.key ?? section?.key ?? chapter?.key ?? null;
+  /** Os gráficos que a página já deu a um item: a teoria não os repete. */
+  const claimedPlots = new Map<number, Set<FigureSpot>>();
+  const theoryFigures: { draft: DraftItem; rect: Rect; page: { width: number; height: number } }[] = [];
+  const figureOf = (pageNumber: number, spot: FigureSpot, parentKey: string | null, evidence: string): DraftItem =>
+    figureDraft({
+      key: uniqueKey(`FIGURE:p${pageNumber}:${Math.round(spot.rect.y0)}:${Math.round(spot.rect.x0)}`),
+      parentKey,
+      pageNumber,
+      page: geometry.get(pageNumber) ?? { width: 595, height: 765 },
+      spot,
+      bodyWidth: BODY_WIDTH,
+      caption: null,
+      evidence,
+    });
 
   // ---- Texto: parágrafos e exemplos ----
   function renderBandsText(bands: readonly Band[], withNewlines: boolean): { plain: string; latex: string; failed: boolean; reasons: string[] } {
@@ -440,7 +463,11 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
         metadata: { exerciseSet: closing.kind },
       }),
     );
-    for (const item of [...closing.items].sort((a, b) => a.number - b.number)) drafts.push(questionOf(closing, item));
+    for (const item of [...closing.items].sort((a, b) => a.number - b.number)) {
+      const question = questionOf(closing, item);
+      drafts.push(question);
+      for (const { pageNumber, spot } of item.plots) drafts.push(figureOf(pageNumber, spot, question.key, "gráfico do exercício: na faixa do item, ao lado do número ou abaixo do enunciado"));
+    }
   }
 
   function questionOf(owner: SetAcc, item: ItemAcc): DraftItem {
@@ -498,6 +525,8 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
   function readExercises(read: LarsonPage, page: PageModel, fromY: number) {
     const current = set;
     if (!current) return;
+    const claimed = claimedPlots.get(read.pageNumber) ?? new Set<FigureSpot>();
+    claimedPlots.set(read.pageNumber, claimed);
     const split = read.leftX + COLUMN_STEP - 12;
     const colOf = (x: number): number => (x < split ? 0 : 1);
     const leftOf = (col: number): number => read.leftX + col * COLUMN_STEP;
@@ -610,6 +639,7 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
         pieces: [],
         instruction: "",
         continued: false,
+        plots: [],
         slot: null,
       };
       accs.set(marker, acc);
@@ -694,6 +724,23 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
         unionRect(acc.pieces, read.pageNumber, { x0: figure.x0, y0: figure.y0, x1: figure.x1, y1: Math.min(figure.y1, bottom) }, marker.col + 1);
       }
     }
+    // Os gráficos do conjunto: o item cuja faixa os contém; sem faixa, o último número acima, na coluna.
+    for (const plot of read.plots) {
+      const r = plot.rect;
+      if (centerY(r) < fromY - 2 || claimed.has(plot)) continue;
+      const col = colOf(centerX(r));
+      const lane = withReach.find((marker) => {
+        const next = withReach.filter((m) => m.col === marker.col && m.baseline > marker.baseline + 3 && m.x0 <= marker.x0 + 3).sort((a, b) => a.baseline - b.baseline)[0];
+        const bottom = next ? next.baseline - 8 : BODY_BOTTOM;
+        return marker.col === col && centerX(r) >= marker.x0 - 8 && centerX(r) <= marker.reach && r.y0 >= marker.baseline - 10 && r.y0 < bottom;
+      });
+      const above = withReach.filter((m) => m.col === col && m.baseline <= r.y0 + 4).sort((a, b) => b.baseline - a.baseline || b.x0 - a.x0)[0];
+      const owner = lane ?? above;
+      const target = owner ? accs.get(owner) : (col === 0 ? carry : (lastOfColumn(0) ?? carry));
+      if (!target) continue;
+      claimed.add(plot);
+      target.plots.push({ pageNumber: read.pageNumber, spot: plot });
+    }
     // A instrução vale para os itens que vêm depois dela na ordem de leitura.
     const ordered = [...instructions].sort((a, b) => a.col - b.col || a.y - b.y);
     for (const marker of withReach) {
@@ -712,6 +759,19 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
 
   // ---- A teoria ----
   function readTheory(read: LarsonPage, toY: number) {
+    for (const plot of read.plots) {
+      if (centerY(plot.rect) > toY || claimedPlots.get(read.pageNumber)?.has(plot)) continue;
+      const parent = currentParent();
+      if (parent === null) continue;
+      const claimed = claimedPlots.get(read.pageNumber) ?? new Set<FigureSpot>();
+      claimedPlots.set(read.pageNumber, claimed);
+      claimed.add(plot);
+      theoryFigures.push({
+        draft: figureOf(read.pageNumber, plot, parent, "gráfico ou diagrama da teoria, na posição em que o livro o imprime"),
+        rect: plot.rect,
+        page: geometry.get(read.pageNumber) ?? { width: 595, height: 765 },
+      });
+    }
     // A margem esquerda da coluna do texto: onde começam as linhas da prosa de 10 pt.
     const proseLines = read.body.filter((s) => isProse(s) && s.size >= 9.8 && s.y1 <= toY + 2 && s.text.trim().length > 12);
     const starts = new Map<number, number>();
@@ -843,7 +903,32 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
   flushParagraph();
   closeSet();
   void sentenceCase;
-  return drafts;
+  return inExamples(placeFigures(drafts, theoryFigures), theoryFigures.map((entry) => entry.draft), geometry);
+}
+
+/**
+ * O gráfico que cai dentro do bloco de um exemplo é do exemplo, e não da seção.
+ *
+ * O exemplo é um nó com corpo próprio; a figura posta no corpo da seção, ao lado do trecho, ficaria longe dele.
+ * Vale o exemplo que vem logo antes dela na ordem e cuja faixa, na página da figura, a alcança.
+ */
+function inExamples(drafts: readonly DraftItem[], figures: readonly DraftItem[], geometry: ReadonlyMap<number, { width: number; height: number }>): DraftItem[] {
+  return drafts.map((draft, index) => {
+    if (!figures.includes(draft)) return draft;
+    const example = drafts
+      .slice(0, index)
+      .reverse()
+      .find((item) => item.kind === "EXAMPLE" && item.parentKey === draft.parentKey);
+    if (!example) return draft;
+    const page = geometry.get(draft.pageNumber);
+    const figure = draft.regions[0];
+    const zone = example.regions.filter((region) => region.pageNumber === draft.pageNumber);
+    if (!page || !figure || zone.length === 0) return draft;
+    const top = Math.min(...zone.map((region) => region.box.y * page.height));
+    const bottom = Math.max(...zone.map((region) => (region.box.y + region.box.height) * page.height));
+    const y = figure.box.y * page.height;
+    return y >= top - 4 && y <= bottom + 4 ? { ...draft, parentKey: example.key } : draft;
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -852,10 +937,12 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
 
 const CONTAINS: Readonly<Record<string, readonly ScanKind[]>> = {
   ROOT: ["CHAPTER", "EXERCISE_GROUP", "QUESTION"],
-  CHAPTER: ["SECTION", "SUBSECTION", "CONTENT", "EXAMPLE", "EXERCISE_GROUP"],
-  SECTION: ["SUBSECTION", "CONTENT", "EXAMPLE", "EXERCISE_GROUP"],
-  SUBSECTION: ["CONTENT", "EXAMPLE", "EXERCISE_GROUP"],
+  CHAPTER: ["SECTION", "SUBSECTION", "CONTENT", "EXAMPLE", "EXERCISE_GROUP", "FIGURE"],
+  SECTION: ["SUBSECTION", "CONTENT", "EXAMPLE", "EXERCISE_GROUP", "FIGURE"],
+  SUBSECTION: ["CONTENT", "EXAMPLE", "EXERCISE_GROUP", "FIGURE"],
+  EXAMPLE: ["FIGURE"],
   EXERCISE_GROUP: ["QUESTION"],
+  QUESTION: ["FIGURE"],
 };
 
 export const bookLarsonCalculoV1: CaptureProfile = {
@@ -865,7 +952,7 @@ export const bookLarsonCalculoV1: CaptureProfile = {
   documentKind: "BOOK",
   description:
     'O Cálculo de Larson e Edwards (10ª ed., Cengage, em espanhol; Tomo I e II), lido do PDF digital: capítulos, seções "N.M" com a teoria e os exemplos (aba "EJEMPLO N") como corpo, conjuntos "N.M Ejercicios", "Ejercicios de repaso" e "Solución de problemas", cada exercício numerado uma questão. Texto exato da camada; onde a camada perde símbolo da conta, a visão lê o recorte.',
-  kinds: ["CHAPTER", "SECTION", "SUBSECTION", "CONTENT", "EXAMPLE", "EXERCISE_GROUP", "QUESTION"],
+  kinds: ["CHAPTER", "SECTION", "SUBSECTION", "CONTENT", "EXAMPLE", "EXERCISE_GROUP", "QUESTION", "FIGURE"],
   settings: {
     defaultQuestionType: "DISCURSIVE",
     emitContent: true,
