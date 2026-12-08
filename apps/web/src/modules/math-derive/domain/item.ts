@@ -1,0 +1,190 @@
+import { createHash } from "node:crypto";
+
+/**
+ * O item da Conferência do Math Derive (formato 2.2 da proposta do Math Derive): o trecho de teoria
+ * ou a questão — a alínea, com o enunciado e a resposta da questão-pai — que a IA lê para montar as
+ * células. A regra de numeração e do hash é a do `fatiar.py` do Math Derive, que é quem consome o
+ * item: mudar o `id` aqui desencontra o LBB do notebook de lá.
+ */
+
+export type ItemKind = "teoria" | "exercicio";
+
+export interface MathItem {
+  /** `capNN-sRR.e<num><letra>` · `.t<rótulo>` · `.intro`. */
+  readonly id: string;
+  readonly tipo: ItemKind;
+  readonly rotulo: string;
+  readonly titulo?: string;
+  readonly enunciado_geral?: string;
+  readonly resposta_geral?: string;
+  readonly latex: string;
+  readonly resposta?: string;
+  /** 16 primeiros caracteres do sha256 dos campos que a IA lê. */
+  readonly hash: string;
+}
+
+export interface BuiltItem {
+  readonly nodeId: string;
+  readonly chapter: number;
+  readonly item: MathItem;
+}
+
+/** Os campos que entram no hash, na regra do `fatiar.py`: só os preenchidos, chaves em ordem. */
+const HASHED_FIELDS = ["enunciado_geral", "latex", "resposta", "resposta_geral"] as const;
+
+/**
+ * Reproduz `json.dumps(base, ensure_ascii=False, sort_keys=True)` do Python: separadores `, ` e
+ * `: `, sem escapar o que não é ASCII. `JSON.stringify` de cada valor dá o mesmo escape de aspas,
+ * barra e controles.
+ */
+function pythonDumps(base: Readonly<Record<string, string>>): string {
+  const entries = Object.keys(base)
+    .sort()
+    .map((key) => `${JSON.stringify(key)}: ${JSON.stringify(base[key])}`);
+  return `{${entries.join(", ")}}`;
+}
+
+export function hashItem(
+  item: Pick<MathItem, "latex" | "enunciado_geral" | "resposta" | "resposta_geral">,
+): string {
+  const base: Record<string, string> = {};
+  for (const field of HASHED_FIELDS) {
+    const value = item[field];
+    if (value) base[field] = value;
+  }
+  return createHash("sha256").update(pythonDumps(base), "utf8").digest("hex").slice(0, 16);
+}
+
+/** Uma linha da árvore do livro, como a conferência a enxerga. */
+export interface TreeRow {
+  readonly id: string;
+  readonly parentId: string | null;
+  readonly kind: string;
+  readonly title: string | null;
+  readonly originalLabel: string | null;
+  readonly bodyLatex: string;
+  readonly sortKey: string;
+  readonly question: {
+    readonly statementLatex: string;
+    readonly answerLatex: string;
+    readonly solutionLatex: string;
+    /** O texto das alternativas corretas, quando a questão é objetiva. */
+    readonly correctOptions: readonly string[];
+  } | null;
+}
+
+const ROMAN: Readonly<Record<string, number>> = {
+  I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10,
+  XI: 11, XII: 12, XIII: 13, XIV: 14, XV: 15, XVI: 16, XVII: 17, XVIII: 18, XIX: 19, XX: 20,
+};
+
+/** `I` → 1, `3` → 3; o que não é número (`APÊNDICE I`, `Apresentação`) não tem número de capítulo. */
+export function chapterNumber(label: string | null): number | null {
+  const text = (label ?? "").trim();
+  if (/^\d+$/.test(text)) return Number(text);
+  return ROMAN[text.toUpperCase()] ?? null;
+}
+
+const pad2 = (n: number): string => String(n).padStart(2, "0");
+
+/** Comparação por bytes, a ordem do fractional index (D38). */
+const bySortKey = (a: TreeRow, b: TreeRow): number => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0);
+
+/**
+ * Os itens do livro na ordem da leitura. Os capítulos sem número (apêndice, apresentação) ficam de
+ * fora, como no Math Derive. `onlyChapter` restringe a um capítulo (o número do livro: 1 = "I").
+ */
+export function buildItems(rows: readonly TreeRow[], options: { readonly onlyChapter?: number } = {}): BuiltItem[] {
+  const children = new Map<string | null, TreeRow[]>();
+  for (const row of rows) {
+    const list = children.get(row.parentId) ?? [];
+    list.push(row);
+    children.set(row.parentId, list);
+  }
+  for (const list of children.values()) list.sort(bySortKey);
+
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const hasChildren = (row: TreeRow): boolean => (children.get(row.id)?.length ?? 0) > 0;
+
+  const out: BuiltItem[] = [];
+  const roots = (children.get(null) ?? []).filter((row) => byId.has(row.id));
+
+  let chapter: number | null = null;
+  let sectionCount = 0;
+  let sectionId: string | null = null;
+
+  const push = (row: TreeRow, item: Omit<MathItem, "hash">): void => {
+    if (chapter === null) return;
+    if (options.onlyChapter !== undefined && chapter !== options.onlyChapter) return;
+    const clean: Omit<MathItem, "hash"> = Object.fromEntries(
+      Object.entries(item).filter(([, value]) => value !== undefined && value !== ""),
+    ) as Omit<MathItem, "hash">;
+    out.push({ nodeId: row.id, chapter, item: { ...clean, hash: hashItem(clean) } });
+  };
+
+  const label = (row: TreeRow): string => (row.originalLabel ?? "").trim().replace(/\)$/, "");
+
+  /** As questões-pai, de fora para dentro, até a alínea. */
+  const ancestorsOf = (row: TreeRow): TreeRow[] => {
+    const chain: TreeRow[] = [];
+    let parent = row.parentId === null ? undefined : byId.get(row.parentId);
+    while (parent && parent.kind === "QUESTION") {
+      chain.unshift(parent);
+      parent = parent.parentId === null ? undefined : byId.get(parent.parentId);
+    }
+    return chain;
+  };
+
+  const visit = (row: TreeRow): void => {
+    if (row.kind === "CHAPTER") {
+      chapter = chapterNumber(row.originalLabel);
+      sectionCount = 0;
+      sectionId = null;
+    } else if (chapter !== null && row.kind === "SECTION") {
+      sectionCount += 1;
+      const roman = (row.originalLabel ?? "").trim();
+      sectionId = `cap${pad2(chapter)}-s${pad2(ROMAN[roman.toUpperCase()] ?? sectionCount)}`;
+      if (row.bodyLatex.trim()) {
+        push(row, { id: `${sectionId}.intro`, tipo: "teoria", rotulo: `Seção ${roman}`, latex: row.bodyLatex });
+      }
+    } else if (chapter !== null && sectionId !== null && row.kind === "SUBSECTION" && row.bodyLatex.trim()) {
+      const lab = (row.originalLabel ?? "").trim();
+      push(row, {
+        id: `${sectionId}.t${lab}`,
+        tipo: "teoria",
+        rotulo: `Item ${lab}`,
+        ...(row.title ? { titulo: row.title } : {}),
+        latex: row.bodyLatex,
+      });
+    } else if (chapter !== null && sectionId !== null && row.kind === "QUESTION" && row.question) {
+      const question = row.question;
+      const chain = ancestorsOf(row);
+      if (chain.length > 0) {
+        const num = chain.map(label).join("");
+        const general = chain.map((p) => p.question?.statementLatex ?? "").filter(Boolean).join("\n\n");
+        const generalAnswer = chain.map((p) => p.question?.answerLatex ?? "").filter(Boolean).join("\n\n");
+        push(row, {
+          id: `${sectionId}.e${num}${label(row)}`,
+          tipo: "exercicio",
+          rotulo: `Exercício ${num}${label(row)}`,
+          enunciado_geral: general,
+          resposta_geral: generalAnswer,
+          latex: question.statementLatex,
+          resposta: question.answerLatex || question.correctOptions.join("; "),
+        });
+      } else if (!hasChildren(row)) {
+        push(row, {
+          id: `${sectionId}.e${label(row)}`,
+          tipo: "exercicio",
+          rotulo: `Exercício ${label(row)}`,
+          latex: question.statementLatex,
+          resposta: question.answerLatex || question.solutionLatex || question.correctOptions.join("; "),
+        });
+      }
+    }
+    for (const child of children.get(row.id) ?? []) visit(child);
+  };
+
+  for (const root of roots) visit(root);
+  return out;
+}
