@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { appendFileSync } from "node:fs";
 
 import {
   MathRecognitionError,
@@ -394,6 +395,17 @@ export function thermallyGated(recognizer: MathRecognitionProvider, thermal: Pas
   };
 }
 
+/** Uma linha por item lido (`AI_ITEM_LOG=<arquivo>`): é o que o relatório de custo da nuvem conta. */
+function logItemDone(page: number): void {
+  const file = process.env["AI_ITEM_LOG"];
+  if (file === undefined || file === "") return;
+  try {
+    appendFileSync(file, `${Date.now()} ${page}\n`);
+  } catch {
+    // o registro nunca derruba a leitura
+  }
+}
+
 export function createMathPass(baseRecognizer: MathRecognitionProvider, model: string): MathPass {
   return {
     providerId: baseRecognizer.id,
@@ -471,6 +483,7 @@ export function createMathPass(baseRecognizer: MathRecognitionProvider, model: s
           const saved = { ...item, metadata, mathResult, reviewState, diagnostic: diagnosticAfter(item, mathResult.latex) };
           latest.set(item.id, saved);
           await serial(() => save({ upserts: [saved], deletedIds: [] }));
+          logItemDone(item.pageNumber);
         } catch (error) {
           // Cancelado na pausa térmica: o item fica como estava (sem LaTeX, sem aviso) e a passada acaba.
           if (error instanceof ThermalWaitCancelled) {
