@@ -261,7 +261,7 @@ function wrapBareLines(block: string): string {
  */
 const readyLatex = (item: ScanItem): string | null =>
   item.reviewedLatex ??
-  (item.mathResult ? modelLatex(withoutInventedTail(item.text, withoutModelChatter(item.mathResult.latex))) : null);
+  (item.mathResult ? straightQuotes(modelLatex(withoutInventedTail(item.text, withoutModelChatter(item.mathResult.latex)))) : null);
 
 /**
  * O LaTeX que o perfil montou da geometria do PDF digital (Álgebra do Baldor) — `item.latex` —, e
@@ -336,9 +336,9 @@ function statementLabelsOut(latex: string): string {
 }
 
 /** A faixa de texto que o modelo devolveu com a conta solta, sem `$` ("\\frac{1}{2}", "x_1"): no texto corrido o pdflatex para em "Missing $". */
-const MATH_OUTSIDE = /\\(?:frac|binom|begin|bar|dots|cdots|cdot|sum|int|sqrt|sigma|mu|theta|leq|geq|times|infty|prod|lambda|alpha|beta)\b|[_^][{\w]/;
+const MATH_OUTSIDE = /\\(?:frac|binom|bar|dots|cdots|cdot|sum|int|sqrt|sigma|mu|theta|leq|geq|times|infty|prod|lambda|alpha|beta)\b|[_^][{\w]/;
 export function mathOutsideDollars(latex: string): string | null {
-  const text = latex.replace(/\$[^$]*\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)/g, " ");
+  const text = latex.replace(/\$[^$]*\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\\begin\{(align|equation|gather|multline|eqnarray|displaymath|math)\*?\}[\s\S]*?\\end\{\1\*?\}/g, " ");
   return MATH_OUTSIDE.test(text) ? "a leitura trouxe a conta fora da matemática ($)" : null;
 }
 
@@ -424,7 +424,8 @@ export function guardDigital(item: ScanItem): DigitalGuarded {
   } else if (item.mathResult !== null) {
     const ready = withLatexSymbols(readyLatex(item) ?? "");
     const reading = { ready, reference: { text: item.text, latex: item.latex }, number: item.number, answerless: item.metadata["answerless"] === 1 };
-    const problem = question ? questionReadingProblem(reading) : contentReadingProblem(reading);
+    const loose = mathOutsideDollars(ready);
+    const problem = (question ? questionReadingProblem(reading) : contentReadingProblem(reading)) ?? (loose === null ? null : { message: loose, soft: false });
     if (problem !== null && problem.soft && profile === null) {
       // A leitura que a camada não confirma, sem LaTeX do perfil para pôr no lugar: o texto da camada é
       // a conta fora de ordem e piora o que a visão fez. Fica a leitura, marcada para a revisão.
