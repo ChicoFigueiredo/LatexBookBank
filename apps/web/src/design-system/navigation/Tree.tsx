@@ -21,8 +21,17 @@ const CSS = `
 .lbb-tree-label{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lbb-tree-badge{font-family:var(--font-mono);font-size:var(--text-meta);color:var(--text-muted);flex-shrink:0}
 .lbb-tree-edit{flex:1;min-width:0;height:20px;padding:0 4px;border:1px solid var(--accent);border-radius:var(--radius-sm);background:var(--surface);color:var(--text-primary);font:inherit;font-size:var(--text-body);outline:none}
-.lbb-tree-group{position:relative;padding-left:14px;margin-left:8px}
-.lbb-tree-group::before{content:"";position:absolute;left:0;top:0;bottom:0;width:1px;background:var(--border-subtle)}
+/* Recuo por nível: o painel do editor tem ~230 px, e mais que isto come a coluna em cinco níveis. */
+.lbb-tree{--lbb-tree-indent:14px}
+.lbb-tree-item{position:relative}
+/* "ul" dentro de .lbb-tree zera o padding e tem mais especificidade que .lbb-tree-group sozinha: era isto que deixava os filhos sem recuo nenhum. */
+.lbb-tree .lbb-tree-group{padding-left:var(--lbb-tree-indent)}
+/* Linhas-guia como num explorador de arquivos. A vertical nasce em cada filho e cobre a altura dele (inclusive os netos); no último, para na altura do traço. Passa pelo centro do caret do pai (9px). */
+.lbb-tree-group>.lbb-tree-item::before{content:"";position:absolute;left:calc(9px - var(--lbb-tree-indent));top:0;bottom:0;width:1px;background:var(--border-default);pointer-events:none}
+.lbb-tree-group>.lbb-tree-item:last-child::before{bottom:auto;height:14px}
+/* O traço até o filho: chega ao caret, ou ao ícone quando o nó é folha (o caret é invisível). */
+.lbb-tree-group>.lbb-tree-item::after{content:"";position:absolute;left:calc(9px - var(--lbb-tree-indent));top:14px;width:calc(var(--lbb-tree-indent) - 9px);height:1px;background:var(--border-default);pointer-events:none}
+.lbb-tree-group>.lbb-tree-item:not([aria-expanded])::after{width:calc(var(--lbb-tree-indent) - 9px + 18px)}
 `;
 
 export interface TreeNode {
@@ -542,7 +551,13 @@ export function Tree({
               onCancel={() => onEditCancel?.()}
             />
           ) : (
-            <span className="lbb-tree-label">{node.label}</span>
+            <span
+              className="lbb-tree-label"
+              // O painel é estreito e o título trunca com reticências: o tooltip entrega inteiro.
+              {...(typeof node.label === "string" ? { title: node.label } : {})}
+            >
+              {node.label}
+            </span>
           )}
           {node.badge != null && <span className="lbb-tree-badge">{node.badge}</span>}
           {node.status}
@@ -553,6 +568,9 @@ export function Tree({
         <li
           key={node.id}
           role="treeitem"
+          className="lbb-tree-item"
+          aria-level={depth + 1}
+          data-depth={depth}
           {...(hasChildren ? { "aria-expanded": isOpen } : {})}
           aria-selected={node.id === selected}
           {...(node.disabled ? { "aria-disabled": true } : {})}
