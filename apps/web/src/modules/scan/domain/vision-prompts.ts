@@ -1,5 +1,6 @@
 import { algebraItemPrompt, algebraRespuestaPrompt, algebraTeoriaPrompt } from "./profiles/algebra-prompts";
 import { geometriaCajaPrompt, geometriaFichaPrompt, geometriaItemPrompt, geometriaTeoriaPrompt } from "./profiles/geometria-prompts";
+import { larsonItemPrompt, larsonRespuestaPrompt, larsonTeoriaPrompt } from "./profiles/larson-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
 import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
@@ -26,6 +27,10 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "geometria-teoria": () => geometriaTeoriaPrompt(),
   "geometria-caja": geometriaCajaPrompt,
   "geometria-ficha": geometriaFichaPrompt,
+  // O Cálculo de Larson: o item, o trecho de teoria/exemplo e a resposta dos ímpares do fim do livro.
+  "larson-item": larsonItemPrompt,
+  "larson-teoria": () => larsonTeoriaPrompt(),
+  "larson-respuesta": larsonRespuestaPrompt,
 };
 
 export function visionPromptFor(key: unknown, number: string | null): string | undefined {

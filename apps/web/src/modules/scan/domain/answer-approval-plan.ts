@@ -66,6 +66,15 @@ const integerOf = (value: string | null | undefined): string | null => {
   return digits === undefined ? null : String(Number.parseInt(digits, 10));
 };
 
+/**
+ * A chave do conjunto: o número do exercício ("12") ou, quando o livro numera os conjuntos por seção, o rótulo
+ * inteiro ("1.1", "P.2", "3.R") — "1.1" e "1.4" não são o mesmo conjunto (*Cálculo* de Larson e Edwards).
+ */
+const groupKeyOf = (value: string | null | undefined): string | null => {
+  const dotted = /^\s*([A-Za-z0-9]{1,3}\.[A-Za-z0-9]{1,3})\s*$/.exec(value ?? "")?.[1];
+  return dotted === undefined ? integerOf(value) : dotted.toUpperCase();
+};
+
 const hasText = (text: string): boolean => text.trim() !== "";
 
 /** A letra de um rótulo `a)`/`(a)`; os numerais e outras formas não têm. */
@@ -104,7 +113,7 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
   // A mesma resposta duas vezes na varredura (um número lido em dobro): nenhuma das duas vale.
   const perKey = new Map<string, ScanItem[]>();
   for (const item of answers) {
-    const key = `${integerOf(String(item.metadata["answerGroup"]))}|${integerOf(item.number)}`;
+    const key = `${groupKeyOf(String(item.metadata["answerGroup"]))}|${integerOf(item.number)}`;
     perKey.set(key, [...(perKey.get(key) ?? []), item]);
   }
   const repeated = new Set<string>();
@@ -113,7 +122,7 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
   const written = new Set<string>();
 
   for (const item of answers) {
-    const group = integerOf(String(item.metadata["answerGroup"]));
+    const group = groupKeyOf(String(item.metadata["answerGroup"]));
     const number = integerOf(item.number ?? item.originalLabel);
     if (group === null || number === null) {
       skipped.push({ itemId: item.id, reason: "a resposta não tem o número do exercício e do item" });
@@ -126,7 +135,7 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
       continue;
     }
 
-    const inGroup = book.questions.filter((question) => integerOf(question.group ?? null) === group);
+    const inGroup = book.questions.filter((question) => groupKeyOf(question.group ?? null) === group);
     const candidates = inGroup.filter((question) => integerOf(question.label) === number);
     if (candidates.length === 0) {
       skipped.push({
