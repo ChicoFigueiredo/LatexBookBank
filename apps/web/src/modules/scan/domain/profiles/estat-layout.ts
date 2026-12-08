@@ -75,6 +75,8 @@ export function lineMathReasons(line: TextLine, body: number): string[] {
   const tokens = text.split(/\s+/).filter((token) => token !== "");
   const numeric = tokens.filter((token) => /^[-−–+]?\d[\d.,]*%?$/.test(token)).length;
   if (tokens.length >= 4 && numeric / tokens.length >= 0.7) reasons.push("linha de tabela de dados");
+  // A fórmula em destaque que a camada perdeu deixa só as vírgulas que a separavam: ", , , ,".
+  if ((/^[\s,;:]+$/.test(text) && /[,;:]/.test(text)) || /(?:^|\s),(?:\s+,){2,}/.test(text)) reasons.push("pontuação solta no lugar da conta");
   if (reasons.length === 0 && text.length >= 3 && !WORD.test(text) && /[=+<>()|]/.test(text) && /\p{L}/u.test(text)) reasons.push("linha de conta sem prosa");
   return reasons;
 }

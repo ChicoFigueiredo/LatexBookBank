@@ -7,7 +7,7 @@ import { captureProfile } from "@modules/scan/domain/capture-profile";
 import { buildLinesWith, type PageModel, type RawPage } from "@modules/scan/domain/page";
 import "@modules/scan/domain/profiles";
 import { zonesOf } from "@modules/scan/domain/profiles/book-gujarati-econometria-v1";
-import { letterDotToParen, withoutStrayNumber } from "@modules/scan/domain/profiles/estat-layout";
+import { letterDotToParen, lineMathReasons, withoutStrayNumber } from "@modules/scan/domain/profiles/estat-layout";
 import { buildProposal } from "@modules/scan/domain/structure";
 
 /**
@@ -128,5 +128,13 @@ describe("o rótulo lido pela metade", () => {
     expect(withoutStrayNumber("Voltemos ao Exemplo 8.3.", "8.30")).toBe("Voltemos ao Exemplo 8.3.");
     expect(withoutStrayNumber("30. Voltemos", "R1.1")).toBe("30. Voltemos");
     expect(withoutStrayNumber("30. Voltemos", null)).toBe("30. Voltemos");
+  });
+});
+
+describe("a fórmula que a camada perdeu", () => {
+  it("as vírgulas soltas no lugar da conta mandam a linha à visão", () => {
+    const line = (text: string) => ({ text, spans: [] }) as never;
+    expect(lineMathReasons(line("C.6. Estabeleça a seguinte identidade: , , , , , ,"), 10)).toContain("pontuação solta no lugar da conta");
+    expect(lineMathReasons(line("Estabeleça a identidade, a seguir, e conclua."), 10)).toEqual([]);
   });
 });
