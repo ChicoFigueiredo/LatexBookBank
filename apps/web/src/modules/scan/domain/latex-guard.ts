@@ -36,6 +36,14 @@ const MATH_ONLY = words(`
   sin cos tan cot sec csc log ln exp max min sup inf det gcd deg arg lg Pr mod bmod pmod
   sen tg cotg cossec cosec arcsen arctg arccotg arcsin arccos arctan senh tgh cotgh mdc mmc
   cancel xcancel bcancel colorcancel boxed phantom prime surd
+  iint iiint iiiint idotsint underbrace overbrace mathring bigoplus bigotimes bigwedge bigvee biguplus bigsqcup bigodot
+  sqcup sqcap uplus ominus odot oslash dagger ddagger triangleq hookrightarrow hookleftarrow rightleftharpoons leftrightharpoons
+  rightharpoonup rightharpoondown leftharpoonup leftharpoondown nrightarrow nleftarrow nleq ngeq nless ngtr lneq gneq lneqq gneqq
+  leqq geqq lesssim gtrsim lessgtr gtrless mathfrak boldsymbol bm acute grave breve check dotsc dotsb dotsi dotso
+  tag nonumber notag intertext mathop sideset smallint xrightarrow xleftarrow cfrac tbinom dbinom bigl bigr Bigl Bigr biggl biggr
+  Biggl Biggr mathbin mathrel mathord colon lVert rVert Uparrow Downarrow updownarrow Updownarrow nwarrow swarrow asymp
+  models vdash dashv top bot sqsubset sqsupset sqsubseteq sqsupseteq diamond bigtriangleup bigtriangledown triangleleft
+  triangleright centerdot lbrace rbrace lbrack rbrack mathstrut smash vphantom hphantom not Box blacksquare vartriangle
 `);
 
 /** Comandos que valem em qualquer lugar: texto, lista, figura, espaço. */
@@ -43,7 +51,7 @@ const ANYWHERE = words(`
   begin end item text textbf textit textrm textsf texttt emph textcircled textbackslash textasciitilde textasciicircum
   textbullet textendash textemdash textquoteleft textquoteright textquotedblleft textquotedblright
   quad qquad ldots dots hline noindent par newline hspace vspace centering includegraphics caption label
-  fbox mbox underline small footnotesize large tiny normalsize textwidth linewidth columnwidth hfill
+  fbox mbox underline small scriptsize footnotesize large tiny normalsize textwidth linewidth columnwidth hfill
 `);
 
 const MATH_ENVIRONMENTS = words("cases array aligned align gathered matrix pmatrix bmatrix vmatrix Vmatrix split equation multline");

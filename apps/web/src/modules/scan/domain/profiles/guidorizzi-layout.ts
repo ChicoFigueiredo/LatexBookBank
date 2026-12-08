@@ -225,7 +225,30 @@ function wordsOf(glyphs: readonly Glyph[]): Word[] {
 
 /** O primo da derivada: o `pdflatex` não conhece `′` nem `″`; em modo de conta, o apóstrofo faz o mesmo. */
 const PRIMES: Readonly<Record<string, string>> = { "′": "'", "″": "''" };
-const toMath = (char: string): string => (char === "–" || char === "−" ? "-" : (PRIMES[char] ?? UNICODE_MATH[char] ?? char));
+
+/**
+ * Os símbolos que a camada traz e o `UNICODE_MATH` não tem: a velocidade e a aceleração (ẋ, ẍ, ŷ), o ∆ do incremento
+ * (U+2206), o ∇, o ϕ, a seta ↦ e os números circulados que marcam as equações (①, ②…). Palavra com um deles é conta.
+ */
+const CIRCLED: Readonly<Record<string, string>> = Object.fromEntries(
+  [..."①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"].map((char, index) => [char, `\\text{\\textcircled{\\scriptsize ${index + 1}}}`]),
+);
+const SPECIAL: Readonly<Record<string, string>> = {
+  ...PRIMES,
+  ...CIRCLED,
+  "ẋ": "\\dot{x}",
+  "ẍ": "\\ddot{x}",
+  "ẏ": "\\dot{y}",
+  "ÿ": "\\ddot{y}",
+  "ŷ": "\\hat{y}",
+  "ẑ": "\\hat{z}",
+  "ż": "\\dot{z}",
+  "∆": "\\Delta",
+  "∇": "\\nabla",
+  "ϕ": "\\phi",
+  "↦": "\\mapsto",
+};
+const toMath = (char: string): string => (char === "–" || char === "−" ? "-" : (SPECIAL[char] ?? UNICODE_MATH[char] ?? char));
 
 /** A palavra em LaTeX de matemática: expoente e índice entre chaves, símbolo pelo comando. */
 function mathOf(word: Word): string {
@@ -285,7 +308,7 @@ function emphasisOf(words: readonly Word[]): boolean[] {
 function isMathWord(word: Word, emphasis: boolean): boolean {
   const text = wordText(word);
   if (LABEL.test(text)) return false;
-  if (word.glyphs.some((glyph) => glyph.mode !== "main")) return true;
+  if (word.glyphs.some((glyph) => glyph.mode !== "main" || SPECIAL[glyph.char] !== undefined)) return true;
   if (emphasis) return false;
   if (word.glyphs.some((glyph) => glyph.italic && /\p{L}/u.test(glyph.char))) return true;
   const bare = text.replace(/[.,;:!?]+$/, "");

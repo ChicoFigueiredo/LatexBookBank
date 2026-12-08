@@ -82,6 +82,18 @@ describe("o item montado por faixas", () => {
   });
 });
 
+describe("a leitura que é só a conta", () => {
+  it("entra entre $ antes das travas: \\vec solto, \\iint e o número circulado compilam", () => {
+    const withKinds = (kinds: string[]): ProposedItem => ({ ...question("4"), metadata: { ...question("4").metadata, visionKinds: kinds } });
+    const vec = composeSegments(scanItem(withKinds(["inline"]), ["\\vec{F}(x, y) = y\\vec{i}"]))!;
+    expect(vec.problems.join(" ")).toBe("");
+    expect(vec.latex).toContain("$\\vec{F}(x, y) = y\\vec{i}$");
+    const iint = composeSegments(scanItem(withKinds(["display"]), ["\\iint_S f \\, dS ①"]))!;
+    expect(iint.problems).toEqual([]);
+    expect(iint.latex).toContain("\\iint_S f \\, dS \\text{\\textcircled{\\scriptsize 1}}");
+  });
+});
+
 describe("os ícones do e-book", () => {
   it("o play e o ícone de imagem quebrada (quadrados de 12, 21, 28 e 54 pt) não são fórmula", () => {
     const box = (side: number) => ({ x0: 100, y0: 100, x1: 100 + side, y1: 100 + side });

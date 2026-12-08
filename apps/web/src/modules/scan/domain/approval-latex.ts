@@ -311,6 +311,10 @@ const fitsImage = (reading: string, size: string | undefined): boolean => {
   return chars <= (w * h) / 20 + 6;
 };
 
+/** O número circulado que marca a equação ("①") não está no repertório do LaTeX: vira `\text{\textcircled{\scriptsize 1}}`. */
+const circledNumbers = (latex: string): string =>
+  latex.replace(/[①-⑳]/g, (char) => `\\text{\\textcircled{\\scriptsize ${char.codePointAt(0)! - 0x245f}}}`);
+
 /** A conta em destaque lida: a fórmula sozinha numa linha, que o `$…$` do modelo vira `\[…\]`. */
 const asDisplay = (latex: string): string => {
   const alone = /^\$([^$]+)\$$/.exec(latex.trim());
@@ -341,10 +345,12 @@ export function composeSegments(item: ScanItem): { readonly latex: string; reado
       return fallback;
     }
     const stripped = kinds[index] === "text" ? candidate : candidate.replace(LEADING_NUMBER, "");
-    const raw = withLatexSymbols(modelLatex(stripped)).trim();
+    const raw = circledNumbers(withLatexSymbols(modelLatex(stripped))).trim();
     // O `modelLatex` escreve em destaque a linha que é só conta; no meio da frase a conta é do texto corrido.
     const display = /^\\\[\s*([\s\S]+?)\s*\\\]$/.exec(raw);
-    const cleaned = kinds[index] !== "display" && display ? `$${display[1]}$` : raw;
+    const unwrapped = kinds[index] !== "display" && display ? `$${display[1]}$` : raw;
+    // A leitura que é só a conta, sem `$`, entra entre `$` ANTES das travas: "\vec{F}" solto não passa por "fora de matemática".
+    const cleaned = kinds[index] === "text" || /\$|\\\[|\\\(|\\begin\{(?:align|equation|gather|multline|eqnarray)/.test(unwrapped) ? unwrapped : `$${unwrapped}$`;
     const expected = (texts[index] ?? "") === "" ? null : texts[index]!;
     const problem =
       (kinds[index] === "text" || fitsImage(cleaned, sizes[index]) ? null : "a leitura é maior do que a imagem comporta: invenção") ??
@@ -355,8 +361,7 @@ export function composeSegments(item: ScanItem): { readonly latex: string; reado
       problems.push(`faixa ${index + 1}: ${problem}`);
       return fallback;
     }
-    const math = /\$|\\\[|\\\(/.test(cleaned) ? cleaned : `$${cleaned}$`;
-    return kinds[index] === "display" ? asDisplay(math) : math;
+    return kinds[index] === "display" ? asDisplay(cleaned) : cleaned;
   });
   if (missing > 0) problems.push(`${missing} faixa(s) sem leitura da visão: ficou o texto da camada ou a marca \\fbox{?}`);
   const latex = template.replace(new RegExp(`${VISION_OPEN}(\\d+)${VISION_CLOSE}`, "g"), (_, index: string) => pieces[Number(index)] ?? "");
