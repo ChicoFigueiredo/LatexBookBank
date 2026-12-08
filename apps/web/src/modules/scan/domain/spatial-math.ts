@@ -681,9 +681,11 @@ function lexiconRuns(tokens: readonly Token[]): ReadonlyMap<number, number> {
       if (t === undefined) return false;
       if (t.kind === "x") return true;
       if (isLetter(t.ch) || /[0-9∅∞∀∃ℝℕℤℚℂ]/.test(t.ch)) return true;
-      return side === "left" ? /[)\]}|]/.test(t.ch) : /[(\[{|]/.test(t.ch);
+      return side === "left" ? /[)\]}|⟩⟧]/.test(t.ch) : /[(\[{|⟨⟦]/.test(t.ch);
     };
-    if (operand(left, "left") && operand(right, "right")) words[w] = { ...word, text: true };
+    // O "e" que fecha a linha ("l = 2 cm e" / "P = …"): o operando da direita está na linha de baixo.
+    const closesLine = edge && after === undefined && isSpaceToken(before) && left?.kind === "g" && /[\p{L}0-9]/u.test(left.ch) && !left.sup && !left.sub;
+    if (operand(left, "left") && (operand(right, "right") || closesLine)) words[w] = { ...word, text: true };
   }
 
   // As palavras de texto que se tocam por um espaço só formam uma frase; a pontuação colada no fim

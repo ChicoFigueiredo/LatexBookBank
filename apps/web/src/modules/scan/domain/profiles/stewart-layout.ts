@@ -27,6 +27,8 @@ const SHORT_PORTUGUESE = [
   "ao", "aos", "às", "num", "numa", "pelo", "pela", "qual", "quais", "onde", "tal", "dado", "dada", "então", "assim", "pois", "logo", "cada", "toda", "todo", "todos", "todas", "ser", "são", "foi", "era",
   "que", "com", "por", "para", "como", "mas", "nem", "mais", "menos", "pode", "deve", "tem", "há", "se", "me", "te", "lhe", "nos", "vos", "eu", "tu", "já", "só", "até", "após", "sob", "sobre", "entre", "desde",
   "Los", "Don", "Rua", "Sul", "Pico", "Sir", "Lei",
+  // O verbo em itálico que abre o enunciado ("Use", "Se f for") não é produto de variáveis.
+  "for", "use", "ou", "em", "um", "uns", "dos", "das",
 ];
 export const PORTUGUESE: BandLanguage = { words: SHORT_PORTUGUESE.map((w) => w.toLowerCase()), linking: "" };
 
