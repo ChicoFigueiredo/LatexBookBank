@@ -408,3 +408,56 @@ export function splitRuns(draft: DraftItem, tools: ReadOptions, drop?: ReadOptio
     ];
   });
 }
+
+/** Recorte de um rascunho refeito pelas suas linhas: um retângulo por página, do menor que as contém. */
+export function reboxByLines(draft: DraftItem, tools: ReadOptions): DraftItem {
+  if (draft.lines.length === 0) return draft;
+  const pages = [...new Set(draft.lines.map((line) => line.pageNumber))].sort((a, b) => a - b);
+  const regions = pages.map((pageNumber, index): ProposedRegion => {
+    const mine = draft.lines.filter((line) => line.pageNumber === pageNumber);
+    const rect = {
+      x0: Math.min(...mine.map((l) => l.x0)) - PAD_X,
+      x1: Math.max(...mine.map((l) => l.x1)) + PAD_X,
+      y0: Math.min(...mine.map((l) => l.y0)) - PAD_Y,
+      y1: Math.max(...mine.map((l) => l.y1)) + PAD_Y,
+    };
+    return { pageNumber, box: toNormalizedBox(rect, tools.size(pageNumber)), role: index === 0 ? "PRIMARY" : "CONTINUATION" };
+  });
+  return { ...draft, pageNumber: pages[0]!, regions, text: draft.lines.map((line) => line.text).join("\n") };
+}
+
+/**
+ * O número da questão que o livro desenha na margem, **meio verso abaixo** da primeira linha do enunciado: o
+ * percurso lê a linha antes do número, e ela vai parar no item de antes. Devolve os rascunhos com as linhas coladas
+ * ao número (até `reach` pontos acima dele, à direita dele) devolvidas à questão que ele abre.
+ */
+export function pullLinesToMarginNumbers(drafts: readonly DraftItem[], isNumber: (draft: DraftItem) => boolean, tools: ReadOptions, reach = 16): DraftItem[] {
+  const out = [...drafts];
+  for (let at = 1; at < out.length; at++) {
+    const draft = out[at]!;
+    const previous = out[at - 1]!;
+    const number = draft.lines[0];
+    if (!isNumber(draft) || number === undefined || previous.lines.length < 1) continue;
+    if (previous.kind === "EXERCISE_GROUP" || previous.kind === "SECTION" || previous.kind === "CHAPTER" || previous.kind === "SUBSECTION") continue;
+    const base = number.y0;
+    const stolen: DocLine[] = [];
+    // O primeiro verso do enunciado fica até `reach` acima do número; os de cima dele, a uma entrelinha (até 20 pt) um do outro.
+    let above = base;
+    for (let k = previous.lines.length - 1; k >= 0; k--) {
+      const line = previous.lines[k]!;
+      const lineBase = line.y0;
+      const gap = above - lineBase;
+      const near = stolen.length === 0 ? gap <= reach : gap <= 20 && base - lineBase <= 3 * reach;
+      if (line.pageNumber === number.pageNumber && line.x0 >= number.x0 && gap >= -2 && near) {
+        stolen.unshift(line);
+        above = Math.min(above, lineBase);
+      } else break;
+    }
+    if (stolen.length === 0 || (stolen.length === previous.lines.length && previous.kind !== "CONTENT")) continue;
+    out[at - 1] = reboxByLines({ ...previous, lines: previous.lines.slice(0, previous.lines.length - stolen.length) }, tools);
+    // O número sai das linhas (o rótulo volta como texto no começo do item): ele tem corpo de 20 pt e a conta o tomaria por expoente.
+    const rest = draft.lines.map((line, index) => (index === 0 ? { ...line, spans: line.spans.slice(1), text: line.spans.slice(1).map((span) => span.text).join(" ") } : line)).filter((line) => line.spans.length > 0);
+    out[at] = reboxByLines({ ...draft, lines: [...stolen, ...rest], pageNumber: stolen[0]!.pageNumber, metadata: { ...draft.metadata, marginNumber: 1 } }, tools);
+  }
+  return out.filter((draft) => draft.kind === "FIGURE" || draft.lines.length > 0 || draft.regions.length > 0);
+}
