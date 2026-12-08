@@ -48,3 +48,18 @@ perfil pt-BR do motor lê 2.125 como 2125 e 10,000 como 10 sem dar erro. Um erro
   onda 1. Até lá nada sai da máquina.
 - Os livros já capturados (FME, Baldor) não passam pelo lote: o Math Derive já fez os notebooks deles. O
   painel do editor funciona em qualquer questão.
+
+## Revisão de 07/12/2026: a IA passa a ser o Haiku pela API
+
+A IA local não passou no corte. O qwen3:14b fez 74 de 137 no FME vol. 1, cap. I (o gemma3:12b, 69 de 168).
+Os erros eram de transcrição: tabela-verdade, frase e notação lógica viravam conta, e a negação saía
+trocada. Com isso, o dono escolheu o Haiku pela API (`claude-haiku-5-5`), aceitando o custo por uso e o envio
+do texto dos livros à Anthropic. O Ollama continua como opção.
+
+- A chamada é pelo SDK oficial, com as instruções de transcrição do Math Derive em cache de prompt. O lote
+  grande vai pela Batches API, que custa metade.
+- A Conferência deixa de usar a placa de vídeo e não pausa o dag. A fila da placa fica só para a captura.
+- O corte continua 115 de 127, contado célula a célula contra as 127 células do notebook do Math Derive,
+  casadas pela chave. As células a mais e as que faltam saem à parte, para o placar valer igual nos dois
+  lados.
+- A chave da API fica fora do git e de qualquer log.
