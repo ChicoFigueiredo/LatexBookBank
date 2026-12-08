@@ -42,6 +42,7 @@ import { PrismaFigureAssets } from "@modules/scan/infrastructure/prisma-figure-a
 import { PrismaScanApproval } from "@modules/scan/infrastructure/prisma-scan-approval";
 import { PrismaScanSources, PrismaScanStore, storageKeyOfAsset } from "@modules/scan/infrastructure/prisma-scan-store";
 import { repairLatex } from "@modules/scan/domain/latex-repair";
+import { letterDotToParen } from "@modules/scan/domain/profiles/estat-layout";
 import { MathRecognitionError, type MathRecognitionProvider } from "@shared/ports/math-recognition";
 
 // ─── Os dois livros ─────────────────────────────────────────────────────────
@@ -146,7 +147,10 @@ function kindOfRequest(prompt: string | undefined): string {
 }
 
 /** O conserto determinístico do que a visão leu (tabular com mais células que colunas, `\\left` sem `\\right`, `&` solto): o cache guarda a leitura crua. */
-const repaired = <T extends { readonly latex: string }>(result: T): T => ({ ...result, latex: repairLatex(result.latex) });
+const repaired = <T extends { readonly latex: string }>(result: T, prompt: string | undefined): T => {
+  const fixed = repairLatex(result.latex);
+  return { ...result, latex: kindOfRequest(prompt) === "questao" ? letterDotToParen(fixed) : fixed };
+};
 
 /** O reconhecedor com cache: a chave é o conteúdo da imagem, o modo e o prompt. */
 function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitionProvider {
@@ -157,7 +161,7 @@ function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitio
       const file = path.join(CACHE_DIR, `${key}.json`);
       if (existsSync(file)) {
         stats.hits++;
-        return repaired(JSON.parse(readFileSync(file, "utf8")).result);
+        return repaired(JSON.parse(readFileSync(file, "utf8")).result, request.prompt);
       }
       const kind = kindOfRequest(request.prompt);
       if (!KINDS.has(kind)) throw new MathRecognitionError(`leitura adiada (${kind}) pelo filtro de tipos`, "filtro", undefined);
@@ -197,7 +201,7 @@ function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitio
       writeFileSync(file, JSON.stringify({ key, mode: request.mode, prompt: request.prompt ?? null, bytes: request.image.length, at: new Date().toISOString(), ms, result }));
       appendFileSync(callLog, `${JSON.stringify({ key, ms, at: new Date().toISOString() })}\n`);
       await sleep(Number(process.env["AI_AFTER_CALL_MS"] ?? 700));
-      return repaired(result);
+      return repaired(result, request.prompt);
     },
   };
 }

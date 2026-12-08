@@ -159,3 +159,38 @@ export function paragraphStart(context: WalkContext, containers: readonly string
     evidence: ["primeira linha recuada: começa um parágrafo de teoria"],
   };
 }
+
+/**
+ * As letras "a.", "b.", "c." do Gujarati viram "a)", "b)", "c)": é o marcador que o divisor de subquestões (ADR 0012)
+ * conhece, e com "a." ele não divide nada. Vale para a lista que começa em "a" e segue em ordem (pelo menos duas), no
+ * começo de uma linha ou depois do ponto final de uma frase, e nunca dentro de `tabular` (ali "a." é a célula de uma
+ * tabela). Cada letra começa a sua linha. O número do exercício que a leitura deixou colado ("2. a. Usando…") sai.
+ */
+export function letterDotToParen(latex: string): string {
+  const parts = latex.split(/(\\begin\{tabular\}[\s\S]*?\\end\{tabular\})/);
+  const marker = /(^|\n|(?<=[.?!:;)]\s))([a-h])\.[ \t]+(?=\S)/g;
+  const found: { part: number; at: number; length: number; lead: string; letter: string }[] = [];
+  parts.forEach((part, index) => {
+    if (part.startsWith("\\begin{tabular}")) return;
+    for (const match of part.matchAll(marker)) found.push({ part: index, at: match.index!, length: match[0].length, lead: match[1]!, letter: match[2]! });
+  });
+  // Só a sequência a, b, c… em ordem; o resto ("e. g.", uma sigla) fica como está.
+  const keep: typeof found = [];
+  let expected = "a".charCodeAt(0);
+  for (const item of found) {
+    if (item.letter.charCodeAt(0) === expected) {
+      keep.push(item);
+      expected++;
+    }
+  }
+  if (keep.length < 2) return latex;
+  const rebuilt = [...parts];
+  for (const item of [...keep].reverse()) {
+    const part = rebuilt[item.part]!;
+    // No começo da linha fica como está; no meio da frase ("… b. Faça…") a letra abre uma linha nova.
+    const atLineStart = item.at === 0 || part[item.at - 1] === "\n" || item.lead === "\n";
+    const lead = atLineStart ? item.lead : "\n";
+    rebuilt[item.part] = `${part.slice(0, item.at)}${lead}${item.letter}) ${part.slice(item.at + item.length)}`;
+  }
+  return rebuilt.join("").replace(/^\d{1,2}\.\s+(?=a\)\s)/, "");
+}

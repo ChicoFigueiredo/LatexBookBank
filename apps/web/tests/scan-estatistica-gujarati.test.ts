@@ -7,6 +7,7 @@ import { captureProfile } from "@modules/scan/domain/capture-profile";
 import { buildLinesWith, type PageModel, type RawPage } from "@modules/scan/domain/page";
 import "@modules/scan/domain/profiles";
 import { zonesOf } from "@modules/scan/domain/profiles/book-gujarati-econometria-v1";
+import { letterDotToParen } from "@modules/scan/domain/profiles/estat-layout";
 import { buildProposal } from "@modules/scan/domain/structure";
 
 /**
@@ -105,5 +106,18 @@ describe("os apêndices e as zonas", () => {
   it("as pastas de parte e o fim do livro são zona ignorada", () => {
     const zones = zonesOf(pagesOf("capitulo"));
     expect(zones.every((zone) => zone.skip !== true)).toBe(true);
+  });
+});
+
+describe("as letras \"a.\" do Gujarati viram \"a)\", que o divisor de subquestões conhece", () => {
+  it("a lista em linhas e a lista na mesma linha", () => {
+    expect(letterDotToParen("Os modelos?\n\na. $Y_i$\nb. $Z$\nc. $W$")).toBe("Os modelos?\n\na) $Y_i$\nb) $Z$\nc) $W$");
+    expect(letterDotToParen("2. a. Usando a Tabela 1.3, faça. b. Comente o resultado. c. Conclua.")).toBe("a) Usando a Tabela 1.3, faça. \nb) Comente o resultado. \nc) Conclua.");
+  });
+
+  it("a célula de tabela, a letra solta e a sigla ficam como estão", () => {
+    const table = "\\begin{tabular}{ll}\na. $Y$ & x \\\\\nb. $Z$ & y\n\\end{tabular}";
+    expect(letterDotToParen(table)).toBe(table);
+    expect(letterDotToParen("Veja o exemplo, i.e. a. Só uma letra.")).toBe("Veja o exemplo, i.e. a. Só uma letra.");
   });
 });
