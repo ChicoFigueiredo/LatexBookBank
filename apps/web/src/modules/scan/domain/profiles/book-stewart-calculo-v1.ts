@@ -6,7 +6,8 @@ import { toNormalizedBox } from "@/shared/geometry/normalized-box";
 import { extentOf, firstWordOf, isBold, joinText, plainOf, type Band, type Rect, type Rendered } from "./algebra-layout";
 import { type Extent } from "./ocr-kit";
 import { semanticPrompt } from "./semantic-prompt";
-import { readStewartPage, renderStewart, stewartBands, tidyLatex, type Mark, type StewartPage } from "./stewart-layout";
+import { centerX, centerY, figureDraft, placeFigures } from "./digital-figures";
+import { readStewartPage, renderStewart, stewartBands, tidyLatex, type Mark, type StewartPage, type StewartPlot } from "./stewart-layout";
 
 /**
  * `book-stewart-calculo-v1` — o *Cálculo* de James Stewart, 7ª edição em português (Cengage), volumes 1 e 2, lido
@@ -27,8 +28,12 @@ import { readStewartPage, renderStewart, stewartBands, tidyLatex, type Mark, typ
  * O livro imprime as respostas dos exercícios **ímpares** no apêndice — outro perfil
  * (`book-stewart-calculo-respostas-v1`), cuja chave é a mesma.
  *
- * Fora do escopo, declarado: a figura, a margem lateral (notas e "TEC"), os apêndices, a página de referência, o
- * índice remissivo e o que está dentro do gráfico. Zonas `skip`.
+ * **As figuras** (gráficos, diagramas e tabelas desenhadas) saem como `FIGURE` (ADR 0005), ligadas ao exercício a que
+ * pertencem — o gráfico fica ao lado do número ou logo abaixo do enunciado — ou, na teoria, ao título que as contém,
+ * na posição em que o livro as imprime. O rótulo de eixo e a legenda ("FIGURA 3") vão com a figura, e não com o texto.
+ *
+ * Fora do escopo, declarado: a margem lateral (notas e "TEC"), os apêndices, a página de referência e o índice
+ * remissivo. Zonas `skip`.
  */
 
 const FRONT_LABEL = "Capa e introdução";
@@ -101,6 +106,8 @@ interface ItemAcc {
   readonly slices: Map<number, Extent>;
   continued: boolean;
   instruction: string;
+  /** Os gráficos do item: ao lado do número ou logo abaixo do enunciado. */
+  readonly plots: { readonly pageNumber: number; readonly plot: StewartPlot }[];
 }
 
 interface GroupAcc {
@@ -128,6 +135,8 @@ const RANGE_MARKER = /^(\d{1,3})\s*[–-]\s*(\d{1,3})$/;
 const isMarkerFont = (s: TextSpan): boolean => isBold(s) && s.size >= 8 && s.size <= 9.4 && /^UniversLTStd-B/.test(s.fontName);
 
 const COLUMN_SPLIT = 299;
+/** A largura do corpo do texto, para a proporção em que a figura entra no LaTeX. */
+const BODY_WIDTH = 510;
 
 function buildItems(source: readonly PageModel[]): DraftItem[] {
   const zones = zonesOf(source);
@@ -174,6 +183,23 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
   const barsOf = (pageNumber: number): readonly Graphic[] => reads.get(pageNumber)?.bars ?? [];
 
   const currentParent = (): string | null => subsection?.key ?? section?.key ?? chapter?.key ?? null;
+  /** As figuras da teoria: vão para o lugar do livro no fim, quando todos os parágrafos já existem. */
+  /** Os gráficos que um exercício já levou, por página: a teoria não os repete. */
+  const claimedPlots = new Map<number, Set<StewartPlot>>();
+  const theoryFigures: { draft: DraftItem; rect: Rect; page: { width: number; height: number } }[] = [];
+
+  /** O item `FIGURE` de um gráfico da página `read`, ligado a `parentKey`. */
+  const figureOf = (read: StewartPage, plot: StewartPlot, parentKey: string | null, evidence: string): DraftItem =>
+    figureDraft({
+      key: uniqueKey(`FIGURE:p${read.pageNumber}:${Math.round(plot.spot.rect.y0)}:${Math.round(plot.spot.rect.x0)}`),
+      parentKey,
+      pageNumber: read.pageNumber,
+      page: { width: read.width, height: read.height },
+      spot: plot.spot,
+      bodyWidth: BODY_WIDTH,
+      caption: plot.caption,
+      evidence,
+    });
 
   // ---- A teoria: parágrafos ----
   function renderText(views: readonly Rendered[], display: boolean): { plain: string; latex: string } {
@@ -376,7 +402,14 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
       const text = joinText(views.map((v) => v.plain));
       for (const item of closing.items) if (item.number >= range.lo && item.number <= range.hi) item.instruction = text;
     }
-    for (const item of [...closing.items].sort((a, b) => a.number - b.number)) drafts.push(questionOf(closing, item));
+    for (const item of [...closing.items].sort((a, b) => a.number - b.number)) {
+      const question = questionOf(closing, item);
+      drafts.push(question);
+      for (const { pageNumber, plot } of item.plots) {
+        const read = reads.get(pageNumber)!;
+        drafts.push(figureOf(read, plot, question.key, "gráfico do exercício: ao lado do número ou logo abaixo do enunciado"));
+      }
+    }
   }
 
   function questionOf(owner: GroupAcc, item: ItemAcc): DraftItem {
@@ -461,9 +494,11 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
     return best;
   }
 
-  function processExercises(read: StewartPage, spans: readonly TextSpan[]) {
+  function processExercises(read: StewartPage, spans: readonly TextSpan[], top: number, bottom: number) {
     const owner = group;
     if (!owner || spans.length === 0) return;
+    const claimed = claimedPlots.get(read.pageNumber) ?? new Set<StewartPlot>();
+    claimedPlots.set(read.pageNumber, claimed);
     // Os Problemas Quentes têm uma coluna só, com a margem lateral como a da teoria; os outros exercícios, duas colunas.
     const single = /\.(?:PQ|PS)$/.test(owner.code);
     // A nota de rodapé da lista ("1. As Homework Hints estão disponíveis em…", em 8 pt) também começa por "1." em Univers: não
@@ -486,7 +521,7 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
           continue;
         }
         const number = Number.parseInt(ITEM_MARKER.exec(text)![1]!, 10);
-        const acc: ItemAcc = { number, pageNumber: read.pageNumber, pages: new Map(), slices: new Map(), continued: false, instruction: "" };
+        const acc: ItemAcc = { number, pageNumber: read.pageNumber, pages: new Map(), slices: new Map(), continued: false, instruction: "", plots: [] };
         accs.set(marker, acc);
         owner.items.push(acc);
         grow(acc.slices, read.pageNumber, marker);
@@ -526,6 +561,29 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
           attach(previous, span);
         }
       }
+      // Os gráficos desta coluna: o item cujo número está à esquerda do gráfico, ou o último número acima dele.
+      const itemMarkers = ordered.filter((m) => !("range" in accs.get(m)!));
+      for (const plot of read.plots) {
+        const r = plot.spot.rect;
+        if (centerY(r) <= top || centerY(r) > bottom || claimed.has(plot)) continue;
+        if (!single && (column === 0) !== (centerX(r) < COLUMN_SPLIT)) continue;
+        const beside = itemMarkers
+          .filter((m) => m.baseline >= r.y0 - 6 && m.baseline <= r.y0 + 30 && m.x1 <= r.x0 + 4 && r.x0 - m.x1 <= 40)
+          .sort((a, b) => b.x1 - a.x1)[0];
+        let marker = beside;
+        if (!marker) {
+          const above = itemMarkers.filter((m) => m.baseline <= r.y0 + 4);
+          const rowBase = above.at(-1)?.baseline;
+          if (rowBase !== undefined) {
+            const row = above.filter((m) => Math.abs(m.baseline - rowBase) <= 3).sort((a, b) => a.x0 - b.x0);
+            marker = row.filter((m) => m.x0 <= r.x0 + 20).at(-1) ?? row[0];
+          }
+        }
+        const target = marker ? (accs.get(marker) as ItemAcc) : owner.items.filter((acc) => !markers.some((m) => accs.get(m) === acc)).at(-1);
+        if (!target) continue;
+        claimed.add(plot);
+        target.plots.push({ pageNumber: read.pageNumber, plot });
+      }
       if (inColumn.length > 0) for (const s of inColumn) grow(owner.slices, read.pageNumber, s);
     }
   }
@@ -534,7 +592,21 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
   const inRegion = (spans: readonly TextSpan[], top: number, bottom: number): TextSpan[] => spans.filter((s) => s.baseline > top && s.baseline <= bottom);
 
   /** O texto da teoria de uma região: parágrafos pela indentação depois de linha curta, a conta em destaque à parte. */
-  function processTheory(read: StewartPage, spans: readonly TextSpan[]) {
+  function processTheory(read: StewartPage, spans: readonly TextSpan[], top: number, bottom: number) {
+    for (const plot of read.plots) {
+      const r = plot.spot.rect;
+      if (centerY(r) <= top || centerY(r) > bottom || claimedPlots.get(read.pageNumber)?.has(plot)) continue;
+      const parent = currentParent();
+      if (parent === null) continue;
+      const claimed = claimedPlots.get(read.pageNumber) ?? new Set<StewartPlot>();
+      claimedPlots.set(read.pageNumber, claimed);
+      claimed.add(plot);
+      theoryFigures.push({
+        draft: figureOf(read, plot, parent, "gráfico ou diagrama da teoria, na posição em que o livro o imprime"),
+        rect: plot.spot.rect,
+        page: { width: read.width, height: read.height },
+      });
+    }
     const body = spans.filter((s) => s.x1 >= read.body.left - 12 && s.x0 <= read.body.right + 12);
     if (body.length === 0) return;
     const bars = read.bars;
@@ -606,18 +678,18 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
         if (group === null && hasMarkers) openGroup(page.pageNumber, section!.code, section!.code.endsWith(".PS") ? `Princípios da Resolução de Problemas ${chapter.number}` : `Problemas Quentes ${chapter.number}`, { x0: 40, y0: cut.y, x1: 300, y1: cut.y + 10 }, section!.key);
         if (group !== null && (group.items.length > 0 || hasMarkers)) {
           mode = "exercises";
-          processExercises(read, spans);
-        } else processTheory(read, spans);
+          processExercises(read, spans, cut.y === 0 ? 0 : cut.y - 1, bottom);
+        } else processTheory(read, spans, cut.y === 0 ? 0 : cut.y - 1, bottom);
         continue;
       }
-      if (mode === "exercises" && group !== null) processExercises(read, spans);
-      else processTheory(read, spans);
+      if (mode === "exercises" && group !== null) processExercises(read, spans, cut.y === 0 ? 0 : cut.y - 1, bottom);
+      else processTheory(read, spans, cut.y === 0 ? 0 : cut.y - 1, bottom);
     }
     // O parágrafo que fica aberto continua na página seguinte, se ela abrir sem recuo.
   }
   flushParagraph();
   closeGroup();
-  return drafts;
+  return placeFigures(drafts, theoryFigures);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -626,10 +698,11 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
 
 const CONTAINS: Readonly<Record<string, readonly ScanKind[]>> = {
   ROOT: ["CHAPTER"],
-  CHAPTER: ["SECTION", "SUBSECTION", "CONTENT", "EXERCISE_GROUP"],
-  SECTION: ["SUBSECTION", "CONTENT", "EXERCISE_GROUP"],
-  SUBSECTION: ["CONTENT", "EXERCISE_GROUP"],
+  CHAPTER: ["SECTION", "SUBSECTION", "CONTENT", "EXERCISE_GROUP", "FIGURE"],
+  SECTION: ["SUBSECTION", "CONTENT", "EXERCISE_GROUP", "FIGURE"],
+  SUBSECTION: ["CONTENT", "EXERCISE_GROUP", "FIGURE"],
   EXERCISE_GROUP: ["QUESTION"],
+  QUESTION: ["FIGURE"],
 };
 
 export const bookStewartCalculoV1: CaptureProfile = {
@@ -639,7 +712,7 @@ export const bookStewartCalculoV1: CaptureProfile = {
   documentKind: "BOOK",
   description:
     'O Cálculo de James Stewart (7ª ed., Cengage), volumes 1 e 2, lido do PDF digital: capítulos, seções "N.M" com a teoria e os exemplos resolvidos como corpo, blocos de exercícios em duas colunas, cada número uma questão (com as partes (a), (b)… no enunciado). Símbolos da fonte de matemática traduzidos (`stewart-symbols.ts`); a conta refeita pela geometria dos glifos.',
-  kinds: ["CHAPTER", "SECTION", "SUBSECTION", "CONTENT", "EXERCISE_GROUP", "QUESTION"],
+  kinds: ["CHAPTER", "SECTION", "SUBSECTION", "CONTENT", "EXERCISE_GROUP", "QUESTION", "FIGURE"],
   settings: {
     defaultQuestionType: "DISCURSIVE",
     emitContent: true,

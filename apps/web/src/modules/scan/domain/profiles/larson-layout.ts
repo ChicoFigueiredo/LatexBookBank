@@ -1,5 +1,6 @@
 import type { Graphic, PageModel, TextSpan } from "../page";
 import { UNREADABLE_SYMBOL } from "../symbol-fonts";
+import { figureSpots, type FigureSpot } from "./digital-figures";
 import { isBold, renderBand, type Band, type Rect, type Rendered } from "./algebra-layout";
 
 /**
@@ -122,6 +123,8 @@ export interface LarsonPage {
   readonly body: readonly TextSpan[];
   /** Imagens e desenhos grandes (gráficos de figura). */
   readonly figures: readonly Rect[];
+  /** Os gráficos e diagramas da página, com os rótulos que os cercam: o que vira `FIGURE`. */
+  readonly plots: readonly FigureSpot[];
   /** As barras de fração e traços finos desenhados. */
   readonly bars: readonly Graphic[];
   readonly leftX: number;
@@ -253,6 +256,20 @@ export function readLarsonPage(page: PageModel): LarsonPage {
     .filter((g) => (g.kind === "image" || g.kind === "drawing") && g.x1 - g.x0 >= 28 && g.y1 - g.y0 >= 24 && g.y1 - g.y0 <= 560 && g.y0 >= BODY_TOP - 4)
     .map((g) => ({ x0: g.x0, y0: g.y0, x1: g.x1, y1: g.y1 }));
   const bars = (page.pieces ?? page.graphics).filter((g) => g.kind === "drawing");
+  const plots = figureSpots({
+    graphics: page.graphics,
+    pieces: page.pieces,
+    spans,
+    // Menor que isto é o ícone (a lupa do "¿CÓMO LO VE?", o [fx] da calculadora), e não gráfico.
+    minWidth: 44,
+    minHeight: 40,
+    maxWidth: page.width - 60,
+    maxHeight: 560,
+    labelReach: { x: 8, top: 8, bottom: 8 },
+    // O número do exercício, em negrito, ao lado do gráfico: é do item.
+    ignore: (s) => isBold(s) && /^\d{1,3}\.?$/.test(s.text.trim()),
+    top: BODY_TOP - 4,
+  });
   return {
     pageNumber: page.pageNumber,
     width: page.width,
@@ -265,6 +282,7 @@ export function readLarsonPage(page: PageModel): LarsonPage {
     setStart,
     body,
     figures,
+    plots,
     bars,
     leftX: even ? EVEN_LEFT : ODD_LEFT,
   };
