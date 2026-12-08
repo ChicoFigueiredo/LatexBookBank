@@ -96,6 +96,11 @@ export const UNICODE_MATH: Readonly<Record<string, string>> = {
   "⊇": "\\supseteq",
   "∪": "\\cup",
   "∩": "\\cap",
+  // A diferença e a diferença simétrica dos *Schaum's Outline* (`schaum-symbols.ts`).
+  "∖": "\\setminus",
+  "⊕": "\\oplus",
+  "⊈": "\\nsubseteq",
+  "⊉": "\\nsupseteq",
   "∅": "\\emptyset",
   "∀": "\\forall",
   "∃": "\\exists",

@@ -13,6 +13,7 @@ import { bookFmeResolucoesV1 } from "./book-fme-resolucoes-v1";
 import { bookFmeV1 } from "./book-fme-v1";
 import { bookStewartCalculoV1 } from "./book-stewart-calculo-v1";
 import { bookStewartCalculoRespostasV1 } from "./book-stewart-calculo-respostas-v1";
+import { bookSchaumV1 } from "./book-schaum-v1";
 import { bookV1 } from "./book-v1";
 import { examEnemV1 } from "./exam-enem-v1";
 import { examV1 } from "./exam-v1";
@@ -36,6 +37,7 @@ registerCaptureProfile(bookStewartCalculoV1);
 registerCaptureProfile(bookStewartCalculoRespostasV1);
 registerCaptureProfile(bookLarsonCalculoV1);
 registerCaptureProfile(bookLarsonCalculoRespuestasV1);
+registerCaptureProfile(bookSchaumV1);
 registerCaptureProfile(examV1);
 registerCaptureProfile(examEnemV1);
 
