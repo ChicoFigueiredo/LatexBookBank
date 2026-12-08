@@ -7,6 +7,7 @@ import { captureProfile } from "@modules/scan/domain/capture-profile";
 import { buildLinesWith, type PageModel, type RawPage } from "@modules/scan/domain/page";
 import "@modules/scan/domain/profiles";
 import { zonesOf } from "@modules/scan/domain/profiles/book-gujarati-econometria-v1";
+import { letterDotToParen, lineMathReasons, withoutStrayNumber } from "@modules/scan/domain/profiles/estat-layout";
 import { buildProposal } from "@modules/scan/domain/structure";
 
 /**
@@ -105,5 +106,35 @@ describe("os apêndices e as zonas", () => {
   it("as pastas de parte e o fim do livro são zona ignorada", () => {
     const zones = zonesOf(pagesOf("capitulo"));
     expect(zones.every((zone) => zone.skip !== true)).toBe(true);
+  });
+});
+
+describe("as letras \"a.\" do Gujarati viram \"a)\", que o divisor de subquestões conhece", () => {
+  it("a lista em linhas e a lista na mesma linha", () => {
+    expect(letterDotToParen("Os modelos?\n\na. $Y_i$\nb. $Z$\nc. $W$")).toBe("Os modelos?\n\na) $Y_i$\nb) $Z$\nc) $W$");
+    expect(letterDotToParen("2. a. Usando a Tabela 1.3, faça. b. Comente o resultado. c. Conclua.")).toBe("a) Usando a Tabela 1.3, faça. \nb) Comente o resultado. \nc) Conclua.");
+  });
+
+  it("a célula de tabela, a letra solta e a sigla ficam como estão", () => {
+    const table = "\\begin{tabular}{ll}\na. $Y$ & x \\\\\nb. $Z$ & y\n\\end{tabular}";
+    expect(letterDotToParen(table)).toBe(table);
+    expect(letterDotToParen("Veja o exemplo, i.e. a. Só uma letra.")).toBe("Veja o exemplo, i.e. a. Só uma letra.");
+  });
+});
+
+describe("o rótulo lido pela metade", () => {
+  it("\"30. Voltemos…\" do exercício 8.30 perde o \"30.\"; o enunciado que já começa certo fica", () => {
+    expect(withoutStrayNumber("30. Voltemos ao Exemplo 8.3.", "8.30")).toBe("Voltemos ao Exemplo 8.3.");
+    expect(withoutStrayNumber("Voltemos ao Exemplo 8.3.", "8.30")).toBe("Voltemos ao Exemplo 8.3.");
+    expect(withoutStrayNumber("30. Voltemos", "R1.1")).toBe("30. Voltemos");
+    expect(withoutStrayNumber("30. Voltemos", null)).toBe("30. Voltemos");
+  });
+});
+
+describe("a fórmula que a camada perdeu", () => {
+  it("as vírgulas soltas no lugar da conta mandam a linha à visão", () => {
+    const line = (text: string) => ({ text, spans: [] }) as never;
+    expect(lineMathReasons(line("C.6. Estabeleça a seguinte identidade: , , , , , ,"), 10)).toContain("pontuação solta no lugar da conta");
+    expect(lineMathReasons(line("Estabeleça a identidade, a seguir, e conclua."), 10)).toEqual([]);
   });
 });

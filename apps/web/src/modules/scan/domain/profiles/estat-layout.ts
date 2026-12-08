@@ -75,6 +75,8 @@ export function lineMathReasons(line: TextLine, body: number): string[] {
   const tokens = text.split(/\s+/).filter((token) => token !== "");
   const numeric = tokens.filter((token) => /^[-−–+]?\d[\d.,]*%?$/.test(token)).length;
   if (tokens.length >= 4 && numeric / tokens.length >= 0.7) reasons.push("linha de tabela de dados");
+  // A fórmula em destaque que a camada perdeu deixa só as vírgulas que a separavam: ", , , ,".
+  if ((/^[\s,;:]+$/.test(text) && /[,;:]/.test(text)) || /(?:^|\s),(?:\s+,){2,}/.test(text)) reasons.push("pontuação solta no lugar da conta");
   if (reasons.length === 0 && text.length >= 3 && !WORD.test(text) && /[=+<>()|]/.test(text) && /\p{L}/u.test(text)) reasons.push("linha de conta sem prosa");
   return reasons;
 }
@@ -158,4 +160,51 @@ export function paragraphStart(context: WalkContext, containers: readonly string
     confidence: { pattern: 0.85, layout: 0.9 },
     evidence: ["primeira linha recuada: começa um parágrafo de teoria"],
   };
+}
+
+/**
+ * As letras "a.", "b.", "c." do Gujarati viram "a)", "b)", "c)": é o marcador que o divisor de subquestões (ADR 0012)
+ * conhece, e com "a." ele não divide nada. Vale para a lista que começa em "a" e segue em ordem (pelo menos duas), no
+ * começo de uma linha ou depois do ponto final de uma frase, e nunca dentro de `tabular` (ali "a." é a célula de uma
+ * tabela). Cada letra começa a sua linha. O número do exercício que a leitura deixou colado ("2. a. Usando…") sai.
+ */
+export function letterDotToParen(latex: string): string {
+  const parts = latex.split(/(\\begin\{tabular\}[\s\S]*?\\end\{tabular\})/);
+  const marker = /(^|\n|(?<=[.?!:;)]\s))([a-h])\.[ \t]+(?=\S)/g;
+  const found: { part: number; at: number; length: number; lead: string; letter: string }[] = [];
+  parts.forEach((part, index) => {
+    if (part.startsWith("\\begin{tabular}")) return;
+    for (const match of part.matchAll(marker)) found.push({ part: index, at: match.index!, length: match[0].length, lead: match[1]!, letter: match[2]! });
+  });
+  // Só a sequência a, b, c… em ordem; o resto ("e. g.", uma sigla) fica como está.
+  const keep: typeof found = [];
+  let expected = "a".charCodeAt(0);
+  for (const item of found) {
+    if (item.letter.charCodeAt(0) === expected) {
+      keep.push(item);
+      expected++;
+    }
+  }
+  if (keep.length < 2) return latex;
+  const rebuilt = [...parts];
+  for (const item of [...keep].reverse()) {
+    const part = rebuilt[item.part]!;
+    // No começo da linha fica como está; no meio da frase ("… b. Faça…") a letra abre uma linha nova.
+    const atLineStart = item.at === 0 || part[item.at - 1] === "\n" || item.lead === "\n";
+    const lead = atLineStart ? item.lead : "\n";
+    rebuilt[item.part] = `${part.slice(0, item.at)}${lead}${item.letter}) ${part.slice(item.at + item.length)}`;
+  }
+  return rebuilt.join("").replace(/^\d{1,2}\.\s+(?=a\)\s)/, "");
+}
+
+/**
+ * O rótulo que a visão leu pela metade: o exercício "8.30" sai "30. Voltemos…" (o "8." fica na lateral do livro), e a
+ * aprovação só tira o rótulo inteiro. Sobra "30. " no começo do enunciado: sai também, quando é o fim do número que o
+ * prompt pediu ("o exercício de número 8.30").
+ */
+export function withoutStrayNumber(latex: string, number: string | null): string {
+  if (number === null || !/^\d{1,2}\.\d{1,3}$/.test(number)) return latex;
+  const tail = number.slice(number.lastIndexOf(".") + 1);
+  if (!/^\d{1,3}$/.test(tail)) return latex;
+  return latex.replace(new RegExp(`^${tail}\\.\\s+(?=\\S)`), "");
 }

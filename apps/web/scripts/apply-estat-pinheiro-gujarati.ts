@@ -41,6 +41,8 @@ import { PdfjsDocumentReader } from "@modules/scan/infrastructure/pdfjs-document
 import { PrismaFigureAssets } from "@modules/scan/infrastructure/prisma-figure-assets";
 import { PrismaScanApproval } from "@modules/scan/infrastructure/prisma-scan-approval";
 import { PrismaScanSources, PrismaScanStore, storageKeyOfAsset } from "@modules/scan/infrastructure/prisma-scan-store";
+import { repairLatex } from "@modules/scan/domain/latex-repair";
+import { letterDotToParen, withoutStrayNumber } from "@modules/scan/domain/profiles/estat-layout";
 import { MathRecognitionError, type MathRecognitionProvider } from "@shared/ports/math-recognition";
 
 // ─── Os dois livros ─────────────────────────────────────────────────────────
@@ -144,6 +146,14 @@ function kindOfRequest(prompt: string | undefined): string {
   return "tabela";
 }
 
+/** O conserto determinístico do que a visão leu (tabular com mais células que colunas, `\\left` sem `\\right`, `&` solto): o cache guarda a leitura crua. */
+const repaired = <T extends { readonly latex: string }>(result: T, prompt: string | undefined): T => {
+  const fixed = repairLatex(result.latex);
+  if (kindOfRequest(prompt) !== "questao") return { ...result, latex: fixed };
+  const number = /exercício de número (\S+?)(?:,|\s|$)/.exec(prompt ?? "")?.[1] ?? null;
+  return { ...result, latex: letterDotToParen(withoutStrayNumber(fixed, number)) };
+};
+
 /** O reconhecedor com cache: a chave é o conteúdo da imagem, o modo e o prompt. */
 function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitionProvider {
   return {
@@ -153,7 +163,7 @@ function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitio
       const file = path.join(CACHE_DIR, `${key}.json`);
       if (existsSync(file)) {
         stats.hits++;
-        return JSON.parse(readFileSync(file, "utf8")).result;
+        return repaired(JSON.parse(readFileSync(file, "utf8")).result, request.prompt);
       }
       const kind = kindOfRequest(request.prompt);
       if (!KINDS.has(kind)) throw new MathRecognitionError(`leitura adiada (${kind}) pelo filtro de tipos`, "filtro", undefined);
@@ -170,13 +180,20 @@ function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitio
       let result;
       try {
         result = await inner.recognize(request);
-      } catch {
+      } catch (first) {
+        // Limite da chave (402, "limit", FREIO): para a passada inteira, em vez de queimar o resto da fila item a item.
+        if (/\b402\b|FREIO|(?<!rate[ _-])limit/i.test(first instanceof Error ? first.message : String(first))) {
+          throw new Error(`FREIO: ${first instanceof Error ? first.message : String(first)}`);
+        }
         // Falha da IA não vira "sem leitura" em silêncio: tenta mais uma vez, e depois deixa o erro subir.
         await sleep(5000);
         if (process.env["AI_NO_THERMAL"] !== "1") await waitCool();
         try {
           result = await inner.recognize(request);
         } catch (second) {
+          if (/\b402\b|FREIO|(?<!rate[ _-])limit/i.test(second instanceof Error ? second.message : String(second))) {
+            throw new Error(`FREIO: ${second instanceof Error ? second.message : String(second)}`);
+          }
           throw new MathRecognitionError(second instanceof Error ? second.message : String(second), inner.id, second);
         }
       }
@@ -186,7 +203,7 @@ function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitio
       writeFileSync(file, JSON.stringify({ key, mode: request.mode, prompt: request.prompt ?? null, bytes: request.image.length, at: new Date().toISOString(), ms, result }));
       appendFileSync(callLog, `${JSON.stringify({ key, ms, at: new Date().toISOString() })}\n`);
       await sleep(Number(process.env["AI_AFTER_CALL_MS"] ?? 700));
-      return result;
+      return repaired(result, request.prompt);
     },
   };
 }
@@ -237,7 +254,10 @@ async function capture(publicationId: string, label: string, profile: string): P
   }
   const started = Date.now();
   await runScan(
-    { store, storage, opener: new PdfjsDocumentReader(), sourceKey: storageKeyOfAsset, figures, math: createMathPass(recognizer, aiModel) },
+    { store, storage, opener: new PdfjsDocumentReader(), sourceKey: storageKeyOfAsset, figures, math: createMathPass(recognizer, aiModel, {
+        concurrency: Math.min(Math.max(Number(process.env["AI_CONCURRENCY"] ?? 1) || 1, 1), 64),
+        saveBatch: Math.max(Number(process.env["AI_SAVE_BATCH"] ?? 1) || 1, 1),
+      }) },
     run.id,
   );
   const done = await store.findRun(run.id);

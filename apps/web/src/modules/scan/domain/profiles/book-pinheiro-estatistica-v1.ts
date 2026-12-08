@@ -233,7 +233,9 @@ export const bookPinheiroEstatisticaV1: CaptureProfile = {
       const page = draft.parentKey === null ? undefined : openers.get(draft.parentKey);
       return page === undefined || draft.pageNumber !== page;
     });
-    return applyVisionCriterion(cleaned, { item: "estat-pg-item", teoria: "estat-pg-texto", exemplo: "estat-pg-exemplo" });
+    // O marcador do exemplo (um quadradinho da fonte Wingdings, área privada) não é parte do título.
+    const tidy = cleaned.map((draft) => (draft.title !== null && /[\uE000-\uF8FF]/.test(draft.title) ? { ...draft, title: draft.title.replace(/[\uE000-\uF8FF]/g, "").replace(/\s+/g, " ").trim() } : draft));
+    return applyVisionCriterion(tidy, { item: "estat-pg-item", teoria: "estat-pg-texto", exemplo: "estat-pg-exemplo" });
   },
 
   buildSemanticPrompt: (input) =>
