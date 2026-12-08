@@ -6,7 +6,7 @@ import { toNormalizedBox } from "@/shared/geometry/normalized-box";
 import { extentOf, firstWordOf, isBold, joinText, plainOf, type Band, type Rect, type Rendered } from "./algebra-layout";
 import { type Extent } from "./ocr-kit";
 import { semanticPrompt } from "./semantic-prompt";
-import { readStewartPage, renderStewart, stewartBands, type Mark, type StewartPage } from "./stewart-layout";
+import { readStewartPage, renderStewart, stewartBands, tidyLatex, type Mark, type StewartPage } from "./stewart-layout";
 
 /**
  * `book-stewart-calculo-v1` — o *Cálculo* de James Stewart, 7ª edição em português (Cengage), volumes 1 e 2, lido
@@ -200,7 +200,7 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
       }
     }
     close();
-    return { plain: plainLines.join("\n"), latex: latexLines.join("\n") };
+    return { plain: plainLines.join("\n"), latex: tidyLatex(latexLines.join("\n")) };
   }
 
   const flushParagraph = () => {

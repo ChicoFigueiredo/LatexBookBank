@@ -266,4 +266,35 @@ export function renderStewart(band: Band, bars: readonly Graphic[], broken: read
   return { ...again, plain: first.plain, latex, onlyMath: false, bare: undefined };
 }
 
+/**
+ * O acabamento do LaTeX que o perfil monta, antes de ele ir para o item.
+ *
+ * - Dois trechos de matemática colados ("$a$$b$") o pdflatex lê como `$$` (matemática de exibição), e um trecho vazio
+ *   ("$ $") não diz nada: o vazio sai, e os vizinhos ganham um espaço entre si.
+ * - Os apóstrofos da derivada ("f ' ' '") o TeX só junta quando colados: com espaço, o segundo vira "Double superscript".
+ *
+ * Texto com número ímpar de cifrões fica como está: não é matemática bem formada, e quem decide o que fazer com ele é a
+ * trava do livro digital.
+ */
+export function tidyLatex(latex: string): string {
+  const parts = latex.split(/(?<!\\)\$/);
+  if (parts.length % 2 === 0) return latex;
+  const out: string[] = [];
+  for (let k = 0; k < parts.length; k += 2) {
+    const text = parts[k]!;
+    const math = parts[k + 1];
+    out.push(text);
+    if (math === undefined) break;
+    if (math.trim() === "") {
+      if (!/\s$/.test(text)) out.push(" ");
+      continue;
+    }
+    const joined = math.replace(/'(?:\s+')+/g, (run) => run.replace(/\s+/g, ""));
+    out.push(`$${joined}$`);
+    // Duas matemáticas coladas: um espaço entre elas.
+    if (parts[k + 2] === "" && parts[k + 3] !== undefined) out.push(" ");
+  }
+  return out.join("");
+}
+
 export { isBold, plainOf };

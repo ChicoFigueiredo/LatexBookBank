@@ -80,6 +80,8 @@ const UNREADABLE_MARK = "\\fbox{?}";
  */
 export const UNICODE_MATH: Readonly<Record<string, string>> = {
   "−": "-",
+  "′": "'",
+  "″": "''",
   "≤": "\\leq",
   "≥": "\\geq",
   "≠": "\\neq",

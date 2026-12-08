@@ -6,7 +6,7 @@ import { toNormalizedBox } from "@/shared/geometry/normalized-box";
 import { isBold, joinText } from "./algebra-layout";
 import type { Extent } from "./ocr-kit";
 import { semanticPrompt } from "./semantic-prompt";
-import { readStewartPage, renderStewart, stewartBands } from "./stewart-layout";
+import { readStewartPage, renderStewart, stewartBands, tidyLatex } from "./stewart-layout";
 
 /**
  * `book-stewart-calculo-respostas-v1` — as *Respostas para os Exercícios Ímpares* do *Cálculo* de Stewart (Apêndice I,
@@ -179,7 +179,7 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
     if (views.every((v) => v.plain.trim() === "")) continue;
     const failed = views.some((v) => v.failed || hasUnreadable(v.plain));
     const plain = joinText(views.map((v) => v.plain));
-    const latex = joinText(views.map((v) => v.latex ?? v.plain));
+    const latex = tidyLatex(joinText(views.map((v) => v.latex ?? v.plain)));
     const base = `ANSWER:${acc.code}:${acc.number}`;
     let key = base;
     for (let n = 2; used.has(key); n++) key = `${base}#${n}`;
