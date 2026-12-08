@@ -36,7 +36,8 @@ import { PrismaLibraryRepository } from "../src/modules/workspaces/infrastructur
  * retomada); o que não bate fica sem leitura, e a aprovação o recusa com o motivo. Nenhuma passada de IA roda: a varredura é
  * pedida com `recognizeMath: "never"`. A ordem é a do livro antes das respostas (a resposta grava na questão já aprovada).
  *
- * Variáveis: DATABASE_URL (obrigatória), STORAGE_ROOT, CALIBRE_LIBRARY_ROOT (para importar). Rodar de novo reabre as execuções que
+ * Variáveis: DATABASE_URL (obrigatória), STORAGE_ROOT, CALIBRE_LIBRARY_ROOT (para importar), FORCE_NEW=yes (varre de novo mesmo que a
+ * execução igual exista; no ensaio, para o perfil novo valer). Rodar de novo reabre as execuções que
  * já existem e a aprovação não repete o que já gravou.
  */
 
@@ -135,7 +136,7 @@ async function apply(): Promise<void> {
 
     const { run, reused } = await startScan(
       { store: deps.store, sources: deps.sources, runner: deps.runner, sha256: deps.sha256 },
-      { publicationId, profileId: entry.profileId, recognizeMath: "never", useAi: false, pageFrom: entry.pageFrom, pageTo: entry.pageTo },
+      { publicationId, profileId: entry.profileId, recognizeMath: "never", useAi: false, pageFrom: entry.pageFrom, pageTo: entry.pageTo, forceNew: process.env["FORCE_NEW"] === "yes" },
     );
     console.log(reused ? "execução reaberta" : "execução nova", run.id);
     for (;;) {
