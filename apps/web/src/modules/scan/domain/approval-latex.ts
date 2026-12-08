@@ -335,8 +335,15 @@ function statementLabelsOut(latex: string): string {
   return cut < 0 ? labelsOut(latex) : labelsOut(latex.slice(0, cut)) + latex.slice(cut);
 }
 
+/** A faixa de texto que o modelo devolveu com a conta solta, sem `$` ("\\frac{1}{2}", "x_1"): no texto corrido o pdflatex para em "Missing $". */
+const MATH_OUTSIDE = /\\(?:frac|binom|begin|bar|dots|cdots|cdot|sum|int|sqrt|sigma|mu|theta|leq|geq|times|infty|prod|lambda|alpha|beta)\b|[_^][{\w]/;
+export function mathOutsideDollars(latex: string): string | null {
+  const text = latex.replace(/\$[^$]*\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)/g, " ");
+  return MATH_OUTSIDE.test(text) ? "a leitura trouxe a conta fora da matemática ($)" : null;
+}
+
 /** As aspas retas do modelo ("little") são atalho do babel em português e quebram a compilação: viram aspas de LaTeX. */
-const straightQuotes = (latex: string): string => latex.replace(/"([^"\n]{1,80})"/g, "``$1''").replace(/"/g, "''");
+export const straightQuotes = (latex: string): string => latex.replace(/"([^"\n]{1,80})"/g, "``$1''").replace(/"/g, "''");
 
 /**
  * O LaTeX do item que o perfil monta por faixas (`metadata.latexTemplate`, ver `book-guidorizzi-v1`): o texto exato da
@@ -373,7 +380,8 @@ export function composeSegments(item: ScanItem): { readonly latex: string; reado
       (kinds[index] === "text" || fitsImage(cleaned, sizes[index]) ? null : "a leitura é maior do que a imagem comporta: invenção") ??
       segmentProblem(cleaned, expected) ??
       (SEGMENT_META.test(cleaned) && !SEGMENT_META.test(expected ?? "") ? "a leitura é uma frase do modelo, não a fórmula" : null) ??
-      digitalLatexProblem(cleaned);
+      digitalLatexProblem(cleaned) ??
+      (kinds[index] === "text" ? mathOutsideDollars(cleaned) : null);
     if (problem !== null) {
       problems.push(`faixa ${index + 1}: ${problem}`);
       return fallback;

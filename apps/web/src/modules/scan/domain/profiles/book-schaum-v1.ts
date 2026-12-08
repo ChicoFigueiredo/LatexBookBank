@@ -270,6 +270,8 @@ function math(piece: string): string {
 /** Dois trechos de matemática colados ("$a$$b$") o pdflatex lê como `$$`; o vazio ("$ $") não diz nada. */
 function plainTidy(latex: string): string {
   return latex
+    // As aspas retas do livro ("heads") são atalho do babel em português e quebram a compilação.
+    .replace(/"([^"\n]{1,80})"/g, "``$1''")
     .replace(/\$\s*\$/g, " ")
     .replace(/\$\$/g, "$ $")
     // Dentro da matemática o espaço some: "(a) A" ficaria "(a)A". O rótulo de item "(a)" ganha o espaço explícito.
