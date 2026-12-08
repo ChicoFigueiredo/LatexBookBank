@@ -10,7 +10,7 @@ questões.
 
 **Decidimos que a Conferência do Math Derive roda em lote, depois da aprovação de uma captura e também no
 ensaio da captura numa cópia do banco, além do painel no editor. A IA que monta as células é a local
-(Ollama). Ela fica se acertar pelo menos 115 de 127 no FME vol. 1, cap. I; antes de usá-la, o LBB pausa os
+(Ollama). Ela fica se acertar pelo menos 115 das 128 células com gabarito do FME vol. 1, cap. I; antes de usá-la, o LBB pausa os
 outros consumidores da IA local e os devolve depois. Há dois níveis de célula: Célula Conferida, quando a
 Saída bate com a resposta do livro sem ninguém olhar, e Célula Confirmada, quando uma pessoa a aceitou. Um
 capítulo só segue para o Math Derive quando toda divergência tem uma causa marcada por uma pessoa. O app
@@ -33,7 +33,7 @@ qualidade da captura: divergência em massa num capítulo costuma ser erro de ca
 proposta reserva "confirmada" ao aceite humano. Com dois nomes, o Math Derive conta as duas separadas.
 
 **Haiku pela API dentro do LBB.** Adiada, não rejeitada. A IA local é grátis e não manda o texto dos livros
-para fora. Se ficar abaixo de 115/127, volta a pergunta ao dono.
+para fora. Se ficar abaixo de 115/128, volta a pergunta ao dono.
 
 **A IA converte os números ao montar a célula.** Rejeitada: o Larson em espanhol escreve 2.5 e 10,000, e o
 perfil pt-BR do motor lê 2.125 como 2125 e 10,000 como 10 sem dar erro. Um erro da IA aqui passaria calado.
@@ -59,7 +59,7 @@ do texto dos livros à Anthropic. O Ollama continua como opção.
 - A chamada é pelo SDK oficial, com as instruções de transcrição do Math Derive em cache de prompt. O lote
   grande vai pela Batches API, que custa metade.
 - A Conferência deixa de usar a placa de vídeo e não pausa o dag. A fila da placa fica só para a captura.
-- O corte continua 115 de 127, contado célula a célula contra as 127 células do notebook do Math Derive,
+- O corte continua 115, contado célula a célula contra as 128 células com gabarito do notebook do Math Derive,
   casadas pela chave. As células a mais e as que faltam saem à parte, para o placar valer igual nos dois
   lados.
 - A chave da API fica fora do git e de qualquer log.
