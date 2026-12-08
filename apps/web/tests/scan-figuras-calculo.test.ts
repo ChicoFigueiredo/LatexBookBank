@@ -77,9 +77,12 @@ describe("as figuras do Stewart", () => {
     expect(figuresOf(section).filter((f) => f.pageNumber === 61).every((f) => f.regions[0]!.box.y * pageHeight(stewartPages["secao"]!, 61) < 300)).toBe(true);
   });
 
-  it("a tabela desenhada do exercício também sai como figura", () => {
-    // As tabelas dos exercícios 27 e 28 (p. 61) são grades de 8,2 pt: antes de existir a figura, sumiam do enunciado.
-    expect(figuresOf(section).filter((f) => f.pageNumber === 61)).toHaveLength(2);
+  it("a tabela desenhada do exercício sai em tabular (e não como figura nem como números colados)", () => {
+    // As tabelas dos exercícios 27 e 28 (p. 61) são grades de 8,2 pt: antes de existirem, sumiam do enunciado.
+    expect(figuresOf(section).filter((f) => f.pageNumber === 61)).toHaveLength(0);
+    const tables = section.filter((item) => item.pageNumber === 61 && item.key.startsWith("TABLE:"));
+    expect(tables).toHaveLength(2);
+    expect(tables.every((item) => item.kind === "CONTENT" && item.latex?.includes("\\begin{tabular}"))).toBe(true);
   });
 
   it("a teoria põe a figura na ordem da página, depois do trecho acima dela", () => {

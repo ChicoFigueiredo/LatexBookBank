@@ -1,5 +1,6 @@
 import type { Graphic, PageModel, TextSpan } from "../page";
 import { captionFor, figureSpots, type FigureCaption, type FigureSpot } from "./digital-figures";
+import { bandCellReader, findTables, insideTables, tabularOf, type DigitalTable, type Tabular } from "./digital-tables";
 import { bandsOf, dedupe, isBold, mergeSystems, plainOf, renderBand, type Band, type BandLanguage, type Rect, type Rendered } from "./algebra-layout";
 
 /**
@@ -47,6 +48,12 @@ export type Mark =
   | { readonly kind: "project"; readonly title: string; readonly rect: Rect }
   | { readonly kind: "example"; readonly number: number; readonly rect: Rect };
 
+/** A tabela da página, com as células já lidas (`tabular`), ou `null` quando alguma célula a geometria não explica. */
+export interface StewartTable {
+  readonly table: DigitalTable;
+  readonly tabular: Tabular;
+}
+
 export interface StewartPlot {
   readonly spot: FigureSpot;
   readonly caption: FigureCaption | null;
@@ -63,6 +70,8 @@ export interface StewartPage {
   readonly figures: readonly Rect[];
   /** Os gráficos, diagramas e tabelas desenhadas da página, com a legenda que o livro imprime embaixo. */
   readonly plots: readonly StewartPlot[];
+  /** As tabelas lidas em `tabular`: o texto delas sai do enunciado e entra aqui. */
+  readonly tables: readonly StewartTable[];
   /** Onde a teoria começa e termina na horizontal (o resto é margem lateral). */
   readonly body: { readonly left: number; readonly right: number };
   /** A página é a abertura de um capítulo (sumário e epígrafe: nada a capturar além do título). */
@@ -221,12 +230,19 @@ export function readStewartPage(page: PageModel): StewartPage {
   // Os delimitadores grandes (o parêntese, a chave e o módulo em 14 a 43 pt) são da fonte de símbolos: ficam de fora do
   // corpo da linha, como o `Symbol` do Baldor, ou o texto de 9 pt deixaria de ser "o corpo" e a conta se desfaria.
   const BIG_DELIMITER = /^(?:MathematicalPi|Beacon|TECHMath|Rads|Universal|MATH)/;
+  // As tabelas desenhadas: o texto delas é a grade, e não parte do enunciado (lidas juntas, "5 10 15 20" vira "5\,10\,15\,20").
+  const isNumber = (s: TextSpan): boolean => UNIVERS_BOLD.test(s.fontName) && /^\d{1,3}(?:\.|\s*[–-]\s*\d{1,3})$/.test(s.text.trim());
+  const found = opening ? [] : findTables({ graphics: page.graphics, pieces: page.pieces, spans: all.filter((s) => !used.has(s)), ignore: isNumber, top: HEADER_BASELINE });
+  const reader = bandCellReader((band) => renderStewart(band, page.pieces ?? []), page.pieces ?? []);
+  const readTables = found.map((table) => ({ table, tabular: tabularOf(table, reader) }));
   const spans = all
-    .filter((s) => !used.has(s) && !dropped.has(s) && !isFigureText(s, figures))
+    .filter((s) => !used.has(s) && !dropped.has(s) && !isFigureText(s, figures) && !insideTables(s, found))
     .map((s) => (s.size >= 12.5 && s.text.trim().length <= 3 && BIG_DELIMITER.test(s.fontName) ? { ...s, fontName: "Symbol-Stewart" } : s));
 
   // Os desenhos que viram figura: o gráfico traz os rótulos de eixo (8 pt) em volta; a moldura de teoria, não.
-  const isNumber = (s: TextSpan): boolean => UNIVERS_BOLD.test(s.fontName) && /^\d{1,3}(?:\.|\s*[–-]\s*\d{1,3})$/.test(s.text.trim());
+  const readTableSpots = readTables.filter((t) => t.tabular === null).map((t) => ({ rect: t.table.rect, crop: t.table.rect, kind: "vector" as const }));
+  const overlapsTable = (spot: FigureSpot): boolean =>
+    found.some((t) => Math.min(spot.rect.x1, t.rect.x1) - Math.max(spot.rect.x0, t.rect.x0) > 0.5 * (spot.rect.x1 - spot.rect.x0) && Math.min(spot.rect.y1, t.rect.y1) - Math.max(spot.rect.y0, t.rect.y0) > 0.5 * (spot.rect.y1 - spot.rect.y0));
   const spots = opening
     ? []
     : figureSpots({
@@ -254,7 +270,8 @@ export function readStewartPage(page: PageModel): StewartPage {
     };
   });
   const usedLegends = new Set<FigureCaption>();
-  const plots = spots.map((spot) => ({ spot, caption: captionFor(spot, legends, usedLegends) }));
+  // A tabela sem leitura vira figura (o recorte da imagem), que a visão pode ler depois; a lida entra como `tabular`.
+  const plots = [...spots.filter((spot) => !overlapsTable(spot)), ...readTableSpots].map((spot) => ({ spot, caption: captionFor(spot, legends, usedLegends) }));
 
   return {
     pageNumber: page.pageNumber,
@@ -265,6 +282,7 @@ export function readStewartPage(page: PageModel): StewartPage {
     bars: page.pieces ?? [],
     figures,
     plots,
+    tables: readTables.flatMap((t) => (t.tabular === null ? [] : [{ table: t.table, tabular: t.tabular }])),
     body: { left, right },
     opening,
   };

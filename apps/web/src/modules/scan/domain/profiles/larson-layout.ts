@@ -2,6 +2,7 @@ import type { Graphic, PageModel, TextSpan } from "../page";
 import { UNREADABLE_SYMBOL } from "../symbol-fonts";
 import { figureSpots, type FigureSpot } from "./digital-figures";
 import { isBold, renderBand, type Band, type Rect, type Rendered } from "./algebra-layout";
+import { bandCellReader, findTables, insideTables, tabularOf, type DigitalTable, type Tabular } from "./digital-tables";
 
 /**
  * A página do *Cálculo* de Larson e Edwards (10ª ed., Cengage, em espanhol), lida do PDF digital.
@@ -105,6 +106,12 @@ export interface SectionOpening {
 
 export type SetKind = "exercises" | "review" | "problems";
 
+/** A tabela da página, com as células já lidas. */
+export interface LarsonTable {
+  readonly table: DigitalTable;
+  readonly tabular: Tabular;
+}
+
 export interface LarsonPage {
   readonly pageNumber: number;
   readonly width: number;
@@ -125,6 +132,8 @@ export interface LarsonPage {
   readonly figures: readonly Rect[];
   /** Os gráficos e diagramas da página, com os rótulos que os cercam: o que vira `FIGURE`. */
   readonly plots: readonly FigureSpot[];
+  /** As tabelas lidas em `tabular`: o texto delas sai do enunciado e entra aqui. */
+  readonly tables: readonly LarsonTable[];
   /** As barras de fração e traços finos desenhados. */
   readonly bars: readonly Graphic[];
   readonly leftX: number;
@@ -242,7 +251,13 @@ export function readLarsonPage(page: PageModel): LarsonPage {
   else if (REVIEW_HEAD.test(running)) setStart = { kind: "review", y: BODY_TOP };
   else if (PROBLEMS_HEAD.test(running)) setStart = { kind: "problems", y: BODY_TOP };
 
+  // As tabelas desenhadas: a grade é o que diz a linha e a coluna de cada célula, e o texto delas não é do enunciado.
+  const isNumber = (s: TextSpan): boolean => isBold(s) && /^\d{1,3}\.?$/.test(s.text.trim());
+  const found = chapterOpening ? [] : findTables({ graphics: page.graphics, pieces: page.pieces, spans, ignore: isNumber, top: BODY_TOP - 4 });
+  const reader = bandCellReader((band) => renderLarsonBand(band, page.pieces ?? []), page.pieces ?? []);
+  const readTables = found.map((table) => ({ table, tabular: tabularOf(table, reader) }));
   const body = spans.filter((s) => {
+    if (insideTables(s, found)) return false;
     if (s.baseline < BODY_TOP && /Univers/i.test(s.fontName)) return false;
     if (s.baseline < 40) return false;
     if (/Univers/i.test(s.fontName) && s.size <= 6.5) return false;
@@ -256,7 +271,9 @@ export function readLarsonPage(page: PageModel): LarsonPage {
     .filter((g) => (g.kind === "image" || g.kind === "drawing") && g.x1 - g.x0 >= 28 && g.y1 - g.y0 >= 24 && g.y1 - g.y0 <= 560 && g.y0 >= BODY_TOP - 4)
     .map((g) => ({ x0: g.x0, y0: g.y0, x1: g.x1, y1: g.y1 }));
   const bars = (page.pieces ?? page.graphics).filter((g) => g.kind === "drawing");
-  const plots = figureSpots({
+  const overlapsTable = (spot: FigureSpot): boolean =>
+    found.some((t) => Math.min(spot.rect.x1, t.rect.x1) - Math.max(spot.rect.x0, t.rect.x0) > 0.5 * (spot.rect.x1 - spot.rect.x0) && Math.min(spot.rect.y1, t.rect.y1) - Math.max(spot.rect.y0, t.rect.y0) > 0.5 * (spot.rect.y1 - spot.rect.y0));
+  const spots = figureSpots({
     graphics: page.graphics,
     pieces: page.pieces,
     spans,
@@ -270,6 +287,8 @@ export function readLarsonPage(page: PageModel): LarsonPage {
     ignore: (s) => isBold(s) && /^\d{1,3}\.?$/.test(s.text.trim()),
     top: BODY_TOP - 4,
   });
+  // A tabela sem leitura vira figura (o recorte da imagem); a lida entra como `tabular`.
+  const plots = [...spots.filter((spot) => !overlapsTable(spot)), ...readTables.filter((t) => t.tabular === null).map((t) => ({ rect: t.table.rect, crop: t.table.rect, kind: "vector" as const }))];
   return {
     pageNumber: page.pageNumber,
     width: page.width,
@@ -283,6 +302,7 @@ export function readLarsonPage(page: PageModel): LarsonPage {
     body,
     figures,
     plots,
+    tables: readTables.flatMap((t) => (t.tabular === null ? [] : [{ table: t.table, tabular: t.tabular }])),
     bars,
     leftX: even ? EVEN_LEFT : ODD_LEFT,
   };
