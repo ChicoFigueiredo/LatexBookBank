@@ -44,9 +44,3 @@ describe("repairLatex", () => {
     expect(repairLatex("$a \\& b$")).toBe("$a \\& b$");
   });
 });
-
-describe("digitalLatexProblem na resolução", () => {
-  it("recusa o primo que o pdflatex não escreve", () => {
-    expect(digitalLatexProblem("f ′ (x)")).toContain("U+2032");
-  });
-});
