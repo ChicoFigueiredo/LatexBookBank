@@ -17,7 +17,7 @@ recorte (a união delas, com margem de 2 pt) e a visão devolve o LaTeX só dess
 rótulo do problema e o resto vêm da camada, exatos. A aprovação põe a leitura de cada faixa no lugar dela se
 passar nas travas (`guardDigital`); a faixa que não passa fica com o texto escapado da camada. No Lipschutz
 ~24% dos itens têm ao menos uma faixa de visão (412 de 1.690 itens, 715 faixas); no Spiegel, que usa as fontes
-WWPI (conjuntos de símbolos com o ASCII como código), ~35%.
+WWPI (conjuntos de símbolos com o ASCII como código), ~35% (1.162 itens, 2.051 faixas).
 
 **Chave estável.** `QUESTION:<capítulo>.<S|P>:<número impresso>` e, depois da aprovação, a letra da subquestão:
 `QUESTION:3.S:3.14` é o problema **resolvido** 3.14, `QUESTION:3.P:3.38` é o **suplementar** 3.38, e a parte
