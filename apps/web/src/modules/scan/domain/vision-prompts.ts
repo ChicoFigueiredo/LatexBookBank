@@ -3,6 +3,7 @@ import { geometriaCajaPrompt, geometriaFichaPrompt, geometriaItemPrompt, geometr
 import { guidorizziFormulaPrompt, guidorizziItemPrompt, guidorizziRespostaPrompt, guidorizziTextoPrompt } from "./profiles/guidorizzi-prompts";
 import { stewartItemPrompt, stewartRespostaPrompt, stewartTeoriaPrompt } from "./profiles/stewart-prompts";
 import { larsonItemPrompt, larsonRespuestaPrompt, larsonTeoriaPrompt } from "./profiles/larson-prompts";
+import { estatItemPrompt, estatRespostaPrompt, estatRespostaRossPrompt, estatResolucaoPrompt, estatTeoriaPrompt } from "./profiles/estat-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
 import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
@@ -42,6 +43,12 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "larson-item": larsonItemPrompt,
   "larson-teoria": () => larsonTeoriaPrompt(),
   "larson-respuesta": larsonRespuestaPrompt,
+  // Morgado e Ross (escaneados, com camada de OCR): o exercício, o trecho de teoria/exemplo, as respostas do fim e a solução.
+  "estat-item": estatItemPrompt,
+  "estat-teoria": () => estatTeoriaPrompt(),
+  "estat-resposta": () => estatRespostaPrompt(),
+  "estat-resposta-ross": () => estatRespostaRossPrompt(),
+  "estat-resolucao": estatResolucaoPrompt,
 };
 
 export function visionPromptFor(key: unknown, number: string | null): string | undefined {
