@@ -47,7 +47,7 @@ export function zonesOf(pages: readonly PageModel[]): DocumentZone[] {
   if (opening && opening.pageNumber > first) zones.push({ label: FRONT_LABEL, from: first, skip: true });
   if (opening) zones.push({ label: "Texto", from: opening.pageNumber });
   const after = (page: PageModel): boolean => opening !== undefined && page.pageNumber > opening.pageNumber;
-  const find = (pattern: RegExp): PageModel | undefined => pages.find((page) => after(page) && page.lines.slice(0, 4).some((line) => line.size >= 11 && pattern.test(squeezed(line.text.trim()))));
+  const find = (pattern: RegExp): PageModel | undefined => pages.find((page) => after(page) && page.lines.some((line) => line.y0 < 130 && line.size >= 11 && pattern.test(squeezed(line.text.trim()))));
   const references = find(/^REFER[ÊE]NCIAS$/);
   const data = find(/^CONJUNTOSDEDADOS$/);
   const answers = find(/^RESPOSTAS$/);
