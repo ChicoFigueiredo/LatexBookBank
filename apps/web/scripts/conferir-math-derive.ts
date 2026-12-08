@@ -6,6 +6,7 @@ import { env as appEnv } from "../src/shared/config/env.ts";
 import { LocalAiLease } from "../src/modules/local-ai/application/local-ai-lease.ts";
 import { parseConsumers } from "../src/modules/local-ai/domain/consumers.ts";
 import { ProcessCommandRunner } from "../src/modules/local-ai/infrastructure/process-command-runner.ts";
+import { exportReview } from "../src/modules/math-derive/application/export-review.ts";
 import {
   conferPublication,
   NO_LEASE,
@@ -30,6 +31,7 @@ import {
   OllamaCellTranscriber,
 } from "../src/modules/math-derive/infrastructure/ollama-cell-transcriber.ts";
 import { PrismaConferenceStore } from "../src/modules/math-derive/infrastructure/prisma-conference-store.ts";
+import { readReviewLots, writeReviewLots } from "../src/modules/math-derive/infrastructure/review-files.ts";
 import { RodadaLivroEngine } from "../src/modules/math-derive/infrastructure/rodada-livro-engine.ts";
 
 /**
@@ -58,6 +60,12 @@ import { RodadaLivroEngine } from "../src/modules/math-derive/infrastructure/rod
  *     --formato json      pede só JSON válido, em vez do JSON Schema do formato 2.3
  *     --relatorio ARQ     grava o relatório (JSON) neste arquivo
  *     --sem-pausa         (só ollama) não pausa os outros consumidores da IA local
+ *     --exportar-revisao DIR   monta, SEM chamar a IA (só o cache em disco), os pares item + células em
+ *                         DIR/lote-NN/pares.json (20 itens por lote) para o revisor da transcrição;
+ *                         não roda o motor nem grava nada
+ *     --aplicar-revisao DIR    lê DIR/lote-NN/revisao.json e marca como Recusadas pela revisão as células
+ *                         reprovadas (saem de Conferida; o motivo vai nas notas da célula); o relatório
+ *                         ganha o placar com e sem a revisão, e `ARQ.revisado.json` sai sem as recusadas
  *
  * Com o OpenRouter a chave vem de OPENROUTER_API_KEY (apps/web/.env.local), nunca é impressa; o pedido
  * exige provedor que aceite o JSON Schema e que não guarde nem treine com o texto dos livros.
@@ -94,13 +102,17 @@ async function main(): Promise<void> {
     throw new Error(`--ia / MATH_DERIVE_AI inválido: ${ai} (openrouter, anthropic ou ollama)`);
   }
   const cacheDir = option(args, "--cache") ?? env.mathDeriveCacheDir;
+  const exportDir = option(args, "--exportar-revisao");
+  const reviewDir = option(args, "--aplicar-revisao");
+  if (exportDir !== undefined && ai === "ollama") throw new Error("--exportar-revisao lê o cache do openrouter ou da anthropic.");
+  if (exportDir !== undefined && !cacheDir) throw new Error("--exportar-revisao precisa do cache em disco (--cache ou MATH_DERIVE_CACHE_DIR).");
   const instructions = await loadInstructions(env.mathDeriveDir);
 
   let transcriber: CellTranscriber;
   let anthropicTranscriber: AnthropicCellTranscriber | null = null;
   let client: Anthropic | null = null;
   if (ai === "openrouter") {
-    const apiKey = process.env["OPENROUTER_API_KEY"];
+    const apiKey = exportDir !== undefined ? "so-cache" : process.env["OPENROUTER_API_KEY"];
     if (apiKey === undefined || apiKey.trim() === "") {
       throw new Error("Sem OPENROUTER_API_KEY: ponha a chave em apps/web/.env.local (OPENROUTER_API_KEY=...).");
     }
@@ -110,18 +122,21 @@ async function main(): Promise<void> {
       model: configured?.includes("/") ? configured : DEFAULT_OPENROUTER_MODEL,
       instructions,
       cacheDir: cacheDir ?? null,
+      ...(exportDir !== undefined ? { cacheOnly: true } : {}),
     });
   } else if (ai === "anthropic") {
     const effort = option(args, "--esforco") ?? env.mathDeriveEffort ?? "medium";
     if (effort !== "low" && effort !== "medium") throw new Error(`--esforco inválido: ${effort} (low ou medium)`);
     const configured = option(args, "--modelo") ?? env.mathDeriveModel;
     const model = configured?.startsWith("claude-") ? configured : "claude-haiku-5-5";
-    client = new Anthropic();
+    client = exportDir !== undefined ? new Anthropic({ apiKey: "so-cache" }) : new Anthropic();
     // Falha cedo e com mensagem clara se não há credencial (a contagem de tokens não custa nada).
-    try {
-      await client.messages.countTokens({ model, messages: [{ role: "user", content: "ok" }] });
-    } catch (error) {
-      throw explainError(error);
+    if (exportDir === undefined) {
+      try {
+        await client.messages.countTokens({ model, messages: [{ role: "user", content: "ok" }] });
+      } catch (error) {
+        throw explainError(error);
+      }
     }
     anthropicTranscriber = new AnthropicCellTranscriber({
       client,
@@ -129,6 +144,7 @@ async function main(): Promise<void> {
       effort: effort as Effort,
       instructions,
       cacheDir: cacheDir ?? null,
+      ...(exportDir !== undefined ? { cacheOnly: true } : {}),
     });
     transcriber = anthropicTranscriber;
   } else {
@@ -163,6 +179,26 @@ async function main(): Promise<void> {
     ...(batch ? { batchItems: Number(batch) } : {}),
   };
 
+  if (exportDir !== undefined) {
+    const exported = await exportReview(
+      { store: new PrismaConferenceStore(), transcriber },
+      { ...planOptions, onProgress: (message) => console.log(message) },
+    );
+    await writeReviewLots(exportDir, exported.lots);
+    console.log(`${exported.items} itens em ${exported.lots.length} lotes, em ${exportDir}/lote-NN/pares.json`);
+    if (exported.withoutCells.length > 0) console.log(`itens sem células (fora dos lotes): ${exported.withoutCells.join(", ")}`);
+    if (exported.problems.length > 0) console.log(`problemas da IA: ${exported.problems.length}`);
+    return;
+  }
+
+  const review = reviewDir === undefined ? null : await readReviewLots(reviewDir);
+  if (review !== null) {
+    console.log(
+      `revisão: ${review.lots} lotes lidos, ${review.reviewedItems} itens revisados, ${review.reprovedItems} reprovados`,
+    );
+    for (const problem of review.problems) console.log(`revisão: ${problem}`);
+  }
+
   const collect = option(args, "--coletar-lote");
   if (args.includes("--enviar-lote") || collect !== undefined) {
     if (anthropicTranscriber === null || client === null) throw new Error("Os lotes são da API da Anthropic (--ia anthropic).");
@@ -195,6 +231,7 @@ async function main(): Promise<void> {
       ...(chapter ? { chapter: Number(chapter) } : {}),
       ...(limit ? { limit: Number(limit) } : {}),
       ...(batch ? { batchItems: Number(batch) } : {}),
+      ...(review !== null ? { refusals: review.refusals } : {}),
       onProgress: (message) => console.log(message),
     },
   );
@@ -207,6 +244,24 @@ async function main(): Promise<void> {
   console.log(`${report.items} itens · ${report.cells} células · ${report.calcCells} de cálculo`);
   console.log(`vereditos: ${JSON.stringify(report.byVerdict)}`);
   console.log(`placar: ${report.byVerdict["ok"] ?? 0}/${graded} (ok / com resposta do livro)`);
+  let filtered: typeof report | null = null;
+  if (review !== null) {
+    const kept = report.details.filter((d) => d.refused === null);
+    const byVerdict: Record<string, number> = { ...report.byVerdict };
+    for (const d of report.details) {
+      if (d.refused !== null && d.verdict !== null) byVerdict[d.verdict] = (byVerdict[d.verdict] ?? 0) - 1;
+    }
+    const gradedKept = (byVerdict["ok"] ?? 0) + (byVerdict["falhou"] ?? 0) + (byVerdict["gabarito_suspeito"] ?? 0);
+    filtered = { ...report, byVerdict, calcCells: kept.length, details: kept };
+    console.log(
+      `revisão: ${report.reviewRefused.length} células recusadas (${report.reviewRefused.filter((k) => report.details.find((d) => d.chave === k)?.verdict === "ok").length} delas com veredito ok)`,
+    );
+    console.log(`placar sem a revisão: ${report.byVerdict["ok"] ?? 0}/${graded}`);
+    console.log(`placar com a revisão: ${byVerdict["ok"] ?? 0}/${gradedKept} (as recusadas saem de Conferida)`);
+    if (report.reviewStale.length > 0) {
+      console.log(`recusas ignoradas, a transcrição mudou desde o lote: ${report.reviewStale.join(", ")}`);
+    }
+  }
   console.log(
     `IA: ${report.aiCalls} chamadas (${report.aiCached} do cache), ${(report.aiMs / 1000).toFixed(0)} s · ` +
       `motor ${(report.engineMs / 1000).toFixed(0)} s · total ${(totalMs / 1000).toFixed(0)} s`,
@@ -253,6 +308,11 @@ async function main(): Promise<void> {
   if (out) {
     await writeFile(out, JSON.stringify({ ...report, totalMs }, null, 1), "utf8");
     console.log(`relatório em ${out}`);
+    if (filtered !== null) {
+      const filteredOut = out.replace(/\.json$/, "") + ".revisado.json";
+      await writeFile(filteredOut, JSON.stringify({ ...filtered, totalMs }, null, 1), "utf8");
+      console.log(`relatório sem as células recusadas em ${filteredOut}`);
+    }
   }
 }
 

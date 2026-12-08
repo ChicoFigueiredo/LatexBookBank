@@ -3,6 +3,7 @@ import { levelOf, suggestCause } from "../domain/cause";
 import type { ConferCell, EngineResult, MathEngine, Verdict } from "../domain/engine";
 import { buildItems, type BuiltItem, type MathItem } from "../domain/item";
 import { convertNumbers, profileOf, type NumericConvention } from "../domain/numeric-convention";
+import { refusalNote, refusalReason, snapshotOf, type ReviewRefusals } from "./review";
 import type {
   AiUsage,
   CellRecord,
@@ -41,6 +42,8 @@ export interface ConferOptions {
   readonly batchChars?: number;
   /** Só os `n` primeiros itens (para ensaio rápido). */
   readonly limit?: number;
+  /** O que a revisão da transcrição recusou: as células saem de Conferida (nível Recusada). */
+  readonly refusals?: ReviewRefusals;
   readonly onProgress?: (message: string) => void;
 }
 
@@ -56,6 +59,8 @@ export interface CellReport {
   readonly comparison: string | null;
   readonly suggestedCause: string | null;
   readonly origin: string;
+  /** O motivo da recusa pela revisão da transcrição, quando houve. */
+  readonly refused: string | null;
 }
 
 export interface AiCallUsage extends AiUsage {
@@ -78,6 +83,10 @@ export interface ConferenceReport {
   /** O gasto de cada chamada à IA na nuvem (vazio no Ollama), na ordem em que foram feitas. */
   readonly aiUsage: readonly AiCallUsage[];
   readonly aiRefusals: readonly string[];
+  /** As chaves das células que a revisão da transcrição recusou. */
+  readonly reviewRefused: readonly string[];
+  /** Os itens cuja recusa ficou de fora porque a transcrição de hoje não é a que o revisor viu. */
+  readonly reviewStale: readonly string[];
   readonly engineMs: number;
   readonly model: string;
   readonly engineVersion: string;
@@ -228,11 +237,24 @@ export async function planTranscription(
   return { publication, built, batches: batchesOf(built, options.batchItems ?? 4, options.batchChars ?? 5_000) };
 }
 
-export async function conferPublication(deps: ConferDeps, options: ConferOptions): Promise<ConferenceReport> {
-  const log = options.onProgress ?? (() => undefined);
-  const { publication, built, batches } = await planTranscription(deps.store, options);
-  log(`${built.length} itens em "${publication.title}"${options.chapter ? `, capítulo ${options.chapter}` : ""}`);
+/** O que a IA devolveu para os itens, e o que ela custou. */
+export interface Transcribed {
+  readonly cellsByItem: ReadonlyMap<string, ItemCells>;
+  readonly problems: readonly string[];
+  readonly aiCalls: number;
+  readonly aiCached: number;
+  readonly aiMs: number;
+  readonly aiUsage: readonly AiCallUsage[];
+  readonly aiRefusals: readonly string[];
+}
 
+/** Pede as células de cada lote à IA (ou ao cache em disco), dentro do aluguel da IA local. */
+export async function transcribeBatches(
+  deps: Pick<ConferDeps, "transcriber" | "lease">,
+  publication: LoadedPublication,
+  batches: readonly (readonly BuiltItem[])[],
+  log: (message: string) => void = () => undefined,
+): Promise<Transcribed> {
   const problems: string[] = [];
   const cellsByItem = new Map<string, ItemCells>();
   let aiCalls = 0;
@@ -274,6 +296,20 @@ export async function conferPublication(deps: ConferDeps, options: ConferOptions
       log(`IA ${index + 1}/${batches.length}${outcome.cached ? " (cache)" : ""}: ${(outcome.elapsedMs / 1000).toFixed(1)} s`);
     }
   });
+  return { cellsByItem, problems, aiCalls, aiCached, aiMs, aiUsage, aiRefusals };
+}
+
+export async function conferPublication(deps: ConferDeps, options: ConferOptions): Promise<ConferenceReport> {
+  const log = options.onProgress ?? (() => undefined);
+  const { publication, built, batches } = await planTranscription(deps.store, options);
+  log(`${built.length} itens em "${publication.title}"${options.chapter ? `, capítulo ${options.chapter}` : ""}`);
+
+  const { cellsByItem, problems, aiCalls, aiCached, aiMs, aiUsage, aiRefusals } = await transcribeBatches(
+    deps,
+    publication,
+    batches,
+    log,
+  );
 
   // Das células da IA às que vão ao motor, por capítulo: as definições valem dali para baixo.
   const chapters = new Map<number, BuiltItem[]>();
@@ -287,6 +323,8 @@ export async function conferPublication(deps: ConferDeps, options: ConferOptions
   const details: CellReport[] = [];
   const byVerdict: Record<string, number> = {};
   const itemsWithoutCells: string[] = [];
+  const reviewRefused: string[] = [];
+  const reviewStale: string[] = [];
   let cellCount = 0;
   let calcCount = 0;
   let engineMs = 0;
@@ -357,6 +395,10 @@ export async function conferPublication(deps: ConferDeps, options: ConferOptions
 
     for (const [itemId, itemSlots] of bySlotItem) {
       const first = (itemSlots[0] as Slot).built;
+      const refusal = options.refusals?.get(itemId);
+      const stale =
+        refusal?.snapshot != null && refusal.snapshot !== snapshotOf(cellsByItem.get(itemId)?.celulas ?? []);
+      if (stale) reviewStale.push(itemId);
       const previousItem = previous.get(first.nodeId);
       const sameItem = previousItem !== undefined && previousItem.itemHash === first.item.hash;
       const records: CellRecord[] = itemSlots.map((slot) => {
@@ -365,6 +407,9 @@ export async function conferPublication(deps: ConferDeps, options: ConferOptions
         const carried = sameItem
           ? previousItem.cells.find((p) => p.position === slot.position && p.cellJson === JSON.stringify(slot.cell))
           : undefined;
+        // Uma pessoa que confirmou vale mais que o revisor: a recusa não mexe na Confirmada.
+        const refusedReason = stale || carried?.confirmedBy ? null : refusalReason(refusal, slot.position, slot.cell);
+        if (refusedReason !== null) reviewRefused.push(slot.chave);
         const verdict: Verdict | null = calc
           ? (judgment?.veredito ?? "falhou")
           : isFigure(slot.cell)
@@ -397,12 +442,12 @@ export async function conferPublication(deps: ConferDeps, options: ConferOptions
             comparison: judgment?.igualdade_motor ?? null,
             suggestedCause: suggestion?.cause ?? null,
             origin: calc.cell.origem,
+            refused: refusedReason,
           });
         } else if (isFigure(slot.cell)) {
           byVerdict["figura"] = (byVerdict["figura"] ?? 0) + 1;
         }
         cellCount += 1;
-        const confirmedBy = carried?.confirmedBy ?? null;
         return {
           position: slot.position,
           chave: slot.chave,
@@ -416,10 +461,10 @@ export async function conferPublication(deps: ConferDeps, options: ConferOptions
           unicodeSeal: judgment?.selo_unicode ?? null,
           latexSeal: judgment?.selo_latex ?? null,
           parity: judgment?.paridade ?? null,
-          notes: judgment?.notas ?? [],
+          notes: [...(judgment?.notas ?? []), ...(refusedReason !== null ? [refusalNote(refusedReason)] : [])],
           suspicion: calc?.cell.suspeita ?? null,
           comparison: judgment?.igualdade_motor ?? null,
-          level: levelOf(verdict, confirmedBy),
+          level: refusedReason !== null ? "RECUSADA" : levelOf(verdict, carried?.confirmedBy ?? null),
           suggestedCause: suggestion?.cause ?? null,
           carried: carried
             ? {
@@ -462,6 +507,8 @@ export async function conferPublication(deps: ConferDeps, options: ConferOptions
     aiMs,
     aiUsage,
     aiRefusals,
+    reviewRefused,
+    reviewStale,
     engineMs,
     model: deps.transcriber.model,
     engineVersion,

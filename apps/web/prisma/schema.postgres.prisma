@@ -1271,7 +1271,8 @@ model MathDeriveCell {
   /// O que o motor respondeu à comparação com a resposta do livro (`(Saída) = (esperado)`).
   comparisonNote String?
 
-  /// `CONFERIDA` (a Saída bateu, ninguém olhou) · `CONFIRMADA` (uma pessoa aceitou). Nulo sem veredito `ok`
+  /// `CONFERIDA` (a Saída bateu, ninguém olhou) · `CONFIRMADA` (uma pessoa aceitou) · `RECUSADA` (o revisor
+  /// da transcrição achou a célula infiel ao livro; o motivo vai em `notesJson`). Nulo sem veredito `ok`
   /// ou sem aceite.
   level       String?
   confirmedBy String?
