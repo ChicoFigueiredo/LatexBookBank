@@ -156,6 +156,50 @@ describe("importar as respostas", () => {
   });
 });
 
+describe("retranscrever com sobrescrita", () => {
+  it("exporta o pedido que o cache já tem, e a resposta nova cai na mesma chave com a antiga em backup", async () => {
+    await exportOrders();
+    await answerLot("lote-01");
+    await answerLot("lote-02");
+    await importAgentAnswers(join(dir, "pedidos"));
+    const original = await readLot("lote-01");
+    const chave = original.pedidos[0].chave as string;
+    const before = await readFile(join(cache, `${chave}.json`), "utf8");
+
+    const redo = join(dir, "refazer");
+    const report = await exportAgentOrders(
+      { store, preparer: transcriber(), instructions: "INSTRUÇÕES", cacheDir: cache },
+      { publicationId: "p1", batchItems: 2, lotItems: 2, dir: redo, retranscribe: [{ id: original.pedidos[0].itens[0], problemas: [{ celula: 0, tipo: "infiel", detalhe: "x" }] }] },
+    );
+    expect(report).toMatchObject({ pending: 1, lots: 1, retranscribe: { requested: 1, missing: [], uncached: [] } });
+    const lot = JSON.parse(await readFile(join(redo, "lote-01", "pedidos.json"), "utf8"));
+    expect(lot.modo).toBe("retranscrever");
+    expect(lot.pedidos[0].chave).toBe(chave);
+    expect(lot.pedidos[0].celulas_antigas).toHaveLength(2);
+
+    const novo = lot.pedidos[0].itens.map((id: string) => ({ id, celulas: [calc("2 + 2", "4")] }));
+    await writeFile(join(redo, "lote-01", "respostas.json"), JSON.stringify([{ pedido: "p1", itens: novo }]));
+
+    // Sem --sobrescrever o cache fica como está.
+    expect(await importAgentAnswers(redo)).toMatchObject({ imported: 0, overwritten: 0, alreadyCached: 1 });
+    expect(await readFile(join(cache, `${chave}.json`), "utf8")).toBe(before);
+
+    expect(await importAgentAnswers(redo, { overwrite: true })).toMatchObject({ imported: 0, overwritten: 1, invalid: [] });
+    const after = JSON.parse(await readFile(join(cache, `${chave}.json`), "utf8"));
+    expect(after.response).toContain("2 + 2");
+    expect(await readFile(join(cache, "_antes-retranscricao", `${chave}.json`), "utf8")).toBe(before);
+
+    // Repetir não troca nada, e o backup original segue intacto.
+    expect(await importAgentAnswers(redo, { overwrite: true })).toMatchObject({ overwritten: 0, unchanged: 1 });
+    expect(await readdir(join(cache, "_antes-retranscricao"))).toEqual([`${chave}.json`]);
+
+    // A rodada comum com o cache lê a versão corrigida, pela mesma chave.
+    const { publication, batches } = await planTranscription(store, { publicationId: "p1", batchItems: 2 });
+    const done = await transcribeBatches({ transcriber: transcriber(true) }, publication, batches);
+    expect(done.aiCached).toBe(2);
+  });
+});
+
 describe("validação da resposta", () => {
   it("aceita célula descartada como a API aceita, mas exige todos os itens", () => {
     const ok = checkAnswer({ itens: ["a"] }, [{ id: "a", celulas: [calc("1", "1"), { papel: "inventado" }] }]);

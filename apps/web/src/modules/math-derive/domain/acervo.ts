@@ -210,15 +210,70 @@ export function parsePublicationMap(text: string): PublicationMap {
   return map;
 }
 
+/**
+ * Os nomes que o `migrar.py` do Math Derive usa (e a área de cada coleção): o acervo cria a coleção, o
+ * livro e a área com eles quando faltam. Coleção fora daqui vai pelo slug e sem área.
+ */
 const COLLECTION_NAMES: Readonly<Record<string, string>> = {
   fme: "Fundamentos da Matemática Elementar",
   baldor: "Baldor",
+  stewart: "Cálculo — James Stewart (7ª ed.)",
+  larson: "Cálculo — Larson e Edwards",
+  guidorizzi: "Um Curso de Cálculo — Guidorizzi (6ª ed.)",
+  "elon-analise-real": "Análise Real — Elon Lages Lima",
+  "elon-curso-analise": "Curso de Análise — Elon Lages Lima",
+};
+/** Estatística: um livro por coleção (pasta `v01`): nome da coleção e nome curto do livro. */
+const STATISTICS: Readonly<Record<string, readonly [string, string]>> = {
+  "larson-farber": ["Estatística Aplicada — Larson e Farber (6ª ed.)", "Larson e Farber"],
+  "morettin-bussab": ["Estatística Básica — Morettin e Bussab", "Morettin e Bussab"],
+  devore: ["Probabilidade e Estatística para Engenharia e Ciências — Devore", "Devore"],
+  salsa: ["Probabilidade e Estatística — Salsa", "Salsa"],
+  anpec: ["Questões ANPEC: Estatística", "ANPEC"],
+  gujarati: ["Econometria Básica — Gujarati", "Gujarati"],
+  pinheiro: ["Probabilidade e Estatística: Quantificando a Incerteza — Pinheiro", "Pinheiro"],
+  morgado: ["Análise Combinatória e Probabilidade — Morgado", "Morgado"],
+  ross: ["Probabilidade: Um Curso Moderno com Aplicações — Ross", "Ross"],
+  "schaum-probabilidade-estatistica": ["Schaum's Outline of Probability and Statistics — Spiegel (3/E)", "Schaum Spiegel"],
+  "schaum-probabilidade": ["Schaum's Outline of Probability — Lipschutz (3rd ed.)", "Schaum Lipschutz"],
 };
 const BOOK_NAMES: Readonly<Record<string, string>> = { algebra: "Álgebra", aritmetica: "Aritmética" };
+/** Livro numerado (pasta `vNN`) → nome mostrado. */
+const VOLUME_NAMES: Readonly<Record<string, string>> = {
+  fme: "FME vol. {}",
+  stewart: "Stewart vol. {}",
+  larson: "Larson tomo {}",
+  guidorizzi: "Guidorizzi vol. {}",
+  "elon-analise-real": "Análise Real vol. {}",
+  "elon-curso-analise": "Curso de Análise vol. {}",
+};
+/** A área de cada coleção na lateral do acervo; só uma sugestão para coleção que ainda não tem área. */
+const AREAS: Readonly<Record<string, string>> = {
+  fme: "ensino-medio",
+  baldor: "ensino-basico",
+  stewart: "calculo",
+  larson: "calculo",
+  guidorizzi: "calculo",
+  "elon-analise-real": "analise",
+  "elon-curso-analise": "analise",
+  ...Object.fromEntries(Object.keys(STATISTICS).map((slug) => [slug, "estatistica"])),
+};
+const AREA_NAMES: Readonly<Record<string, string>> = {
+  "ensino-basico": "Ensino Básico",
+  "ensino-medio": "Ensino Médio",
+  calculo: "Cálculo",
+  analise: "Análise",
+  estatistica: "Estatística",
+};
+
+export const collectionName = (colecao: string): string => COLLECTION_NAMES[colecao] ?? STATISTICS[colecao]?.[0] ?? colecao;
 
 /** Os nomes que o `migrar.py` do Math Derive usa: o acervo cria a coleção e o livro com eles. */
 export function bookName(mapping: PublicationMapping): string {
-  if (mapping.colecao === "fme" && /^v\d+$/.test(mapping.grupo)) return `FME vol. ${Number(mapping.grupo.slice(1))}`;
+  const statistics = STATISTICS[mapping.colecao];
+  if (statistics !== undefined && /^v\d+$/.test(mapping.grupo)) return statistics[1];
+  const volume = VOLUME_NAMES[mapping.colecao];
+  if (volume !== undefined && /^v\d+$/.test(mapping.grupo)) return volume.replace("{}", String(Number(mapping.grupo.slice(1))));
   return BOOK_NAMES[mapping.grupo] ?? mapping.grupo;
 }
 
@@ -230,19 +285,24 @@ export interface AcervoNotebook {
   readonly grupo_nome: string;
   readonly slug: string;
   readonly titulo: string;
+  /** Sugestão de área para coleção ainda sem área (o acervo mantém a que já tem). */
+  readonly area?: string;
+  readonly area_nome?: string;
 }
 
 /** O notebook do capítulo: coleção e livro do `publicacoes.json`, slug `capNN`. */
 export function notebookOf(mapping: PublicationMapping, chapter: number, chapterTitle: string | null): AcervoNotebook {
   const book = bookName(mapping);
+  const area = AREAS[mapping.colecao];
   return {
     colecao: mapping.colecao,
-    colecao_nome: COLLECTION_NAMES[mapping.colecao] ?? mapping.colecao,
+    colecao_nome: collectionName(mapping.colecao),
     grupo: mapping.grupo,
     grupo_tipo: "livro",
     grupo_nome: book,
     slug: notebookSlug(chapter),
     titulo: `${book} — ${chapterTitle ?? `Cap. ${chapter}`}`,
+    ...(area !== undefined ? { area, area_nome: AREA_NAMES[area] ?? area } : {}),
   };
 }
 

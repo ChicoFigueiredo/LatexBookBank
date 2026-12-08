@@ -252,6 +252,8 @@ describe("o lote", () => {
         grupo_nome: "FME vol. 1",
         slug: "cap01",
         titulo: "FME vol. 1 — Cap. I Noções de lógica",
+        area: "ensino-medio",
+        area_nome: "Ensino Médio",
       });
       expect(JSON.stringify(call.body)).not.toContain(KEY);
     }

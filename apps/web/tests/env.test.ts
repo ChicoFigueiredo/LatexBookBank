@@ -44,6 +44,13 @@ describe("configuração de ambiente", () => {
     expect(env.calibreLibraryRoot).toBe("/mnt/e/Livros");
   });
 
+  it("o teto de saída da Conferência (MATH_DERIVE_MAX_TOKENS) é um inteiro positivo, ou nulo", () => {
+    expect(loadEnv(base).mathDeriveMaxTokens).toBeNull();
+    expect(loadEnv({ ...base, MATH_DERIVE_MAX_TOKENS: "12000" }).mathDeriveMaxTokens).toBe(12000);
+    expect(loadEnv({ ...base, MATH_DERIVE_MAX_TOKENS: "abc" }).mathDeriveMaxTokens).toBeNull();
+    expect(loadEnv({ ...base, MATH_DERIVE_MAX_TOKENS: "-5" }).mathDeriveMaxTokens).toBeNull();
+  });
+
   it("a instância é local por padrão, e e2e só no servidor do E2E (#241)", () => {
     expect(loadEnv(base).instance).toBe("local");
     expect(loadEnv({ ...base, LBB_INSTANCE: "e2e" }).instance).toBe("e2e");
