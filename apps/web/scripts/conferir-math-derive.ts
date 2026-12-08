@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 
 import Anthropic from "@anthropic-ai/sdk";
 
@@ -74,6 +74,8 @@ import { RodadaLivroEngine } from "../src/modules/math-derive/infrastructure/rod
  *     --exportar-revisao DIR   monta, SEM chamar a IA (só o cache em disco), os pares item + células em
  *                         DIR/lote-NN/pares.json (20 itens por lote) para o revisor da transcrição;
  *                         não roda o motor nem grava nada
+ *     --so-divergentes ARQ[,ARQ]  com --exportar-revisao: só os itens que têm célula "falhou" ou "gabarito suspeito"
+ *                         nos relatórios (--relatorio) da Conferência; as chamadas seguem as mesmas, para o cache valer
  *     --aplicar-revisao DIR    lê DIR/lote-NN/revisao.json e marca como Recusadas pela revisão as células
  *                         reprovadas (saem de Conferida; o motivo vai nas notas da célula); o relatório
  *                         ganha o placar com e sem a revisão, e `ARQ.revisado.json` sai sem as recusadas
@@ -305,9 +307,19 @@ async function main(): Promise<void> {
   };
 
   if (exportDir !== undefined) {
+    const onlyDivergent = option(args, "--so-divergentes");
+    let onlyItems: Set<string> | undefined;
+    if (onlyDivergent !== undefined) {
+      onlyItems = new Set<string>();
+      for (const file of onlyDivergent.split(",").filter(Boolean)) {
+        const saved = JSON.parse(await readFile(file, "utf8")) as { details?: { itemId: string; verdict: string | null }[] };
+        for (const d of saved.details ?? []) if (d.verdict === "falhou" || d.verdict === "gabarito_suspeito") onlyItems.add(d.itemId);
+      }
+      console.log(`${onlyItems.size} itens com célula falhou ou gabarito suspeito`);
+    }
     const exported = await exportReview(
       { store: new PrismaConferenceStore(), transcriber },
-      { ...planOptions, onProgress: (message) => console.log(message) },
+      { ...planOptions, ...(onlyItems ? { onlyItems } : {}), onProgress: (message) => console.log(message) },
     );
     await writeReviewLots(exportDir, exported.lots);
     console.log(`${exported.items} itens em ${exported.lots.length} lotes, em ${exportDir}/lote-NN/pares.json`);
