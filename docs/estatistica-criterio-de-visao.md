@@ -3,7 +3,7 @@
 Três livros em PDF digital: *Estatística Básica* (Morettin e Bussab), *Probabilidade e Estatística* (Salsa e Moreira) e
 *Questões ANPEC: Estatística* (Moura e Souza). Os perfis estão em `apps/web/src/modules/scan/domain/profiles/`
 (`book-morettin-estatistica-v1`, `-respostas-v1`, `book-salsa-estatistica-v1`, `book-anpec-estatistica-v1`, `-respostas-v1`),
-a leitura compartilhada em `estatistica-kit.ts` e o driver em `apps/web/scripts/apply-estatistica.ts`.
+a leitura compartilhada em `estatistica-kit.ts` e o driver em `apps/web/scripts/apply-estat-morettin-salsa-anpec.ts`.
 
 ## O critério
 
@@ -76,7 +76,7 @@ Sempre numa **cópia** do banco (o nome do arquivo tem de conter "copia"), com a
 ```
 cd apps/web
 DATABASE_URL=file:<copia>.db STORAGE_ROOT=<storage> \
-  bun --conditions=react-server run scripts/apply-estatistica.ts --livro morettin|salsa|anpec [--respostas] \
+  bun --conditions=react-server run scripts/apply-estat-morettin-salsa-anpec.ts --livro morettin|salsa|anpec [--respostas] \
   --etapa capturar|aprovar|tudo [--sem-visao | --ia | --contar] [--cache <pasta>]
 ```
 
