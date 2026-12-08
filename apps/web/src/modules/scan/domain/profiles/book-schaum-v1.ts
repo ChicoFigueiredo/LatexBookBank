@@ -246,7 +246,7 @@ function labelsOut(latex: string): string {
   const first = marks.reduce((a, b) => (a.index <= b.index ? a : b));
   const before = outside.slice(0, first.index).trimEnd();
   const after = outside.slice(first.index + first[0].length).trimStart();
-  const opensList = before === "" || /[:.?!\n]\$?$/.test(before) || /^[A-Z$\\\d(\[]/.test(after);
+  const opensList = before === "" || /[:.?!\n]\$?$/.test(before) || /^[A-Z$\\(\[]/.test(after);
   if (!opensList) return outside;
   const cuts = marks.map((mark) => mark.index);
   let out = "";
