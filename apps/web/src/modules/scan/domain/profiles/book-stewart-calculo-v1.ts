@@ -468,7 +468,7 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
     const single = /\.(?:PQ|PS)$/.test(owner.code);
     // A nota de rodapé da lista ("1. As Homework Hints estão disponíveis em…", em 8 pt) também começa por "1." em Univers: não
     // é o item 1, e ela e a legenda do ícone, logo acima, saem do exercício.
-    const notes = spans.filter((s) => isMarkerFont(s) && ITEM_MARKER.test(s.text.trim()) && spans.some((t) => t !== s && Math.abs(t.baseline - s.baseline) < 1.5 && t.x0 >= s.x1 && t.x0 <= s.x1 + 10 && t.size <= 8.2));
+    const notes = spans.filter((s) => isMarkerFont(s) && ITEM_MARKER.test(s.text.trim()) && spans.some((t) => t !== s && Math.abs(t.baseline - s.baseline) < 1.5 && t.x0 >= s.x1 && t.x0 <= s.x1 + 10 && t.size >= 7.5 && t.size <= 8.2 && /Times/.test(t.fontName)));
     const noteTop = Math.min(...notes.map((s) => s.baseline));
     const body = Number.isFinite(noteTop) ? spans.filter((s) => !notes.includes(s) && !(s.baseline >= noteTop - 2 && (s.size <= 8.2 || /Beacon/.test(s.fontName)))) : spans;
     const content = single ? singleColumnContent(read, body) : body;
