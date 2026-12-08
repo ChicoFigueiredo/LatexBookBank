@@ -324,6 +324,9 @@ const asDisplay = (latex: string): string => {
   return alone ? `\\[ ${alone[1]!.trim()} \\]` : latex;
 };
 
+/** As aspas retas do modelo ("little") são atalho do babel em português e quebram a compilação: viram aspas de LaTeX. */
+const straightQuotes = (latex: string): string => latex.replace(/"([^"\n]{1,80})"/g, "``$1''").replace(/"/g, "''");
+
 /**
  * O LaTeX do item que o perfil monta por faixas (`metadata.latexTemplate`, ver `book-guidorizzi-v1`): o texto exato da
  * camada com a leitura da visão no lugar de cada imagem de fórmula. Cada faixa lida passa pelas travas (compila, não é
@@ -348,7 +351,7 @@ export function composeSegments(item: ScanItem): { readonly latex: string; reado
       return fallback;
     }
     const stripped = kinds[index] === "text" ? candidate : candidate.replace(LEADING_NUMBER, "");
-    const raw = circledNumbers(withLatexSymbols(modelLatex(stripped))).trim();
+    const raw = straightQuotes(circledNumbers(withLatexSymbols(modelLatex(stripped)))).trim();
     // O `modelLatex` escreve em destaque a linha que é só conta; no meio da frase a conta é do texto corrido.
     const display = /^\\\[\s*([\s\S]+?)\s*\\\]$/.exec(raw);
     const unwrapped = kinds[index] !== "display" && display ? `$${display[1]}$` : raw;
