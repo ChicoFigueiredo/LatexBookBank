@@ -26,7 +26,7 @@ import { describe, expect, it } from "vitest";
 const raiz = fileURLToPath(new URL("..", import.meta.url));
 
 /** Propriedades customizadas locais: declaradas via `style` no próprio elemento, não em tokens. */
-const LOCAIS = new Set(["--lbb-math-src", "--lbb-symbol-src"]);
+const LOCAIS = new Set(["--lbb-math-src", "--lbb-symbol-src", "--lbb-tree-indent"]);
 
 /**
  * Comentário fora, antes de procurar.
