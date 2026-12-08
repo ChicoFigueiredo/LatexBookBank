@@ -133,6 +133,8 @@ model Publication {
 
   /// Os itens da Conferência do Math Derive deste livro.
   mathDeriveItems MathDeriveItem[]
+  /// A fila de saída das células deste livro para o Acervo de Células do Math Derive.
+  mathDeriveAcervoEnvios MathDeriveAcervoEnvio[]
 
   @@unique([workspaceId, legacyId])
   @@index([workspaceId])
@@ -1291,4 +1293,49 @@ model MathDeriveCell {
   @@unique([itemId, position])
   @@index([verdict])
   @@map("math_derive_cells")
+}
+
+/// A fila de saída para o Acervo de Células (ADR 0018, revisão de 08/12/2026): o estado de envio de
+/// cada Célula de cálculo (Conferida ou Confirmada) ao registro central do Math Derive na VPS.
+///
+/// Amarrada ao `cellId` do acervo (`lbb-` + a chave), e não à linha de `math_derive_cells`: reconferir
+/// um item apaga e recria as células, e o estado de envio tem de sobreviver a isso. O que decide se há
+/// o que enviar é o `payloadHash` (o pedido da célula, sem a data) contra o `sentHash`.
+model MathDeriveAcervoEnvio {
+  id            String      @id @default(uuid())
+  publicationId String
+  publication   Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  /// O `cell_id` no acervo: `lbb-` + a chave com `#` trocado por `-`.
+  cellId  String
+  /// O nó do item e a chave da célula (`capNN-sRR.e9a#1`), para achar a célula de volta.
+  nodeId  String
+  chave   String
+  /// O número do capítulo (o notebook `capNN` do acervo).
+  chapter Int
+
+  /// `PENDENTE` · `ENVIADA` · `ERRO`.
+  state      String
+  /// Só em `ERRO`: `RECUSADO` (400, 403, 404, 422: não repete) · `SEM_MAPEAMENTO` · `INVALIDO`.
+  errorKind  String?
+  /// A última falha, sem a chave. Em `PENDENTE` é a falha de rede da última tentativa.
+  lastError  String?
+  attempts   Int         @default(0)
+
+  /// O hash do pedido da célula (sem `em`) e o do último pedido que o acervo aceitou.
+  payloadHash String
+  sentHash    String?
+  sentAt      DateTime?
+  /// O que o acervo devolveu: o notebook, a versão da célula e se ela é nova, e a execução (`nova` · `repetida`).
+  notebookId  String?
+  versao      Int?
+  versaoNova  Boolean?
+  execucao    String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([publicationId, cellId])
+  @@index([state, publicationId])
+  @@map("math_derive_acervo_envios")
 }

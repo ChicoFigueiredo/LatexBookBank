@@ -30,6 +30,10 @@ import {
   OllamaCellTranscriber,
 } from "../src/modules/math-derive/infrastructure/ollama-cell-transcriber.ts";
 import { PrismaConferenceStore } from "../src/modules/math-derive/infrastructure/prisma-conference-store.ts";
+import { sendQueued, type SendReport } from "../src/modules/math-derive/application/send-to-acervo.ts";
+import { AcervoHttpClient } from "../src/modules/math-derive/infrastructure/acervo-http-client.ts";
+import { loadPublicationMap, readAcervoKey } from "../src/modules/math-derive/infrastructure/acervo-config.ts";
+import { PrismaAcervoStore } from "../src/modules/math-derive/infrastructure/prisma-acervo-store.ts";
 import { RodadaLivroEngine } from "../src/modules/math-derive/infrastructure/rodada-livro-engine.ts";
 
 /**
@@ -59,6 +63,18 @@ import { RodadaLivroEngine } from "../src/modules/math-derive/infrastructure/rod
  *     --relatorio ARQ     grava o relatório (JSON) neste arquivo
  *     --sem-pausa         (só ollama) não pausa os outros consumidores da IA local
  *
+ * Acervo de Células do Math Derive (a VPS do dono; chave em MATH_ACERVO_KEY_FILE ou MATH_ACERVO_KEY, URL em
+ * MATH_ACERVO_URL; a chave nunca é impressa):
+ *
+ *     --enviar-acervo     depois de gravar a Conferência, manda ao acervo as células Conferidas e
+ *                         Confirmadas pendentes (um pedido por capítulo, em blocos de até 200). Com
+ *                         --simular, só relata o que iria, sem enviar nem gravar a fila
+ *     --reenviar-acervo   não confere nada: reenvia só as pendentes (rede que caiu) e as que ficaram sem
+ *                         mapeamento. Sem <publicationId>, varre todas as publicações com fila
+ *     --incluir-recusadas junto com os dois acima: tenta de novo também as que o acervo recusou (4xx)
+ *     --acervo-paralelo N pedidos ao mesmo tempo (1 ou 2; padrão 1)
+ *     --acervo-saude      só consulta GET /healthz do acervo e sai (não manda célula nenhuma)
+ *
  * Com o OpenRouter a chave vem de OPENROUTER_API_KEY (apps/web/.env.local), nunca é impressa; o pedido
  * exige provedor que aceite o JSON Schema e que não guarde nem treine com o texto dos livros.
  *
@@ -76,17 +92,81 @@ function option(args: readonly string[], name: string): string | undefined {
   return index >= 0 ? args[index + 1] : undefined;
 }
 
+/** O que o envio ao acervo contou, sem nada que seja segredo. */
+function printSendReport(report: SendReport, dryRun: boolean): void {
+  console.log("");
+  console.log(`Acervo de Células${dryRun ? " (ensaio: nada foi enviado nem gravado)" : ""}`);
+  console.log(`${report.publications} publicações · ${report.eligible} células elegíveis (Conferidas ou Confirmadas)`);
+  if (dryRun) {
+    console.log(`iriam ${report.plannedRequests} pedidos · ${report.unmapped} sem mapeamento · ${report.invalid} inválidas`);
+  } else {
+    console.log(
+      `${report.queued} entraram na fila · ${report.sent} enviadas · ${report.pending} pendentes · ` +
+        `${report.refused} recusadas · ${report.unmapped} sem mapeamento · ${report.invalid} inválidas · ${report.requests} pedidos`,
+    );
+    if (report.aborted) console.log("parou antes do fim: o acervo não respondeu. O resto segue pendente; use --reenviar-acervo.");
+  }
+  for (const error of report.errors.slice(0, 10)) console.log(`  ! ${error}`);
+  if (report.errors.length > 10) console.log(`  … e mais ${report.errors.length - 10} (veja a tabela math_derive_acervo_envios)`);
+}
+
+async function runAcervoSend(
+  args: readonly string[],
+  env: ReturnType<typeof appEnv>,
+  publicationId: string | undefined,
+  dryRun: boolean,
+): Promise<SendReport> {
+  if (env.mathAcervoUrl === null) throw new Error("MATH_ACERVO_URL não definido (a origem do acervo, em apps/web/.env.local).");
+  if (env.mathDeriveDir === null) throw new Error("MATH_DERIVE_DIR não definido (livros/publicacoes.json mora nele).");
+  const publications = await loadPublicationMap(env.mathDeriveDir);
+  const chapter = option(args, "--capitulo");
+  const parallel = Number(option(args, "--acervo-paralelo") ?? "1");
+  if (parallel !== 1 && parallel !== 2) throw new Error("--acervo-paralelo: use 1 ou 2.");
+  // Ensaio não precisa da chave: nada sai da máquina.
+  const client = new AcervoHttpClient({
+    baseUrl: env.mathAcervoUrl,
+    apiKey: dryRun ? "ensaio" : await readAcervoKey(env),
+  });
+  return sendQueued(
+    { store: new PrismaAcervoStore(), client, publications, concurrency: parallel, log: (m) => console.log(m) },
+    {
+      ...(publicationId ? { publicationId } : {}),
+      ...(chapter ? { chapter: Number(chapter) } : {}),
+      ...(args.includes("--incluir-recusadas") ? { includeRefused: true } : {}),
+      dryRun,
+    },
+  );
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const publicationId = args.find((arg, i) => !arg.startsWith("--") && !(args[i - 1] ?? "").startsWith("--") ) ?? "";
-  if (!publicationId) throw new Error("Uso: conferir-math-derive.ts <publicationId> [--capitulo N] [--aplicar] …");
+  const resendOnly = args.includes("--reenviar-acervo");
+  const healthOnly = args.includes("--acervo-saude");
 
   const env = appEnv();
   const apply = args.includes("--aplicar");
   const simulate = args.includes("--simular");
 
+  if (healthOnly) {
+    if (env.mathAcervoUrl === null) throw new Error("MATH_ACERVO_URL não definido.");
+    const health = await new AcervoHttpClient({ baseUrl: env.mathAcervoUrl, apiKey: "saude" }).health();
+    console.log(`GET /healthz: ${health.status}${health.ok ? " (de pé)" : " (fora)"}`);
+    return;
+  }
+
+  if (!publicationId && !resendOnly) {
+    throw new Error("Uso: conferir-math-derive.ts <publicationId> [--capitulo N] [--aplicar] [--enviar-acervo] …");
+  }
+
   const guard = guardDatabase(env.databaseUrl, apply);
   if (!guard.allowed) throw new Error(`Recusado: ${guard.reason}`);
+
+  // Só reenviar: a fila de saída, sem IA nem motor.
+  if (resendOnly) {
+    printSendReport(await runAcervoSend(args, env, publicationId || undefined, simulate), simulate);
+    return;
+  }
 
   if (env.mathDeriveDir === null) throw new Error("MATH_DERIVE_DIR não definido (a pasta do repositório do Math Derive).");
   const ai = option(args, "--ia") ?? env.mathDeriveAi ?? "openrouter";
@@ -253,6 +333,10 @@ async function main(): Promise<void> {
   if (out) {
     await writeFile(out, JSON.stringify({ ...report, totalMs }, null, 1), "utf8");
     console.log(`relatório em ${out}`);
+  }
+
+  if (args.includes("--enviar-acervo")) {
+    printSendReport(await runAcervoSend(args, env, publicationId, simulate), simulate);
   }
 }
 
