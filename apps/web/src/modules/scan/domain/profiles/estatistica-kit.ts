@@ -251,6 +251,8 @@ export function pageTools(pages: readonly PageModel[]): ReadOptions {
 /** O motivo que a medição conta: a primeira causa de cada item que foi à visão. */
 export const visionCause = (reasons: readonly string[]): string => reasons[0]?.replace(/\(.*\)$/, "").trim() ?? "";
 
+const BRACKET_PIECES = /[\u239B-\u23B3\u23D0]/u;
+
 /**
  * Refaz o texto de um rascunho pela leitura geométrica: o item que a geometria explica ganha o LaTeX exato e deixa
  * de ir à visão; o que não explica continua (ou passa a ser) `needsMath`, com o motivo na evidência.
@@ -261,7 +263,11 @@ export function relatex(draft: DraftItem, tools: ReadOptions, drop?: ReadOptions
   const source = labelled ? withoutLabel(draft.lines, draft.originalLabel) : draft.lines;
   const stripped = labelled && source !== draft.lines;
   const label = stripped ? (draft.kind === "EXAMPLE" ? `${draft.originalLabel}.` : draft.originalLabel!) : "";
-  const reading = readLines(source, drop ? { ...tools, drop } : tools);
+  const read = readLines(source, drop ? { ...tools, drop } : tools);
+  // As peças de colchete, parêntese e chave grandes (U+239B a U+23B3) e o traço de ⎯x que sobram na camada não são LaTeX:
+  // o pdflatex as recusa, e quem as vê é a visão, no recorte.
+  const leftovers = BRACKET_PIECES.test(read.plain) || BRACKET_PIECES.test(read.latex ?? "");
+  const reading = leftovers ? { ...read, failed: true, reasons: [...read.reasons, "peças de colchete na camada"] } : read;
   const evidence = [
     ...draft.evidence,
     reading.failed ? `visão: ${reading.reasons.join("; ")}` : reading.mathBands > 0 ? "texto da camada e conta refeita pela geometria dos glifos" : "texto da camada",
