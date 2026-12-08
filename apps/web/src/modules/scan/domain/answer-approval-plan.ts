@@ -91,6 +91,56 @@ export function groupKeyOf(value: string | null | undefined): string | null {
 
 const hasText = (text: string): boolean => text.trim() !== "";
 
+/** Quem é um bloco de respostas lido de uma vez só (a página inteira do *Guidorizzi*, que é imagem): a visão a lê, e o plano a reparte. */
+export const isAnswerBlock = (item: Pick<ScanItem, "metadata">): boolean => item.metadata["answerBlock"] !== undefined;
+
+/** Uma resposta de um exercício dentro do bloco: a seção, o número e o texto até o próximo número. */
+export interface BlockAnswer {
+  readonly group: string | null;
+  readonly number: string;
+  readonly text: string;
+}
+
+const SECTION_START = /^\s*\$?\s*(\d{1,2}\.\d{1,2})\s*\$?\s+(?=\$?\s*\d{1,3}\s*\.\s)/;
+/** A seção sozinha numa linha: o "Exercícios 10.5" que o vol. 4 imprime onde a seção das respostas começa. */
+const SECTION_ALONE = /^\s*(?:Exerc[íi]cios\s+)?\$?\s*(\d{1,2}\.\d{1,2})\s*\$?\s*$/;
+const EXERCISE_START = /^\s*(\$?)\s*(\d{1,3})\s*\.\s*(.*)$/;
+
+/**
+ * Reparte a leitura de um bloco de respostas pelo número da seção ("1.2 1. a) …") e pelo número do exercício
+ * ("2. a) …"): cada linha que abre com "N." começa a resposta do exercício N, e as outras continuam a anterior.
+ * `section` é a seção em que o bloco anterior terminou, para a página que abre sem o número da seção.
+ */
+export function splitAnswerBlock(reading: string, section: string | null): { readonly answers: readonly BlockAnswer[]; readonly section: string | null } {
+  const answers: { group: string | null; number: string; lines: string[] }[] = [];
+  let current = section;
+  for (const raw of reading.split("\n")) {
+    let line = raw;
+    const alone = SECTION_ALONE.exec(line);
+    if (alone && /Exerc[íi]cios/i.test(line)) {
+      current = groupKeyOf(alone[1]!);
+      continue;
+    }
+    const head = SECTION_START.exec(line);
+    if (head) {
+      current = groupKeyOf(head[1]!);
+      line = line.slice(head[0].length);
+    }
+    const start = EXERCISE_START.exec(line);
+    if (start) {
+      // "$1.$ texto": o cifrão que abre o número fecha logo depois dele, e não faz parte da resposta.
+      const rest = start[1] === "" ? (start[3] ?? "") : (start[3] ?? "").replace(/^\$\s*/, "");
+      answers.push({ group: current, number: String(Number.parseInt(start[2]!, 10)), lines: [rest] });
+    } else if (answers.length > 0 && line.trim() !== "") {
+      answers.at(-1)!.lines.push(line.trim());
+    }
+  }
+  return {
+    answers: answers.map((answer) => ({ group: answer.group, number: answer.number, text: answer.lines.join("\n").trim() })),
+    section: current,
+  };
+}
+
 /** A letra de um rótulo `a)`/`(a)`; os numerais e outras formas não têm. */
 const letterOfLabel = (label: string | null): string | null => /^\(?([a-z])\)$/.exec(label?.trim() ?? "")?.[1] ?? null;
 
@@ -132,27 +182,54 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
     return { steps, skipped };
   }
 
-  // A mesma resposta duas vezes na varredura (um número lido em dobro): nenhuma das duas vale.
-  const perKey = new Map<string, ScanItem[]>();
-  for (const item of answers) {
-    const key = `${groupKeyOf(String(item.metadata["answerGroup"]))}|${integerOf(item.number)}`;
-    perKey.set(key, [...(perKey.get(key) ?? []), item]);
+  // O que cada item diz: uma resposta (a chave está no item) ou um bloco, que a leitura reparte pelos números.
+  interface Piece {
+    readonly item: ScanItem;
+    readonly group: string | null;
+    readonly number: string | null;
+    /** O texto da peça do bloco; `null` na resposta de item só, cujo texto vem do próprio item. */
+    readonly text: string | null;
   }
-  const repeated = new Set<string>();
-  for (const group of perKey.values()) if (group.length > 1) group.forEach((item) => repeated.add(item.id));
+  const pieces: Piece[] = [];
+  let carried: string | null = null;
+  for (const item of answers) {
+    if (!isAnswerBlock(item)) {
+      pieces.push({ item, group: groupKeyOf(String(item.metadata["answerGroup"])), number: integerOf(item.number ?? item.originalLabel), text: null });
+      continue;
+    }
+    const body = bodyOf(item);
+    if ("missing" in body) {
+      skipped.push({ itemId: item.id, reason: body.missing });
+      continue;
+    }
+    const split = splitAnswerBlock(body.latex, carried);
+    carried = split.section;
+    if (split.answers.length === 0) skipped.push({ itemId: item.id, reason: "a leitura do bloco não tem nenhum exercício numerado" });
+    for (const answer of split.answers) pieces.push({ item, group: answer.group, number: answer.number, text: answer.text });
+  }
+
+  // A mesma resposta duas vezes na varredura (um número lido em dobro): nenhuma das duas vale.
+  const perKey = new Map<string, Piece[]>();
+  for (const piece of pieces) {
+    const key = `${piece.group}|${piece.number}`;
+    perKey.set(key, [...(perKey.get(key) ?? []), piece]);
+  }
+  const repeated = new Set<Piece>();
+  for (const group of perKey.values()) if (group.length > 1) group.forEach((piece) => repeated.add(piece));
 
   const written = new Set<string>();
+  /** O bloco é marcado uma vez só: pelo primeiro passo que escreve alguma coisa. */
+  const marked = new Set<string>();
 
-  for (const item of answers) {
-    const group = groupKeyOf(String(item.metadata["answerGroup"]));
-    const number = integerOf(item.number ?? item.originalLabel);
+  for (const piece of pieces) {
+    const { item, group, number } = piece;
     if (group === null || number === null) {
       skipped.push({ itemId: item.id, reason: "a resposta não tem o número do exercício e do item" });
       continue;
     }
     const shown = `${group}-${number}`;
     const where = `item ${number} do exercício ${group}`;
-    if (repeated.has(item.id)) {
+    if (repeated.has(piece)) {
       skipped.push({ itemId: item.id, reason: `há mais de uma resposta ${shown} nesta varredura` });
       continue;
     }
@@ -176,7 +253,7 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
       continue;
     }
 
-    const body = bodyOf(item);
+    const body = piece.text === null ? bodyOf(item) : hasText(piece.text) ? { latex: piece.text.trim(), problem: latexProblem(piece.text.trim()) } : { missing: "a resposta não tem texto" };
     if ("missing" in body) {
       skipped.push({ itemId: item.id, reason: body.missing });
       continue;
@@ -229,14 +306,16 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
     }
 
     written.add(question.nodeId);
+    const first = !marked.has(item.id);
+    marked.add(item.id);
     steps.push({
-      itemIds: [item.id],
+      itemIds: first ? [item.id] : [],
       itemKey: item.key,
       shown,
       nodeId: question.nodeId,
       parts,
       anchors: item.regions.map((region) => ({ ...region, role: "ANSWER" as AnchorRole })),
-      sourceText: item.text,
+      sourceText: piece.text ?? item.text,
       notes,
     });
   }

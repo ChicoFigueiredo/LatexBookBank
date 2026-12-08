@@ -1,4 +1,6 @@
 import { registerCaptureProfile } from "../capture-profile";
+import { bookGuidorizziRespostasV1 } from "./book-guidorizzi-respostas-v1";
+import { bookGuidorizziV1 } from "./book-guidorizzi-v1";
 import { bookBaldorSolucionarioV1 } from "./book-baldor-solucionario-v1";
 import { bookBaldorAlgebraV1 } from "./book-baldor-algebra-v1";
 import { bookBaldorAlgebraRespuestasV1 } from "./book-baldor-algebra-respuestas-v1";
@@ -28,6 +30,8 @@ registerCaptureProfile(bookBaldorAritmeticaV1);
 registerCaptureProfile(bookBaldorAlgebraV1);
 registerCaptureProfile(bookBaldorAlgebraRespuestasV1);
 registerCaptureProfile(bookBaldorGeometriaV1);
+registerCaptureProfile(bookGuidorizziV1);
+registerCaptureProfile(bookGuidorizziRespostasV1);
 registerCaptureProfile(bookStewartCalculoV1);
 registerCaptureProfile(bookStewartCalculoRespostasV1);
 registerCaptureProfile(bookLarsonCalculoV1);

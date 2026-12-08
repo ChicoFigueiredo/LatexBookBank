@@ -1,5 +1,6 @@
 import { algebraItemPrompt, algebraRespuestaPrompt, algebraTeoriaPrompt } from "./profiles/algebra-prompts";
 import { geometriaCajaPrompt, geometriaFichaPrompt, geometriaItemPrompt, geometriaTeoriaPrompt } from "./profiles/geometria-prompts";
+import { guidorizziFormulaPrompt, guidorizziItemPrompt, guidorizziRespostaPrompt, guidorizziTextoPrompt } from "./profiles/guidorizzi-prompts";
 import { stewartItemPrompt, stewartRespostaPrompt, stewartTeoriaPrompt } from "./profiles/stewart-prompts";
 import { larsonItemPrompt, larsonRespuestaPrompt, larsonTeoriaPrompt } from "./profiles/larson-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
@@ -28,6 +29,11 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "stewart-resposta": stewartRespostaPrompt,
   // A Geometría: o trecho de teoria, o item solto (a leitura item a item, para reprocessar um só), a caixa de
   // exercícios inteira — de onde os itens saem separados pelos números — e a ficha do guia, sem respostas.
+  // O Guidorizzi (cálculo): o item de exercício, o parágrafo com fórmula no meio, a conta em destaque e as respostas do fim.
+  "guidorizzi-item": guidorizziItemPrompt,
+  "guidorizzi-texto": () => guidorizziTextoPrompt(),
+  "guidorizzi-formula": () => guidorizziFormulaPrompt(),
+  "guidorizzi-resposta": () => guidorizziRespostaPrompt(),
   "geometria-item": geometriaItemPrompt,
   "geometria-teoria": () => geometriaTeoriaPrompt(),
   "geometria-caja": geometriaCajaPrompt,

@@ -30,6 +30,9 @@ import { latexProblem } from "./latex-guard";
 const DIGITAL_VISION_PROMPTS: ReadonlySet<string> = new Set([
   "algebra-item",
   "algebra-teoria",
+  "guidorizzi-item",
+  "guidorizzi-texto",
+  "guidorizzi-formula",
   "stewart-item",
   "stewart-teoria",
   "stewart-resposta",
