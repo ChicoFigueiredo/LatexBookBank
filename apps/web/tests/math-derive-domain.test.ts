@@ -128,6 +128,21 @@ describe("o item (formato 2.2)", () => {
     expect(buildItems(changed)[2]?.item.hash).not.toBe(before);
   });
 
+  it("subtítulo sem rótulo ganha a ordem na seção, e nenhum id se repete (o motor recusa chave repetida)", () => {
+    const stewart: TreeRow[] = [
+      row("c1", null, "CHAPTER", "a0", { originalLabel: "1" }),
+      row("s1", "c1", "SECTION", "a0", { originalLabel: "1.1" }),
+      row("u1", "s1", "SUBSECTION", "a0", { title: "Funções", bodyLatex: "Uma função…" }),
+      row("u2", "s1", "SUBSECTION", "a1", { title: "Gráficos", bodyLatex: "O gráfico…" }),
+      row("u3", "s1", "SUBSECTION", "a2", { originalLabel: "2", title: "Rotulado", bodyLatex: "…" }),
+      row("qa", "s1", "QUESTION", "a3", { originalLabel: "5", question: question("$x$", "1") }),
+      row("qb", "s1", "QUESTION", "a4", { originalLabel: "5", question: question("$y$", "2") }),
+    ];
+    const ids = buildItems(stewart).map((b) => b.item.id);
+    expect(ids).toEqual(["cap01-s01.ts1", "cap01-s01.ts2", "cap01-s01.t2", "cap01-s01.e5", "cap01-s01.e5~2"]);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
   it("filtra por capítulo e ignora apresentação e apêndice", () => {
     expect(buildItems(tree, { onlyChapter: 2 }).map((b) => b.item.id)).toEqual(["cap02-s01.e1"]);
     expect(chapterNumber("APÊNDICE I")).toBeNull();

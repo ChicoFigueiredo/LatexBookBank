@@ -112,12 +112,19 @@ export function buildItems(rows: readonly TreeRow[], options: { readonly onlyCha
   let chapter: number | null = null;
   let sectionCount = 0;
   let sectionId: string | null = null;
+  /** Subtítulo sem rótulo (Stewart): `.ts<ordem na seção>`, para não virar `.t` repetido. */
+  let unlabeledCount = 0;
+  /** O motor recusa chave repetida: um id que já saiu ganha `~2`, `~3`… */
+  const usedIds = new Map<string, number>();
 
   const push = (row: TreeRow, item: Omit<MathItem, "hash">): void => {
     if (chapter === null) return;
     if (options.onlyChapter !== undefined && chapter !== options.onlyChapter) return;
+    const seen = usedIds.get(item.id) ?? 0;
+    usedIds.set(item.id, seen + 1);
+    const unique = seen === 0 ? item : { ...item, id: `${item.id}~${seen + 1}` };
     const clean: Omit<MathItem, "hash"> = Object.fromEntries(
-      Object.entries(item).filter(([, value]) => value !== undefined && value !== ""),
+      Object.entries(unique).filter(([, value]) => value !== undefined && value !== ""),
     ) as Omit<MathItem, "hash">;
     out.push({ nodeId: row.id, chapter, item: { ...clean, hash: hashItem(clean) } });
   };
@@ -140,8 +147,10 @@ export function buildItems(rows: readonly TreeRow[], options: { readonly onlyCha
       chapter = chapterNumber(row.originalLabel);
       sectionCount = 0;
       sectionId = null;
+      unlabeledCount = 0;
     } else if (chapter !== null && row.kind === "SECTION") {
       sectionCount += 1;
+      unlabeledCount = 0;
       const roman = (row.originalLabel ?? "").trim();
       sectionId = `cap${pad2(chapter)}-s${pad2(ROMAN[roman.toUpperCase()] ?? sectionCount)}`;
       if (row.bodyLatex.trim()) {
@@ -149,8 +158,9 @@ export function buildItems(rows: readonly TreeRow[], options: { readonly onlyCha
       }
     } else if (chapter !== null && sectionId !== null && row.kind === "SUBSECTION" && row.bodyLatex.trim()) {
       const lab = (row.originalLabel ?? "").trim();
+      if (!lab) unlabeledCount += 1;
       push(row, {
-        id: `${sectionId}.t${lab}`,
+        id: lab ? `${sectionId}.t${lab}` : `${sectionId}.ts${unlabeledCount}`,
         tipo: "teoria",
         rotulo: `Item ${lab}`,
         ...(row.title ? { titulo: row.title } : {}),
