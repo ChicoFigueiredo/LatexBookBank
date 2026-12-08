@@ -195,6 +195,7 @@ describe("o que a revisão do Haiku achou no Larson (2026-12-08)", () => {
   it("a resposta com função e símbolo sem cifrão ganha a matemática", () => {
     expect(modelLatex("\\ln|\\sec x + \\tan x| - \\operatorname{sen} x")).toMatch(/^\\\[.*\\\]$/);
     expect(modelLatex("\\mathbf{v} = \\langle 1, 2 \\rangle")).toMatch(/^\\\[/);
+    expect(modelLatex("\\arcsen x + \\bar{x}")).toMatch(/^\\\[/);
     expect(modelLatex("Demostraciones")).toBe("Demostraciones");
   });
 

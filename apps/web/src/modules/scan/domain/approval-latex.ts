@@ -156,7 +156,7 @@ function textInMath(latex: string): string {
 
 /** O que só existe em matemática: o comando de símbolo, o ambiente de casos, o expoente e o índice. */
 const MATH_ONLY =
-  /\\(?:d?frac|sqrt|cdot|times|in|notin|leq?|geq?|neq?|iff|implies|Rightarrow|Leftrightarrow|rightarrow|subset|supset|subseteq|supseteq|cup|cap|left|right|Delta|alpha|beta|gamma|theta|lambda|pi|forall|exists|circ|pm|infty|mathbb|overline|mathbf|mathrm|operatorname|ln|log|sin|cos|tan|sec|csc|cot|sinh|cosh|tanh|coth|lim|int|iint|iiint|oint|sum|prod|approx|langle|rangle|nabla|partial|tau|rho|sigma|phi|omega|mu|nu|epsilon|delta|Sigma|Omega|Phi|Gamma|llbracket|rrbracket|lfloor|rfloor|lceil|rceil|cdots|ge|le|ne|to|mapsto)(?![A-Za-z])|\\begin\{(?:cases|array|[bpvBV]?matrix|smallmatrix|aligned|gathered|split)\}|[\^_]/;
+  /\\(?:d?frac|sqrt|cdot|times|in|notin|leq?|geq?|neq?|iff|implies|Rightarrow|Leftrightarrow|rightarrow|subset|supset|subseteq|supseteq|cup|cap|left|right|Delta|alpha|beta|gamma|theta|lambda|pi|forall|exists|circ|pm|infty|mathbb|overline|mathbf|mathrm|operatorname|ln|log|sin|cos|tan|sec|csc|cot|sinh|cosh|tanh|coth|lim|int|iint|iiint|oint|sum|prod|approx|langle|rangle|nabla|partial|bar|sen|tg|cotg|arcsen|arcsin|arccos|arctan|tau|rho|sigma|phi|omega|mu|nu|epsilon|delta|Sigma|Omega|Phi|Gamma|llbracket|rrbracket|lfloor|rfloor|lceil|rceil|cdots|ge|le|ne|to|mapsto)(?![A-Za-z])|\\begin\{(?:cases|array|[bpvBV]?matrix|smallmatrix|aligned|gathered|split)\}|[\^_]/;
 const DELIMITED = /\$|\\\(|\\\[|\\begin\{(?:equation|align|gather|multline)\*?\}/;
 const TEXT_STRUCTURE = /\\begin\{(?:tabular|itemize|enumerate|figure|center)\}|\\item(?![A-Za-z])/;
 const LEADING_LABEL = /^\s*\\textbf\{[^{}]*\}\s*/;
