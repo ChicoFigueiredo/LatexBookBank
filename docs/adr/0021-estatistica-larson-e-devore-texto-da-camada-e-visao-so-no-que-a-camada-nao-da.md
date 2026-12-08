@@ -40,7 +40,7 @@ chega com o código da latina (Larson) ou com o nome de glifo `H<n>` do Distille
   números não achados no Devore (leitura em duas colunas com figura no meio); o relatório do ensaio lista os que faltam por lista.
 - As **tabelas estatísticas do apêndice** (Larson, Apêndices A e B; Devore, tabelas finais) entram, nas duas varreduras, como itens
   FIGURE (ADR 0005): o recorte da página é o asset e, quando a camada de texto traz as linhas e colunas, `metadata.tableRows` leva a
-  tabela lida do texto. Decisão medida: tabela com camada de texto boa fica em `tabular` (sem visão); tabela cuja camada não dá linhas
-  alinhadas fica só como figura, e a visão por tabela só entra se o dono pedir. No ensaio: Larson 149 FIGURE com `tableRows`,
+  tabela lida do texto. Decisão: o motor manda a grade ao reconhecimento (`needsMath` no FIGURE com `tableRows`, D78), porque a camada não dá cabeçalho nem alinhamento
+  confiáveis; as linhas lidas do texto ficam como régua. No ensaio: Larson 149 FIGURE com `tableRows`,
   Devore 31 (o contador `tabelas` do relatório conta esses itens).
 - Glifos que ainda ficam ilegíveis no Devore (peças de chave grande, a barra de raiz `H33526` fora do x̄) vão à visão por desenho.
