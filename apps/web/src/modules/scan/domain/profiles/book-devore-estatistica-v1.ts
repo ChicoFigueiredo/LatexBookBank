@@ -86,7 +86,8 @@ function classify(context: WalkContext): AnchorMatch | null {
       return {
         kind: "EXERCISE_GROUP",
         label: `Capítulo ${chapter}`,
-        number: exercises[1]!,
+        // O número do grupo é o capítulo: a numeração do Devore é do capítulo, e a resposta do fim do livro só traz capítulo e número.
+        number: chapter,
         title: `Exercícios Seção ${exercises[1]} (${exercises[2]}–${exercises[3]})`,
         extent: "heading",
         lines: 1,
@@ -101,7 +102,7 @@ function classify(context: WalkContext): AnchorMatch | null {
       return {
         kind: "EXERCISE_GROUP",
         label: `Capítulo ${chapter}`,
-        number: `${chapter}.S`,
+        number: chapter,
         title: `Exercícios Suplementares (${supplementary[1]}–${supplementary[2]})`,
         extent: "heading",
         lines: 1,

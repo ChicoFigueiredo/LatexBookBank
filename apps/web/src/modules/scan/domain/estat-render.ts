@@ -29,6 +29,24 @@ export interface EstatRendered {
   readonly reasons: readonly string[];
 }
 
+/** Junta os pedaços de uma fórmula: um comando ("\\sigma") seguido de letra ganha o espaço que o separa dela. */
+export function joinMath(parts: readonly string[]): string {
+  return parts.reduce((acc, part) => (/\\[A-Za-z]+$/.test(acc) && /^[A-Za-z]/.test(part) ? `${acc} ${part}` : acc + part), "");
+}
+
+/**
+ * Dois índices (ou expoentes) seguidos que o PDF separa em trechos — "n^{-}^{x}" para n^{-x} — viram um só: o LaTeX recusa o duplo.
+ */
+export function mergeScripts(math: string): string {
+  let out = math;
+  for (let guard = 0; guard < 8; guard += 1) {
+    const next = out.replace(/([\^_])\{((?:[^{}]|\{[^{}]*\})*)\}\1\{((?:[^{}]|\{[^{}]*\})*)\}/g, (_m, mark: string, a: string, b: string) => `${mark}{${a}${b}}`);
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
 type Kind = "text" | "var" | "weak" | "script";
 
 interface Piece {
@@ -285,7 +303,7 @@ export function renderEstat(
         const host = from === 0 && i > 0 ? pieces[i - 1] : undefined;
         const hosted = host !== undefined && host.kind === "text" && /[A-Za-z0-9)]$/.test(host.plain.trim());
         if (inner.some((q) => q.kind === "script") && inner[0]?.kind === "script" && !hosted) flag("expoente ou índice sem a letra a que se cola");
-        const formula = inner.map((q, k) => (k > 0 && q.kind !== "script" && q.gap ? " " : "") + q.math).join("");
+        const formula = mergeScripts(joinMath(inner.map((q, k) => (k > 0 && q.kind !== "script" && q.gap ? " " : "") + q.math)));
         run.slice(0, from).forEach((q, k) => emit(q.text, k === 0 ? p.gap : q.gap));
         if (inner.length > 0) emit(`$${formula}$`, from === 0 ? p.gap : run[from]!.gap);
         if (trailing !== "") latex += trailing;

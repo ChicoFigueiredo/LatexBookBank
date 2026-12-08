@@ -1,7 +1,7 @@
 import type { AnchorMatch, CaptureProfile, DocumentZone, WalkContext } from "../capture-profile";
 import { decodeLarsonEstatText } from "../estat-symbols";
 import type { Graphic, PageModel, TextLine } from "../page";
-import type { ScanKind } from "../proposal";
+import type { ProposedRegion, ScanKind } from "../proposal";
 import { firstBigText, refineEstat, skipZone, stripPrefix, withoutLines } from "./estat-kit";
 import { semanticPrompt } from "./semantic-prompt";
 
@@ -69,6 +69,50 @@ function marginNotes(page: PageModel): ReadonlySet<TextLine> {
   );
 }
 
+/** O número do exercício que a linha abre ("22."), ou `null`. */
+const numberOf = (line: TextLine): number | null => {
+  const lead = first(line);
+  if (!lead || !/^TimesTenLTStd-Bold$/.test(stripPrefix(lead.fontName)) || lead.size > 10.6) return null;
+  const m = QUESTION_NUMBER.exec(lead.text.trim());
+  return m ? Number.parseInt(m[1]!, 10) : null;
+};
+
+/**
+ * A lista que passa de uma coluna para a outra com o título da lista seguinte no pé da coluna da esquerda ("Problemas", em 18 pt):
+ * a coluna da direita continua a lista de cima ("23." depois do "22." da esquerda), e a leitura em colunas a poria depois do título.
+ * Quando o primeiro número da direita segue o último da esquerda antes do título, o que fica da esquerda dali para baixo é posto,
+ * só para a leitura, uma página à direita (x + largura): cai numa terceira coluna, lida depois da direita. `unshiftRegions` desfaz
+ * o deslocamento nos recortes dos itens, e nada do que sai do perfil leva a coordenada falsa.
+ */
+function reorderContinuedColumn(page: PageModel): PageModel {
+  const mid = page.width / 2;
+  const left = page.lines.filter((line) => line.x0 < mid);
+  const right = page.lines.filter((line) => line.x0 >= mid);
+  const head = left.find((line) => line.size >= 16 && isUniversBold(line) && !/^Cap[ií]tulo/.test(line.text.trim()) && line.y0 > 120);
+  if (!head) return page;
+  const firstRight = right.map(numberOf).find((n) => n !== null);
+  const before = left.filter((line) => line.y0 < head.y0).map(numberOf).filter((n): n is number => n !== null);
+  const lastBefore = before.at(-1);
+  if (firstRight === undefined || firstRight === null || lastBefore === undefined || firstRight < lastBefore + 1 || firstRight > lastBefore + 2) return page;
+  // A faixa do título: a esquerda de baixo vai para a terceira coluna, e a direita de baixo para a quarta.
+  const shifts = new Map<TextLine, number>();
+  for (const line of left) if (line.y0 >= head.y0) shifts.set(line, page.width);
+  for (const line of right) if (line.y0 >= head.y0) shifts.set(line, page.width * 2);
+  return {
+    ...page,
+    lines: page.lines.map((line) => {
+      const dx = shifts.get(line);
+      return dx === undefined ? line : { ...line, x0: line.x0 + dx, x1: line.x1 + dx, spans: line.spans.map((span) => ({ ...span, x0: span.x0 + dx, x1: span.x1 + dx })) };
+    }),
+  };
+}
+
+/** Desfaz o deslocamento de `reorderContinuedColumn` nos recortes: um recorte que começa além da página volta as páginas inteiras que o deslocamento somou. */
+function unshiftRegions<T extends { readonly regions: readonly ProposedRegion[] }>(draft: T): T {
+  if (!draft.regions.some((region) => region.box.x >= 1)) return draft;
+  return { ...draft, regions: draft.regions.map((region) => (region.box.x >= 1 ? { ...region, box: { ...region.box, x: region.box.x - Math.floor(region.box.x) } } : region)) };
+}
+
 function prepare(pages: readonly PageModel[]): PageModel[] {
   const margins = new Map(pages.map((page) => [page.pageNumber, marginNotes(page)]));
   const clean = withoutLines(pages, (line, page) => {
@@ -76,8 +120,9 @@ function prepare(pages: readonly PageModel[]): PageModel[] {
     if (/blogspot\.com/.test(line.text)) return true;
     return margins.get(page.pageNumber)?.has(line) === true;
   });
+  const ordered = clean.map(reorderContinuedColumn);
   // O título de capítulo em duas linhas de 38 pt ("Correlação" / "e regressão"): a segunda, que começa em minúscula, vira parte da primeira.
-  return clean.map((page) => {
+  return ordered.map((page) => {
     const lines: TextLine[] = [];
     for (const line of page.lines) {
       const before = lines.at(-1);
@@ -359,7 +404,7 @@ export const bookLarsonEstatisticaV1: CaptureProfile = {
   refineDrafts(drafts, context) {
     const byPage = new Map<number, Graphic[]>();
     for (const g of context.full?.graphics ?? context.doc.graphics) (byPage.get(g.pageNumber) ?? byPage.set(g.pageNumber, []).get(g.pageNumber)!).push(g);
-    return refineEstat(drafts, context, {
+    return refineEstat(drafts.map(unshiftRegions), context, {
       profileId: "book-larson-estatistica-v1",
       visionItem: "estat-item",
       visionText: "estat-teoria",

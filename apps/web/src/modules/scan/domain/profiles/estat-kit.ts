@@ -96,7 +96,7 @@ export function refineEstat(
         break;
       case "EXERCISE_GROUP":
         groupCode.set(draft.key, number);
-        key = `GROUP:${number}`;
+        key = `GROUP:${String(draft.metadata["exercise"] ?? number)}`;
         break;
       case "QUESTION": {
         const code = (draft.parentKey !== null ? groupCode.get(draft.parentKey) : undefined) ?? String(draft.metadata["exercise"] ?? "?");

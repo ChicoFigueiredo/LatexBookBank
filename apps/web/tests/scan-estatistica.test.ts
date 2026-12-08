@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { groupKeyOf } from "@modules/scan/domain/answer-approval-plan";
-import { renderEstat } from "@modules/scan/domain/estat-render";
+import { joinMath, mergeScripts, renderEstat } from "@modules/scan/domain/estat-render";
 import { decodeDevoreText, decodeLarsonEstatText } from "@modules/scan/domain/estat-symbols";
 import { glyphNameChar, type TextLine, type TextSpan } from "@modules/scan/domain/page";
 import { captureProfile } from "@modules/scan/domain/profiles";
@@ -162,5 +162,19 @@ describe("os perfis de Estatística", () => {
       expect(isDigitalBook({ visionPrompt: name })).toBe(true);
     }
     expect(visionPromptFor("estat-item", "7")).toContain("7");
+  });
+
+  it("dois expoentes ou dois índices seguidos viram um só (o LaTeX recusa o duplo)", () => {
+    expect(mergeScripts("p^{x}")).toBe("p^{x}");
+    expect(mergeScripts("n^{-}^{x}")).toBe("n^{-x}");
+    expect(mergeScripts("x_{4}_{j}")).toBe("x_{4j}");
+    expect(mergeScripts("A_{17}_{{,}}_{3}")).toBe("A_{17{,}3}");
+    expect(mergeScripts("x_{a}^{2}_{b}")).toBe("x_{a}^{2}_{b}");
+  });
+
+  it("comando seguido de letra ganha espaço ao juntar os pedaços da fórmula", () => {
+    expect(joinMath(["\\sigma", "n"])).toBe("\\sigma n");
+    expect(joinMath(["\\sigma", "_{n}"])).toBe("\\sigma_{n}");
+    expect(joinMath(["x", "y"])).toBe("xy");
   });
 });

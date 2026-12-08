@@ -31,7 +31,7 @@ async function contar(runId: string): Promise<void> {
   const byKind = new Map<string, number>();
   for (const item of vision) byKind.set(item.kind, (byKind.get(item.kind) ?? 0) + 1);
   const figures = items.filter((item) => item.kind === "FIGURE");
-  const tables = figures.filter((item) => item.metadata["figureKind"] === "table");
+  const tables = figures.filter((item) => Array.isArray(item.metadata["tableRows"]) && (item.metadata["tableRows"] as unknown[]).length > 0);
   console.log(
     JSON.stringify(
       {
