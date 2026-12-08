@@ -7,7 +7,7 @@ import { stewartItemPrompt, stewartRespostaPrompt, stewartTeoriaPrompt } from ".
 import { estatPgExemploPrompt, estatPgItemPrompt, estatPgTextoPrompt } from "./profiles/estat-prompts-pinheiro-gujarati";
 import { larsonItemPrompt, larsonRespuestaPrompt, larsonTeoriaPrompt } from "./profiles/larson-prompts";
 import { estatMrItemPrompt, estatMrRespostaPrompt, estatMrRespostaRossPrompt, estatMrResolucaoPrompt, estatMrTeoriaPrompt } from "./profiles/estat-prompts-morgado-ross";
-import { alglinItemPrompt, alglinRespostaBoldriniPrompt, alglinRespostaSteinbruchPrompt, alglinTeoriaPrompt } from "./profiles/alglin-prompts";
+import { alglinItemPrompt as alglinEscanItemPrompt, alglinRespostaBoldriniPrompt, alglinRespostaSteinbruchPrompt, alglinTeoriaPrompt as alglinEscanTeoriaPrompt } from "./profiles/alglin-prompts";
 import { schaumFormulaPrompt, schaumItemPrompt } from "./profiles/schaum-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
@@ -75,8 +75,8 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "estat-mr-resposta-ross-7-9": () => estatMrRespostaRossPrompt([7, 8, 9]),
   "estat-mr-resolucao": estatMrResolucaoPrompt,
   // Os livros de Álgebra Linear escaneados sem camada de texto (Boldrini, Steinbruch): o exercício, o trecho de teoria e as respostas.
-  "alglin-item": alglinItemPrompt,
-  "alglin-teoria": () => alglinTeoriaPrompt(),
+  "alglin-escan-item": alglinEscanItemPrompt,
+  "alglin-escan-teoria": () => alglinEscanTeoriaPrompt(),
   "alglin-resposta-boldrini": () => alglinRespostaBoldriniPrompt(),
   "alglin-resposta-steinbruch": (group) => alglinRespostaSteinbruchPrompt(group),
   // Os Schaum's Outline de probabilidade e estatística (inglês, ponto decimal): a faixa de fórmula e o item inteiro.

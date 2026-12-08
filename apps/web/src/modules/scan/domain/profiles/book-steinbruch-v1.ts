@@ -370,7 +370,7 @@ export const bookSteinbruchV1: CaptureProfile = {
     });
     const restored = inNumericOrder(stretchRegions(restoreRegions(keyed, context.pages), context.pages));
     return restored.map((draft) => {
-      const prompt = draft.kind === "EXERCISE" ? "alglin-item" : "alglin-teoria";
+      const prompt = draft.kind === "EXERCISE" ? "alglin-escan-item" : "alglin-escan-teoria";
       // O bloco de problemas é só o título: o texto de cada problema é do problema, e a introdução vai no problema de cima.
       const withCriterion = draft.kind === "EXERCISE_GROUP" ? { ...draft, needsMath: false } : withVisionAlways(draft, prompt);
       return draft.kind === "EXERCISE_GROUP" && draft.number !== null ? { ...withCriterion, metadata: { ...withCriterion.metadata, exercise: draft.number } } : withCriterion;
