@@ -98,6 +98,8 @@ export async function readResolvedBook(publicationId: string): Promise<ResolvedB
         answerLatex: node.question?.answerLatex ?? "",
         children: childrenOf.get(node.id) ?? [],
         group,
+        // Seção, grupo de exercícios e capítulo: o livro de resoluções de seções acha o grupo aqui.
+        groupPath: chain.map((ancestor) => ({ kind: ancestor.kind, label: ancestor.originalLabel, title: ancestor.title })),
       };
     });
 
