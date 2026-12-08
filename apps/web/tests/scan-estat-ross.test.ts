@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { splitAnswerBlock } from "@modules/scan/domain/answer-approval-plan";
+import { withoutModelChatter } from "@modules/scan/domain/recognition-drift";
 import { buildLines, type RawPage } from "@modules/scan/domain/page";
 import { captureProfile } from "@modules/scan/domain/profiles";
 import { buildProposal } from "@modules/scan/domain/structure";
@@ -84,7 +85,7 @@ describe("as respostas do fim: uma página por bloco, repartida por capítulo", 
     expect(items).toHaveLength(2);
     for (const item of items) {
       expect(item.kind).toBe("ANSWER");
-      expect(item.metadata["visionPrompt"]).toBe("estat-mr-resposta-ross");
+      expect(String(item.metadata["visionPrompt"])).toMatch(/^estat-mr-resposta-ross/);
       expect(item.metadata["answerBlock"]).toBeDefined();
     }
   });
@@ -114,5 +115,13 @@ describe("as soluções do fim: uma Resolução por problema de autoteste", () =
 
   it('o marcador sem espaço ("1.5(3,2,2) = 210") não se perde', () => {
     expect(items.some((item) => item.key === "RESOLUTION:1.3:5")).toBe(true);
+  });
+});
+
+describe("a conversa do modelo sobre o recorte (O texto fornecido...) não entra no enunciado", () => {
+  it("corta a frase que descreve o recorte, depois da leitura", () => {
+    const read = "2.10 Sessenta por cento dos estudantes de certa escola não usam nem anel nem co-\nO texto fornecido na imagem não contém o número do item.\nlar. Vinte por cento usam um anel.";
+    expect(withoutModelChatter(read)).toBe("2.10 Sessenta por cento dos estudantes de certa escola não usam nem anel nem co-");
+    expect(withoutModelChatter("3.4 Calcule $x$.\nCom base no recorte enviado, a transcrição é:\nfoo")).toBe("3.4 Calcule $x$.");
   });
 });

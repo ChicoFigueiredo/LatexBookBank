@@ -28,6 +28,8 @@ const MID_SENTENCE_CAPITAL = /\p{Ll}[ ,;]+[AEOY](?=[ ,;.:?)])/u;
 /** Letra e algarismo colados: "h2m3", "A1" ("2o grau" e "1a" são ordinais, e saem antes). */
 const LETTER_DIGIT = /(?<![\p{L}\d])[A-Za-z]\d+(?![\p{L}\d])|\d[A-Za-z](?![\p{L}\d])/u;
 const ORDINAL = /\d[oaºª°]\b/giu;
+/** A lacuna que a camada deixa no lugar de uma fração ou fórmula: "é ." / "= ," / "de ?" (a conta caiu do texto). */
+const GAP = /(?:(?<![\p{L}])(?:é|são|vale|valem|igual|de|do|da|por|com|para)|=)\s+[.,;:?!]/iu;
 /** Ano e intervalo de anos ("1687-1768", "1991-2016"): o hífen entre eles não é menos. */
 const YEARS = /\b\d{3,4}\s*[-–]\s*\d{2,4}\b/g;
 
@@ -44,6 +46,7 @@ export function mathSignals(text: string): readonly string[] {
   if (FUNCTION.test(plain)) reasons.push("função");
   if (LONE_LETTER.test(plain) || MID_SENTENCE_CAPITAL.test(plain)) reasons.push("variável");
   if (LETTER_DIGIT.test(plain)) reasons.push("índice");
+  if (GAP.test(plain)) reasons.push("lacuna");
   return reasons;
 }
 

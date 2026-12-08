@@ -44,8 +44,8 @@ export function estatMrTeoriaPrompt(): string {
  */
 export function estatMrRespostaPrompt(): string {
   return [
-    "A imagem é uma página de RESPOSTAS dos exercícios de um livro de análise combinatória e probabilidade, em português. As respostas vêm em blocos: cada bloco abre com o número da seção ou do capítulo, e depois as respostas dos exercícios, numeradas (`1)`, `2)` ou `1.`, `2.`), com partes `a)`, `b)`. Uma resposta pode continuar da página anterior, sem número.",
-    "Transcreva TUDO o que está na página, em LaTeX, na ordem. Escreva o início de cada bloco como uma linha `Exercícios N.M` (a seção do Morgado, `Seção 2.1`, vira `Exercícios 2.1`), e cada resposta numa linha própria, no formato `número. resposta`, com as partes `a)`, `b)` na mesma linha da resposta. Não escreva `Seção`, `Capítulo` nem `Respostas`: só `Exercícios N.M` e as respostas.",
+    "A imagem é uma página de RESPOSTAS dos exercícios de um livro de análise combinatória e probabilidade, em português. As respostas vêm em blocos, um por seção (`Seção 2.1`); cada resposta é um número seguido de parêntese (`1)`, `2)`), com partes `a)`, `b)`, e várias respostas correm na mesma linha separadas por ponto e vírgula. Uma resposta pode continuar da página anterior, sem número.",
+    "Transcreva TUDO o que está na página, em LaTeX, na ordem, mas REFORMATADO assim: cada bloco abre com uma linha `Exercícios N.M` (`Seção 2.1` vira `Exercícios 2.1`), e CADA resposta fica numa linha própria que começa com o número e um PONTO, não parêntese: `1. 15600`, `2. 9765625`, `6. a) 3864; b) 1567`. As partes `a)`, `b)` ficam na mesma linha da resposta. Nunca ponha duas respostas numeradas na mesma linha. Se a página (ou o alto dela) não tem título de seção, ela continua a seção da página anterior: comece direto pelas respostas, SEM inventar linha `Exercícios`. Só escreva `Exercícios N.M` quando o título `Seção N.M` aparece de fato na imagem. Não escreva `Seção`, `Capítulo` nem `Respostas`: só `Exercícios N.M` e as respostas.",
     NOTATION,
     ...COMMON,
   ].join(" ");
@@ -66,10 +66,14 @@ export function estatMrResolucaoPrompt(number: string | null): string {
  * As respostas do fim do Ross ("Respostas para Problemas Selecionados"): uma lista por capítulo, `CAPÍTULO 3`, e depois
  * `1. 1/13  2. 1/16; 1/15; 1/14  5. 6/91`, vários itens por linha. O bloco do capítulo N é o dos problemas, `N.1`.
  */
-export function estatMrRespostaRossPrompt(): string {
+export function estatMrRespostaRossPrompt(chapters: readonly number[] = []): string {
+  // A camada de OCR perde o título em negrito que abre a página ("CAPÍTULO 7"), e a visão o omite quando é a primeira linha:
+  // o perfil sabe quais capítulos cada página traz, e o diz aqui.
+  const known = chapters.length === 0 ? [] : [`ATENÇÃO: esta página traz as listas dos capítulos ${chapters.join(", ")}, nessa ordem. Escreva, na ordem, as linhas ${chapters.map((chapter) => `\`Exercícios ${chapter}.1\``).join(", ")}, cada uma antes das respostas do seu capítulo, inclusive a primeira, que abre a página. O capítulo muda quando a numeração dos problemas recomeça em 1 ou em outro número menor.`];
   return [
     "A imagem é uma página das RESPOSTAS dos problemas selecionados de um livro de probabilidade, em português. As respostas vêm em listas, uma por capítulo, cada uma aberta por `CAPÍTULO N`; dentro dela, os números dos problemas (`1.`, `2.`, `5.`) seguidos da resposta, vários por linha. Uma resposta pode ter vários valores separados por ponto e vírgula (`1/16; 1/15; 1/14`). Uma lista pode continuar da página anterior, sem o título do capítulo.",
-    "Transcreva TUDO o que está na página, em LaTeX, na ordem. Escreva o início de cada lista como uma linha `Exercícios N.1` (o `CAPÍTULO 3` vira `Exercícios 3.1`), e cada resposta numa linha própria, no formato `número. resposta`. Não escreva `Capítulo` nem `Respostas`: só `Exercícios N.1` e as respostas. Frações vão como `$\\frac{1}{13}$`, e um número como `0,339` fica como está impresso, com a vírgula.",
+    "Transcreva TUDO o que está na página, em LaTeX, na ordem. Cada título `CAPÍTULO N` (em negrito, mesmo no alto da página, mesmo que haja vários na mesma página) vira uma linha `Exercícios N.1` (o `CAPÍTULO 3` vira `Exercícios 3.1`, o `CAPÍTULO 7` vira `Exercícios 7.1`); não omita nenhum, nem o primeiro da página, e use o número impresso do capítulo. Cada resposta fica numa linha própria, no formato `número. resposta`. Se o alto da página não tem título `CAPÍTULO N`, ela continua a lista da página anterior: comece direto pelas respostas, sem inventar linha `Exercícios`. Não escreva `Capítulo` nem `Respostas`: só `Exercícios N.1` e as respostas. Frações vão como `$\\frac{1}{13}$`, e um número como `0,339` fica como está impresso, com a vírgula.",
+    ...known,
     NOTATION,
     ...COMMON,
   ].join(" ");
