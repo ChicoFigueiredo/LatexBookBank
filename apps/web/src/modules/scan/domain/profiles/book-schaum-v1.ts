@@ -246,7 +246,7 @@ function labelsOut(latex: string): string {
   const first = marks.reduce((a, b) => (a.index <= b.index ? a : b));
   const before = outside.slice(0, first.index).trimEnd();
   const after = outside.slice(first.index + first[0].length).trimStart();
-  const opensList = before === "" || /[:.?!\n]$/.test(before) || /^[A-Z$\\\d(\[]/.test(after);
+  const opensList = before === "" || /[:.?!\n]\$?$/.test(before) || /^[A-Z$\\\d(\[]/.test(after);
   if (!opensList) return outside;
   const cuts = marks.map((mark) => mark.index);
   let out = "";
@@ -702,7 +702,19 @@ export function buildItems(source: readonly PageModel[]): DraftItem[] {
           // O enunciado do problema resolvido é o corpo grande; o corpo pequeno depois dele é a solução.
           const solved = current.kind === "QUESTION" && mode === "solved";
           const wasSolution = current.entries.some((e) => e.solution);
-          const solution = solved && (wasSolution || band.size < BIG);
+          // No Spiegel a primeira linha da solução pode vir em corpo grande: o enunciado acabou quando a linha anterior
+          // fecha a frase e termina curta, e a seguinte é um novo parágrafo recuado.
+          const last = current.entries.at(-1)?.band;
+          const statementEnded =
+            /^(?:[A-Z]{6}\+)?Times-/.test(first.fontName) && // só o Spiegel (Times-Roman); o Lipschutz (TimesTen) separa pelo tamanho
+            !wasSolution &&
+            last !== undefined &&
+            last.size >= BIG &&
+            last.x1 < right - 40 &&
+            band.x0 >= (current.entries[0]?.band.x0 ?? left) + 18 &&
+            /[.?!]$/.test(plainOf(last.spans).trim()) &&
+            !/^\(?[a-z]\)/.test(plain);
+          const solution = solved && (wasSolution || band.size < BIG || statementEnded);
           current.entries.push({ band, page: page.pageNumber, lead: [], solution });
         }
         continue;

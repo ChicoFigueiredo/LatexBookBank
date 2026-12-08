@@ -60,7 +60,7 @@ export const SPIEGEL_FONTS: Readonly<Record<string, Readonly<Record<string, stri
   WWPI07: { a: "∑", g: "∑", "3": "∫" },
   WWPI09: { "'": "∂" },
   WWPI10: {},
-  WWPI13: { c: "…" },
+  WWPI13: { c: ". . ." },
   WWPI14: { ">": "/", "^": "/", "!": "√", Q: "(", R: ")" },
   WWPI15: { B: "[", R: "]" },
   CoreTI: { v: "∑" },
