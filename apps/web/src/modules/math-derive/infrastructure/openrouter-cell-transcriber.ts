@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { parseItemCells } from "../domain/cell";
 import type { MathItem } from "../domain/item";
 import type { NumericConvention } from "../domain/numeric-convention";
+import { CacheMissError } from "../application/agent-batches";
 import type { AiUsage, CellTranscriber, TranscribeOutcome } from "../application/ports";
 import { conventionAddendum } from "./ollama-cell-transcriber";
 import { OUTPUT_FORMAT, SCHEMA_VERSION, unwrapItems } from "./structured-output";
@@ -118,7 +119,7 @@ export class OpenRouterCellTranscriber implements CellTranscriber {
     }
 
     if (this.options.cacheOnly) {
-      throw new Error(`Sem resposta no cache para ${request.ids.join(", ")} (${request.key.slice(0, 12)}): a IA não foi chamada`);
+      throw new CacheMissError(request.ids, request.key);
     }
 
     const started = Date.now();
