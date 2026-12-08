@@ -381,7 +381,7 @@ export function composeSegments(item: ScanItem): { readonly latex: string; reado
       segmentProblem(cleaned, expected) ??
       (SEGMENT_META.test(cleaned) && !SEGMENT_META.test(expected ?? "") ? "a leitura é uma frase do modelo, não a fórmula" : null) ??
       digitalLatexProblem(cleaned) ??
-      (kinds[index] === "text" ? mathOutsideDollars(cleaned) : null);
+      mathOutsideDollars(cleaned);
     if (problem !== null) {
       problems.push(`faixa ${index + 1}: ${problem}`);
       return fallback;
