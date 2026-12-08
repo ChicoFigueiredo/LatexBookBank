@@ -131,7 +131,8 @@ function classify(context: WalkContext): AnchorMatch | null {
   const section = SECTION.exec(text);
   if (section && line.size >= 13 && isHeavy(line) && text.length <= 90) {
     const code = `${section[1]}.${section[2]}`;
-    if (GROUP_TITLE.test(section[3]!.trim())) return match("EXERCISE_GROUP", groupLabel(context), code, "Problemas e Complementos", "heading", "bloco \"Problemas e Complementos\" do capítulo");
+    // O número do grupo fica vazio: o nó toma o rótulo "Problemas <capítulo>", que a resposta do fim do livro casa; o código "N.M" vai no título.
+    if (GROUP_TITLE.test(section[3]!.trim())) return match("EXERCISE_GROUP", groupLabel(context), null, `${code} Problemas e Complementos`, "heading", "bloco \"Problemas e Complementos\" do capítulo");
     return match("SECTION", code, code, section[3]!, "heading", "seção \"N.M\" em Futura Heavy de 14 pt");
   }
 
@@ -260,7 +261,7 @@ function refine(drafts: readonly DraftItem[], context: { readonly pages: readonl
     if (draft.kind === "SECTION") return `SECTION:${draft.number ?? `${chapter}.${at.ordinal}`}`;
     if (draft.kind === "SUBSECTION") return `SUBSECTION:${draft.number ?? `${at.parentKey}.${at.ordinal}`}`;
     if (draft.kind === "EXERCISE_GROUP") {
-      const code = draft.number ?? at.parent?.number ?? `${chapter}.${at.ordinal}`;
+      const code = draft.number ?? /^(\d+\.\d+)\s/.exec(draft.title ?? "")?.[1] ?? at.parent?.number ?? `${chapter}.${at.ordinal}`;
       groupCode.set(draft.key, code);
       return `GROUP:${code}`;
     }

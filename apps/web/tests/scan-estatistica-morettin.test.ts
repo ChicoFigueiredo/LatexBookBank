@@ -87,6 +87,14 @@ describe("os números dos problemas que o livro imprime errado ou fora do lugar"
     expect(questions.map((item) => item.number)).toEqual(["1", "2", "3"]);
   });
 
+  it("o grupo \"N.M Problemas e Complementos\" também leva o rótulo \"Problemas <capítulo>\" e não o código da seção", () => {
+    const groups = itemsOf("exemplo").filter((item) => item.kind === "EXERCISE_GROUP");
+    expect(groups.map((item) => item.originalLabel)).toEqual(["Problemas 1"]);
+    expect(groups[0]!.number).toBeNull();
+    expect(groups[0]!.key).toBe("GROUP:2.6");
+    expect(groupKeyOf(groups[0]!.originalLabel)).toBe("1");
+  });
+
   it("um \"Exemplo\" dentro de um problema é texto dele e não fecha o bloco: os problemas seguintes continuam questões", () => {
     const questions = itemsOf("exemplo").filter((item) => item.kind === "QUESTION");
     expect(questions.map((item) => item.number)).toEqual(["9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19"]);

@@ -103,7 +103,8 @@ function classify(context: WalkContext): AnchorMatch | null {
 
   const exam = /^PROVA DE (\d{4})$/.exec(text);
   if (exam && line.size >= 13) {
-    return match("EXERCISE_GROUP", `${exam[1]}.${chapterOf(context)}`, exam[1]!, `Prova de ${exam[1]}`, "heading", "título \"PROVA DE <ano>\" em Swiss 14 pt");
+    // O rótulo "<ano>.<capítulo>" é o do grupo (a resolução o casa); o número fica vazio para o rótulo valer.
+    return match("EXERCISE_GROUP", `${exam[1]}.${chapterOf(context)}`, null, `Prova de ${exam[1]}`, "heading", "título \"PROVA DE <ano>\" em Swiss 14 pt");
   }
 
   const question = /^Quest[ãa]o\s+(\d{1,2})$/.exec(text);
@@ -198,7 +199,8 @@ function refineWith(keepNotes: boolean) {
       }
       if (draft.kind === "QUESTION" || draft.kind === "ITEM" || draft.kind === "NOTE") return [relatex(withoutHeading(letterItem(draft)), tools, furnitureSpan)];
       // O título do capítulo, da revisão e da prova não vai à visão: o rótulo e o título já são o texto.
-      if (draft.kind === "CHAPTER" || draft.kind === "SECTION" || draft.kind === "EXERCISE_GROUP") return [{ ...draft, needsMath: false }];
+      if (draft.kind === "CHAPTER") return [{ ...draft, needsMath: false, title: draft.text.replace(/^\d+\s*/, "").replace(/\s+/g, " ").trim() || draft.title }];
+      if (draft.kind === "SECTION" || draft.kind === "EXERCISE_GROUP") return [{ ...draft, needsMath: false }];
       return [draft];
     });
 
@@ -211,7 +213,7 @@ function refineWith(keepNotes: boolean) {
       }
       if (draft.kind === "SECTION") return `SECTION:${at.parentKey ?? chapter}:revisao`;
       if (draft.kind === "EXERCISE_GROUP") {
-        const code = draft.originalLabel ?? `${draft.number ?? ""}.${chapter.replace(/^C/, "")}`;
+        const code = draft.originalLabel ?? `0.${chapter.replace(/^C/, "")}`;
         groupCode.set(draft.key, code);
         return `GROUP:${code}`;
       }
