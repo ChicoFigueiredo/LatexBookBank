@@ -105,3 +105,7 @@ acervo continua certo; o que muda é que sobram mais divergências para uma pess
 - O GLM pensa muito: 8 itens do capítulo foram cortados pelo limite de saída e refeitos um a um. O cache de
   prompt dele quase não pega.
 - O custo de um livro inteiro pode passar do limite de US$ 10 da chave; quem sobe o limite é o dono.
+- **Atualização do mesmo dia: o GLM passou do corte.** Com o schema fechado por papel (célula de cálculo sempre
+  com `esperado` e `origem`) e as instruções 0.1.1308 do Math Derive, ele fez **123/128**. As instruções novas
+  trazem o V/F calculado pelo transcritor na teoria e as constantes `v`/`f`. O custo fica em ~US$ 0,001 por item,
+  o que dá ~US$ 20 para 20 mil itens.
