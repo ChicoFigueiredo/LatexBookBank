@@ -13,7 +13,8 @@
  *
  * `--sem-visao` captura com `recognizeMath: "never"` (a contagem do que iria à visão, sem IA). A visão só é chamada com
  * `--ia`, e cada leitura fica no cache (`--cache`), chaveada pelo conteúdo da imagem, do modo e do prompt: sem `--ia`
- * o script só lê o cache e PARA na primeira leitura que faltar. Toda chamada à IA passa pelo turno da placa:
+ * o script só lê o cache e PARA na primeira leitura que faltar. Na nuvem (OpenRouter) as variáveis vêm de
+ * `source /mnt/bak/LatexBookBank/ferramentas-sessao/nuvem/env.sh` (sem a placa); na placa local, a chamada passa pelo turno:
  * `/mnt/bak/LatexBookBank/ferramentas-sessao/gpu-turno.sh bun … --ia`.
  *
  * Sem `--aplicar` o script só roda numa cópia do banco (o nome precisa ter "copia"). No banco real, com o app parado e
@@ -34,6 +35,7 @@ import { VisionMathRecognizer } from "@modules/recognition/infrastructure/vision
 import { approveScan } from "@modules/scan/application/approve-scan";
 import { createFigurePass } from "@modules/scan/application/figure-pass";
 import { createMathPass } from "@modules/scan/application/math-recognition";
+import { lettersOfResolution } from "@modules/scan/domain/profiles/book-anpec-estatistica-v1";
 import { reviewScan } from "@modules/scan/application/review-scan";
 import { runScan } from "@modules/scan/application/run-scan";
 import { startScan } from "@modules/scan/application/start-scan";
@@ -192,7 +194,36 @@ function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitio
 
 const aiModel = process.env["AI_VISION_MODEL"] ?? "gemma3:12b";
 const visionProvider = ALLOW_AI ? aiProvider({ timeoutMs: 900_000 }) : null;
-const recognizer = cachedRecognizer(visionProvider === null ? null : new VisionMathRecognizer(visionProvider, aiModel));
+const cached = cachedRecognizer(visionProvider === null ? null : new VisionMathRecognizer(visionProvider, aiModel));
+
+/**
+ * Duas correções de forma na leitura da visão da ANPEC, feitas na saída (o cache guarda a leitura crua; a letra entra
+ * na leitura nova e na que veio do cache):
+ *
+ * - a resolução traz o gabarito de cada item como "(0) Falso.": ele passa a abrir parágrafo pela letra ("a) Falso."),
+ *   que é o que a aprovação usa para repartir a resposta pelas subquestões a) a e) da questão;
+ * - o enunciado traz os itens com a marca do livro (⓪ a ④, que a visão escreve `$\odot$`, `$\textcircled{1}$`…): ela
+ *   vira a letra ("a)" a "e)"), que é a marca que o divisor de subquestões reconhece.
+ */
+const LETTERS = ["a", "b", "c", "d", "e"];
+const ITEM_MARK = /(^|\n)[ \t]*(?:\$?\\(?:odot|bigcirc|circledcirc)\$?|\$?\\textcircled\{([0-4])\}\$?|\$?\\mathcircled\{([0-4])\}\$?|([◎⊙⓪①②③④]))[ \t]*/gu;
+const CIRCLED = "⓪①②③④";
+const lettersOfMarks = (latex: string): string =>
+  latex.replace(ITEM_MARK, (_all, before: string, textcircled?: string, mathcircled?: string, glyph?: string) => {
+    const digit = textcircled ?? mathcircled ?? (glyph !== undefined && CIRCLED.includes(glyph) ? String(CIRCLED.indexOf(glyph)) : "0");
+    return `${before}${LETTERS[Number(digit)]!}) `;
+  });
+
+const recognizer: MathRecognitionProvider =
+  BOOK === "anpec"
+    ? {
+        id: cached.id,
+        recognize: async (request) => {
+          const result = await cached.recognize(request);
+          return { ...result, latex: ANSWERS ? lettersOfResolution(result.latex) : lettersOfMarks(result.latex) };
+        },
+      }
+    : cached;
 
 // ─── 2. Capturar ────────────────────────────────────────────────────────────
 

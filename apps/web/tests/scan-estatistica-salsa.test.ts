@@ -55,3 +55,16 @@ describe("o perfil do Salsa e Moreira", () => {
     expect(new Set(items.map((item) => item.key)).size).toBe(items.length);
   });
 });
+
+describe("a Atividade dentro do quadro vermelho", () => {
+  const boxed = buildProposal(fixture["caixa"]!.map((raw) => buildLinesWith(book.decodeSpanText)(raw)), book).items;
+
+  it("o enunciado acaba na borda do quadro, e o texto da aula que vem depois é teoria", () => {
+    const activity = boxed.find((item) => item.kind === "QUESTION")!;
+    expect(activity.text).toMatch(/Apresente graficamente/);
+    expect(activity.text).not.toMatch(/Em relação ao exemplo 3/);
+    const after = boxed.find((item) => item.kind === "CONTENT" && /Em relação ao exemplo 3/.test(item.text));
+    expect(after).toBeDefined();
+  });
+});
+
