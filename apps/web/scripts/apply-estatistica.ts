@@ -1,0 +1,270 @@
+/**
+ * Captura e aprova os livros da biblioteca **Estatística** com os perfis `book-*-estatistica-*`.
+ *
+ *   DATABASE_URL=file:<banco> STORAGE_ROOT=<pasta> AI_BASE_URL=… AI_VISION_MODEL=… \
+ *   bun --conditions=react-server run scripts/apply-estatistica.ts --livro morettin|salsa|anpec [--respostas]
+ *     [--etapa capturar|aprovar|tudo] [--paginas A-B] [--sem-visao | --ia | --contar] [--aplicar] [--cache <pasta>] [--saida <json>]
+ *
+ * As publicações (PDF digital já importado do Calibre) existem no banco; o script não importa nada:
+ *
+ *   capturar  a varredura da publicação com o perfil do livro (`--respostas`: o perfil das respostas do fim do livro,
+ *             nas páginas dele; a aprovação liga cada resposta ao problema já aprovado do mesmo livro);
+ *   aprovar   aceita o pendente e aprova pela aprovação de sempre (a raiz da publicação).
+ *
+ * `--sem-visao` captura com `recognizeMath: "never"` (a contagem do que iria à visão, sem IA). A visão só é chamada com
+ * `--ia`, e cada leitura fica no cache (`--cache`), chaveada pelo conteúdo da imagem, do modo e do prompt: sem `--ia`
+ * o script só lê o cache e PARA na primeira leitura que faltar. Toda chamada à IA passa pelo turno da placa:
+ * `/mnt/bak/LatexBookBank/ferramentas-sessao/gpu-turno.sh bun … --ia`.
+ *
+ * Sem `--aplicar` o script só roda numa cópia do banco (o nome precisa ter "copia"). No banco real, com o app parado e
+ * depois de um backup, lendo só o cache (sem IA):
+ *
+ *   cd apps/web && DATABASE_URL=file:<banco real> STORAGE_ROOT=<storage real> mise exec -- bun --conditions=react-server \
+ *     run scripts/apply-estatistica.ts --livro morettin --etapa tudo --aplicar --cache /mnt/bak/LatexBookBank/ensaios/estatistica-cache
+ *   (e de novo com --respostas, depois que o livro está aprovado)
+ */
+import { createHash } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+
+import { aiProvider, storage as storageProvider } from "@infrastructure/composition";
+import { prisma } from "@infrastructure/database/sqlite/client";
+import { VisionMathRecognizer } from "@modules/recognition/infrastructure/vision-math-recognizer";
+import { approveScan } from "@modules/scan/application/approve-scan";
+import { createFigurePass } from "@modules/scan/application/figure-pass";
+import { createMathPass } from "@modules/scan/application/math-recognition";
+import { reviewScan } from "@modules/scan/application/review-scan";
+import { runScan } from "@modules/scan/application/run-scan";
+import { startScan } from "@modules/scan/application/start-scan";
+import { PdfFigureCropper } from "@modules/scan/infrastructure/pdf-figure-cropper";
+import { PdfjsDocumentReader } from "@modules/scan/infrastructure/pdfjs-document-reader";
+import { PrismaFigureAssets } from "@modules/scan/infrastructure/prisma-figure-assets";
+import { PrismaScanApproval } from "@modules/scan/infrastructure/prisma-scan-approval";
+import { PrismaScanSources, PrismaScanStore, storageKeyOfAsset } from "@modules/scan/infrastructure/prisma-scan-store";
+import { MathRecognitionError, type MathRecognitionProvider } from "@shared/ports/math-recognition";
+
+// ─── Os três livros (publicações já importadas na biblioteca Estatística) ──────
+
+interface Book {
+  readonly publicationId: string;
+  readonly profile: string;
+  /** O perfil e as páginas das respostas do fim do livro, quando há. */
+  readonly answers?: { readonly profile: string; readonly pages: readonly [number, number] };
+  readonly label: string;
+}
+
+const BOOKS: Readonly<Record<string, Book>> = {
+  morettin: {
+    publicationId: "bab1c91f-bfd7-401f-ab0d-921c6509f510",
+    profile: "book-morettin-estatistica-v1",
+    answers: { profile: "book-morettin-estatistica-respostas-v1", pages: [539, 552] },
+    label: "Morettin e Bussab",
+  },
+  salsa: { publicationId: "bdf96841-f343-412f-bd69-5042f9b547ef", profile: "book-salsa-estatistica-v1", label: "Salsa e outros" },
+  anpec: { publicationId: "1ef5cbe6-376e-43fc-93e3-c40b9ec4351a", profile: "book-anpec-estatistica-v1", label: "Questões ANPEC: Estatística" },
+};
+
+// ─── Argumentos ─────────────────────────────────────────────────────────────
+
+const argv = process.argv.slice(2);
+const flag = (name: string) => argv.includes(`--${name}`);
+const option = (name: string): string | undefined => {
+  const at = argv.indexOf(`--${name}`);
+  return at >= 0 ? argv[at + 1] : undefined;
+};
+
+const BOOK = option("livro") ?? "";
+const STAGE = option("etapa") ?? "tudo";
+const ALLOW_AI = flag("ia");
+/** `--contar`: só conta as leituras que o cache não tem com o código de agora (use com `--etapa capturar`; não aprove). */
+const COUNT_ONLY = flag("contar");
+const APPLY = flag("aplicar");
+const CACHE_DIR = option("cache") ?? "/mnt/bak/LatexBookBank/ensaios/estatistica-cache";
+const OUT = option("saida");
+const ANSWERS = flag("respostas");
+const NO_VISION = flag("sem-visao");
+const PAGES = option("paginas")?.split("-").map(Number);
+
+const DATABASE_URL = process.env["DATABASE_URL"] ?? "";
+if (!APPLY && !DATABASE_URL.includes("copia")) {
+  throw new Error('Sem --aplicar o script só roda numa cópia do banco (o nome precisa ter "copia").');
+}
+mkdirSync(CACHE_DIR, { recursive: true });
+
+const log = (...parts: unknown[]) => console.log(new Date().toISOString().slice(11, 19), ...parts);
+
+// ─── Temperatura e cache da visão (o mesmo do apply-fme-1000) ───────────────
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function cpuTemp(): number | null {
+  try {
+    for (const dir of readdirSync("/sys/class/hwmon")) {
+      const base = path.join("/sys/class/hwmon", dir);
+      if (readFileSync(path.join(base, "name"), "utf8").trim() === "k10temp") {
+        return Number(readFileSync(path.join(base, "temp1_input"), "utf8")) / 1000;
+      }
+    }
+  } catch {
+    // sem sensor, nunca pausa
+  }
+  return null;
+}
+
+function gpuTemp(): number | null {
+  try {
+    const out = execFileSync("nvidia-smi", ["--query-gpu=temperature.gpu", "--format=csv,noheader"], { encoding: "utf8", timeout: 10_000 });
+    const value = Number.parseFloat(out.trim().split("\n")[0] ?? "");
+    return Number.isFinite(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Acima de 85 °C (CPU ou placa), espera as duas voltarem a 75 °C. */
+async function waitCool(): Promise<void> {
+  let cpu = cpuTemp();
+  let gpu = gpuTemp();
+  if (Math.max(cpu ?? 0, gpu ?? 0) <= 85) return;
+  log(`pausa térmica: CPU ${cpu} °C, placa ${gpu} °C`);
+  while (Math.max(cpu ?? 0, gpu ?? 0) > 75) {
+    await sleep(15_000);
+    cpu = cpuTemp();
+    gpu = gpuTemp();
+  }
+  log(`voltou: CPU ${cpu} °C, placa ${gpu} °C`);
+}
+
+const callLog = path.join(CACHE_DIR, "chamadas.jsonl");
+const stats = { hits: 0, calls: 0, misses: 0, ms: 0 };
+
+/** O reconhecedor com cache: a chave é o conteúdo da imagem, o modo e o prompt. */
+function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitionProvider {
+  return {
+    id: inner?.id ?? "cache",
+    async recognize(request) {
+      const key = createHash("sha256").update(request.image).update(`|${request.mode}|${request.prompt ?? ""}`).digest("hex");
+      const file = path.join(CACHE_DIR, `${key}.json`);
+      if (existsSync(file)) {
+        stats.hits++;
+        return JSON.parse(readFileSync(file, "utf8")).result;
+      }
+      stats.misses++;
+      if (COUNT_ONLY) {
+        // Ensaio do cache: conta o que não casa com o código de agora, sem IA e sem aprovar leitura inventada.
+        return { latex: "", confidence: null, alternatives: [], providerId: "cache", model: "contagem", durationMs: 0 };
+      }
+      if (!ALLOW_AI || inner === null) {
+        throw new Error(`leitura fora do cache (${key.slice(0, 12)}) e a IA não foi liberada (--ia): nada foi aprovado`);
+      }
+      if (process.env["AI_NO_THERMAL"] !== "1") await waitCool();
+      const started = Date.now();
+      let result;
+      try {
+        result = await inner.recognize(request);
+      } catch {
+        // Falha da IA não vira "sem leitura" em silêncio: tenta mais uma vez, e depois deixa o erro subir.
+        await sleep(5000);
+        if (process.env["AI_NO_THERMAL"] !== "1") await waitCool();
+        try {
+          result = await inner.recognize(request);
+        } catch (second) {
+          throw new MathRecognitionError(second instanceof Error ? second.message : String(second), inner.id, second);
+        }
+      }
+      const ms = Date.now() - started;
+      stats.calls++;
+      stats.ms += ms;
+      writeFileSync(file, JSON.stringify({ key, mode: request.mode, prompt: request.prompt ?? null, bytes: request.image.length, at: new Date().toISOString(), ms, result }));
+      appendFileSync(callLog, `${JSON.stringify({ key, ms, at: new Date().toISOString() })}\n`);
+      await sleep(Number(process.env["AI_AFTER_CALL_MS"] ?? 700));
+      return result;
+    },
+  };
+}
+
+const aiModel = process.env["AI_VISION_MODEL"] ?? "gemma3:12b";
+const visionProvider = ALLOW_AI ? aiProvider({ timeoutMs: 900_000 }) : null;
+const recognizer = cachedRecognizer(visionProvider === null ? null : new VisionMathRecognizer(visionProvider, aiModel));
+
+// ─── 2. Capturar ────────────────────────────────────────────────────────────
+
+function pagesOf(book: Book): readonly [number, number] | null {
+  if (PAGES && PAGES.length === 2) return [PAGES[0]!, PAGES[1]!];
+  return ANSWERS ? (book.answers?.pages ?? null) : null;
+}
+
+async function capture(book: Book): Promise<string> {
+  const { publicationId, label } = book;
+  const store = new PrismaScanStore();
+  const storage = storageProvider();
+  const figures = createFigurePass({
+    assets: new PrismaFigureAssets(storage),
+    cropper: ({ bytes, pdf }) => new PdfFigureCropper({ bytes, render: (page, box, dpi) => pdf.renderRegion(page, box, dpi) }),
+  });
+  const { run, reused } = await startScan(
+    {
+      store,
+      sources: new PrismaScanSources(),
+      runner: { ensure: () => undefined, isRunning: () => false },
+      sha256: async (text) => createHash("sha256").update(text).digest("hex"),
+    },
+    {
+      publicationId,
+      profileId: ANSWERS ? book.answers!.profile : book.profile,
+      recognizeMath: NO_VISION ? "never" : "auto",
+      ...(pagesOf(book) ? { pageFrom: pagesOf(book)![0], pageTo: pagesOf(book)![1] } : {}),
+    },
+  );
+  if (reused && run.state === "READY_FOR_REVIEW") {
+    log(`${label}: a varredura ${run.id.slice(0, 8)} já está pronta`);
+    return run.id;
+  }
+  const started = Date.now();
+  await runScan(
+    { store, storage, opener: new PdfjsDocumentReader(), sourceKey: storageKeyOfAsset, figures, math: createMathPass(recognizer, aiModel) },
+    run.id,
+  );
+  const done = await store.findRun(run.id);
+  if (done?.state !== "READY_FOR_REVIEW") throw new Error(`a varredura ${run.id} terminou em ${done?.state}: ${done?.error ?? ""}`);
+  log(`${label}: varredura ${run.id.slice(0, 8)} pronta em ${Math.round((Date.now() - started) / 1000)} s (leituras: ${stats.hits} do cache, ${stats.misses} fora do cache, ${stats.calls} da IA, ${Math.round(stats.ms / 60000)} min de placa)`);
+  return run.id;
+}
+
+// ─── 3. Aprovar ─────────────────────────────────────────────────────────────
+
+async function approve(runId: string, label: string) {
+  const store = new PrismaScanStore();
+  const items = await store.listItems(runId);
+  const pending = items.filter((item) => !item.approvedAt && item.reviewState !== "APPROVED" && item.reviewState !== "REJECTED");
+  for (let start = 0; start < pending.length; start += 1000) {
+    await reviewScan({ store, newId: () => crypto.randomUUID() }, runId, {
+      type: "accept",
+      itemIds: pending.slice(start, start + 1000).map((item) => item.id),
+    });
+  }
+  const approval = await approveScan({ store, writer: new PrismaScanApproval() }, { runId, destinationId: null, includeSuggested: true });
+  const skippedByReason: Record<string, number> = {};
+  for (const skipped of approval.skipped) skippedByReason[skipped.reason] = (skippedByReason[skipped.reason] ?? 0) + 1;
+  log(`${label}: aprovação`, JSON.stringify(approval.summary), "de fora:", approval.skipped.length, JSON.stringify(skippedByReason).slice(0, 400), "marcadas:", approval.flagged.length);
+  return { summary: approval.summary, skipped: approval.skipped, flagged: approval.flagged };
+}
+
+// ─── Execução ───────────────────────────────────────────────────────────────
+
+const book = BOOKS[BOOK];
+if (!book) throw new Error(`Informe --livro ${Object.keys(BOOKS).join("|")}`);
+if (ANSWERS && !book.answers) throw new Error(`${book.label} não tem perfil de respostas.`);
+const report: Record<string, unknown> = { livro: BOOK, publicationId: book.publicationId, respostas: ANSWERS };
+const t0 = Date.now();
+const runId = await capture(book);
+report["runId"] = runId;
+report["captureStats"] = { ...stats };
+if (STAGE !== "capturar") {
+  report["approval"] = await approve(runId, book.label);
+  report["seconds"] = Math.round((Date.now() - t0) / 1000);
+}
+if (OUT) writeFileSync(OUT, JSON.stringify(report, null, 1));
+log("pronto", JSON.stringify(stats));
+process.exit(0);

@@ -160,6 +160,8 @@ export const UNICODE_MATH: Readonly<Record<string, string>> = {
   // til de semelhança e de negação, o triângulo, "divide", o ℓ, a integral e as letras gregas que
   // a `Symbol` dá e que faltavam. Sem eles o `pdflatex` recusava o documento inteiro.
   "∼": "\\sim",
+  // O intervalo de classe fechado à esquerda ("4,00 ⊢ 8,00") dos livros de Estatística.
+  "⊢": "\\vdash",
   "∣": "\\mid",
   ℓ: "\\ell",
   "△": "\\triangle",
