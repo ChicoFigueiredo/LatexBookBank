@@ -7,7 +7,7 @@ import { LibrariesScreen } from "./libraries-screen";
 export const dynamic = "force-dynamic";
 
 export default async function LibrariesPage() {
-  const libraries = await new PrismaLibraryRepository().list();
+  const libraries = await new PrismaLibraryRepository().listByActivity();
   const agora = new Date();
 
   return (
@@ -17,7 +17,7 @@ export default async function LibrariesPage() {
         name: library.name,
         slug: library.slug,
         publicationCount: library.publicationCount,
-        updatedLabel: relativeTime(library.updatedAt, agora),
+        updatedLabel: relativeTime(library.lastActivityAt, agora),
       }))}
     />
   );

@@ -54,6 +54,7 @@ class FakeLibraries implements LibraryRepository {
   }
 
   list = async (): Promise<readonly LibrarySummary[]> => this.rows;
+  listByActivity = async () => this.rows.map((row) => ({ ...row, lastActivityAt: row.updatedAt }));
   findById = async (id: string) => this.rows.find((row) => row.id === id) ?? null;
   findBySlug = async (slug: string) => this.rows.find((row) => row.slug === slug) ?? null;
   listSlugs = async (): Promise<readonly string[]> => this.rows.map((row) => row.slug);

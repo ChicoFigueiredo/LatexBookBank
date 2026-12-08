@@ -18,6 +18,16 @@ export interface LibrarySummary {
 }
 
 /**
+ * Uma biblioteca com a data da última atividade nela.
+ *
+ * `updatedAt` do `LibrarySummary` é só o do próprio registro, que nem importar nem capturar um
+ * livro mexe. `lastActivityAt` é a mais recente entre ele e a de qualquer livro ou captura dela.
+ */
+export interface LibraryActivitySummary extends LibrarySummary {
+  readonly lastActivityAt: Date;
+}
+
+/**
  * O que a exclusão vai levar junto.
  *
  * Existe para o diálogo de confirmação poder dizer o tamanho do estrago **antes** dele acontecer.
@@ -32,6 +42,8 @@ export interface LibraryContents {
 
 export interface LibraryRepository {
   list(): Promise<readonly LibrarySummary[]>;
+  /** Da atividade mais recente para a mais antiga; empate sai em ordem alfabética. */
+  listByActivity(): Promise<readonly LibraryActivitySummary[]>;
   findById(id: string): Promise<LibrarySummary | null>;
   findBySlug(slug: string): Promise<LibrarySummary | null>;
   listSlugs(): Promise<readonly string[]>;
