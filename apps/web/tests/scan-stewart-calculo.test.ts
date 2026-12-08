@@ -159,6 +159,14 @@ describe("o perfil do livro em exercícios de duas células e de fórmula alta",
     expect(byKey(items, "QUESTION:1.6:38").latex).toContain("e^{e^{10}}");
   });
 
+  it("a nota de rodapé da lista (\"1. As Homework Hints…\") não vira outro item 1, e o item sem a letra da função vai para a visão", () => {
+    const items = itemsOf("nota");
+    expect(items.filter((i) => i.key.startsWith("QUESTION:3.6:1#"))).toEqual([]);
+    expect(byKey(items, "QUESTION:3.6:1").text).not.toContain("calculadora");
+    expect(byKey(items, "QUESTION:3.6:1").text).not.toContain("Homework");
+    expect(byKey(items, "QUESTION:3.6:11").needsMath).toBe(true);
+  });
+
   it("o limite da integral do primeiro item não vira cauda da instrução do intervalo", () => {
     const items = itemsOf("intervalo");
     const instruction = String(byKey(items, "QUESTION:7.6:5").metadata?.["instruction"] ?? "");
@@ -217,6 +225,8 @@ describe("o acabamento do LaTeX do perfil", () => {
     expect(tidyLatex("$a$$b$")).toBe("$a$ $b$");
     expect(tidyLatex("o sentido é $$ para baixo")).toBe("o sentido é  para baixo");
     expect(tidyLatex("$f ' ' ' (t)$")).toBe("$f ''' (t)$");
+    // A conta em destaque também, e o apóstrofo não se separa do expoente que vem logo depois ("Double superscript").
+    expect(tidyLatex("assim \\[ f ' ' ' (x) = 6 \\] e $r ' ^{2}$")).toBe("assim \\[ f ''' (x) = 6 \\] e $r '^{2}$");
     // Número ímpar de cifrões não é matemática bem formada: fica como está.
     expect(tidyLatex("custa \\$ 5 e $x")).toBe("custa \\$ 5 e $x");
     expect(tidyLatex("custa \\$5 e $x$")).toBe("custa \\$5 e $x$");

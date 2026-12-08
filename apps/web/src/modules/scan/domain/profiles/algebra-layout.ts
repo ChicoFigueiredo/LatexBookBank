@@ -657,6 +657,8 @@ export function renderBand(band: Band, pieces: readonly Graphic[], broken: reado
 function suspiciousScripts(math: string): boolean {
   // Expoente ou índice que sobrou só com o sinal ("e^{- }"): a fração miúda do expoente perdeu os numerais.
   if (/[\^_]\{\s*[-−+]?\s*\}/.test(math)) return true;
+  // Dois expoentes (ou índices) seguidos na mesma base ("e^{x}^{3}"): o TeX pára com "Double superscript".
+  if (/\^\{[^{}]*\}\s*\^|_\{[^{}]*\}\s*_/.test(math)) return true;
   return /\^\{[^{}]*\}_\{|_\{[^{}]*\}\^\{|_\{\s*-|\{-\s*-|(?<![\p{L}\d)\]}])_\{|\\sqrt\[(?:\p{L}\d|\d\p{L})[^\]]*\]/u.test(math);
 }
 

@@ -390,8 +390,10 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
     }
     // Item sem nada depois do número: o conteúdo é desenho (o gráfico do exercício) e quem lê é a visão.
     const empty = views.every((v) => v.plain.trim() === "");
-    const failed = !empty && views.some((v) => v.failed || hasUnreadable(v.plain));
     const text = renderText(views, false);
+    // "(x) = ln …": a letra da função (g, h em Beacon) ficou noutra faixa da linha, e o texto sai sem ela, sem acusar falha.
+    const missingLetter = /^\s*\(\p{L}\)\s*[=,]/u.test(text.plain);
+    const failed = !empty && (missingLetter || views.some((v) => v.failed || hasUnreadable(v.plain)));
     const label = `${item.number}.`;
     return base({
       key: uniqueKey(`QUESTION:${owner.code}:${item.number}`),
@@ -410,7 +412,7 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
         empty
           ? "só o número: o enunciado é a figura (ou o item está no enunciado de faixa, ex.: 7–10)"
           : failed
-            ? `visão: a geometria do item não se explica (${views.map((v) => v.reason).filter((r) => r).join(", ") || "ilegível"}): a visão lê o recorte`
+            ? `visão: a geometria do item não se explica (${missingLetter ? "falta a letra da função" : views.map((v) => v.reason).filter((r) => r).join(", ") || "ilegível"}): a visão lê o recorte`
             : "texto da camada e conta refeita pela geometria dos glifos",
       ],
       metadata: {
@@ -464,7 +466,12 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
     if (!owner || spans.length === 0) return;
     // Os Problemas Quentes têm uma coluna só, com a margem lateral como a da teoria; os outros exercícios, duas colunas.
     const single = /\.(?:PQ|PS)$/.test(owner.code);
-    const content = single ? singleColumnContent(read, spans) : spans;
+    // A nota de rodapé da lista ("1. As Homework Hints estão disponíveis em…", em 8 pt) também começa por "1." em Univers: não
+    // é o item 1, e ela e a legenda do ícone, logo acima, saem do exercício.
+    const notes = spans.filter((s) => isMarkerFont(s) && ITEM_MARKER.test(s.text.trim()) && spans.some((t) => t !== s && Math.abs(t.baseline - s.baseline) < 1.5 && t.x0 >= s.x1 && t.x0 <= s.x1 + 10 && t.size <= 8.2));
+    const noteTop = Math.min(...notes.map((s) => s.baseline));
+    const body = Number.isFinite(noteTop) ? spans.filter((s) => !notes.includes(s) && !(s.baseline >= noteTop - 2 && (s.size <= 8.2 || /Beacon/.test(s.fontName)))) : spans;
+    const content = single ? singleColumnContent(read, body) : body;
     for (const column of single ? ([0] as const) : ([0, 1] as const)) {
       const inColumn = single ? content : content.filter((s) => (column === 0 ? s.x0 < COLUMN_SPLIT : s.x0 >= COLUMN_SPLIT));
       const markers = inColumn.filter((s) => isMarkerFont(s) && (ITEM_MARKER.test(s.text.trim()) || RANGE_MARKER.test(s.text.trim())));

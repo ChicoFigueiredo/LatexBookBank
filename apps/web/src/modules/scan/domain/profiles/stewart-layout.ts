@@ -286,7 +286,8 @@ export function tidyLatex(latex: string): string {
   if (parts.length % 2 === 0) return latex;
   const out: string[] = [];
   for (let k = 0; k < parts.length; k += 2) {
-    const text = parts[k]!;
+    // A conta em destaque (`\\[ … \\]`) fica no "texto" entre os cifrões: os apóstrofos dela se juntam do mesmo jeito.
+    const text = parts[k]!.replace(/\\\[[\s\S]*?\\\]/g, (display) => display.replace(/'(?:\s+')+/g, (run) => run.replace(/\s+/g, "")).replace(/'\s+\^/g, "'^"));
     const math = parts[k + 1];
     out.push(text);
     if (math === undefined) break;
@@ -294,7 +295,7 @@ export function tidyLatex(latex: string): string {
       if (!/\s$/.test(text)) out.push(" ");
       continue;
     }
-    const joined = math.replace(/'(?:\s+')+/g, (run) => run.replace(/\s+/g, ""));
+    const joined = math.replace(/'(?:\s+')+/g, (run) => run.replace(/\s+/g, "")).replace(/'\s+\^/g, "'^");
     out.push(`$${joined}$`);
     // Duas matemáticas coladas: um espaço entre elas.
     if (parts[k + 2] === "" && parts[k + 3] !== undefined) out.push(" ");
