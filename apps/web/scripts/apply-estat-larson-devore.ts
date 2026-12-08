@@ -14,12 +14,12 @@ import { scanDeps } from "../src/modules/scan/infrastructure/scan-deps.ts";
  * Os livros de Estatística (Larson e Farber; Devore) no acervo, SEM chamar a IA: a leitura da visão vem de um cache em arquivo.
  *
  *     # 1. no ensaio (a cópia do banco, onde a visão já rodou): guarda a leitura de cada execução num JSON
- *     bun --conditions=react-server run scripts/apply-estatistica.ts export <runId> <cache.json>
+ *     bun --conditions=react-server run scripts/apply-estat-larson-devore.ts export <runId> <cache.json>
  *
  *     # 2. no banco de verdade (app parado, com backup): varre sem visão, devolve a leitura do cache onde chave, tipo, texto
  *     #    e recortes batem (`carryRecognition`), e — só com CONFIRM=yes — aceita e aprova
- *     bun --conditions=react-server run scripts/apply-estatistica.ts apply <publicationId> <perfil> <de> <ate> <cache.json>
- *     CONFIRM=yes bun --conditions=react-server run scripts/apply-estatistica.ts apply <publicationId> <perfil> <de> <ate> <cache.json>
+ *     bun --conditions=react-server run scripts/apply-estat-larson-devore.ts apply <publicationId> <perfil> <de> <ate> <cache.json>
+ *     CONFIRM=yes bun --conditions=react-server run scripts/apply-estat-larson-devore.ts apply <publicationId> <perfil> <de> <ate> <cache.json>
  *
  * Por livro, nesta ordem (o `apply` do livro vem antes do das respostas: a aprovação das respostas grava cada uma na questão
  * já aprovada do mesmo livro, ADR 0017):

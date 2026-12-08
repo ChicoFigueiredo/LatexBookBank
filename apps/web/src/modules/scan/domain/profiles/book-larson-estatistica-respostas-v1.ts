@@ -5,7 +5,7 @@ import { renderEstat, vocabularyOf } from "../estat-render";
 import { decodeLarsonEstatText } from "../estat-symbols";
 import type { Graphic, PageModel, TextLine } from "../page";
 import type { ProposedRegion } from "../proposal";
-import { stripPrefix } from "./estat-kit";
+import { stripPrefix } from "./estat-kit-larson-devore";
 import { semanticPrompt } from "./semantic-prompt";
 
 /**

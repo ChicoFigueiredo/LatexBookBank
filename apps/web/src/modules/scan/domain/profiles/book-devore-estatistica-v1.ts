@@ -2,7 +2,7 @@ import type { AnchorMatch, CaptureProfile, DocumentZone, WalkContext } from "../
 import { decodeDevoreText } from "../estat-symbols";
 import type { Graphic, PageModel, TextLine } from "../page";
 import type { ScanKind } from "../proposal";
-import { firstBigText, refineEstat, skipZone, stripPrefix, withoutLines } from "./estat-kit";
+import { firstBigText, refineEstat, skipZone, stripPrefix, withoutLines } from "./estat-kit-larson-devore";
 import { semanticPrompt } from "./semantic-prompt";
 
 /**
@@ -14,7 +14,7 @@ import { semanticPrompt } from "./semantic-prompt";
  * bold de 10 pt, em duas colunas — e os "Exercícios Suplementares (a–b)" no fim do capítulo. **A numeração dos exercícios é do
  * capítulo**: continua de uma seção para a seguinte (1–9, 10–32, …) e só recomeça no capítulo seguinte.
  *
- * A **chave** do exercício é `QUESTION:<lista>:<número>` (`estat-kit.ts`): a lista é a seção ("1.2") ou "1.S" (suplementares).
+ * A **chave** do exercício é `QUESTION:<lista>:<número>` (`estat-kit-larson-devore.ts`): a lista é a seção ("1.2") ou "1.S" (suplementares).
  * As respostas dos ímpares (pp. 680–699, "Respostas dos Exercícios de Numeração Ímpar") são outra varredura
  * (`book-devore-estatistica-respostas-v1`, ADR 0017) e só trazem capítulo e número: por isso o `originalLabel` da lista é
  * "Capítulo N" (o plano de respostas casa pelo rótulo da lista, e o número é único no capítulo).

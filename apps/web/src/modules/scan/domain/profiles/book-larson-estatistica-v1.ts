@@ -2,7 +2,7 @@ import type { AnchorMatch, CaptureProfile, DocumentZone, WalkContext } from "../
 import { decodeLarsonEstatText } from "../estat-symbols";
 import type { Graphic, PageModel, TextLine } from "../page";
 import type { ProposedRegion, ScanKind } from "../proposal";
-import { firstBigText, refineEstat, skipZone, stripPrefix, withoutLines } from "./estat-kit";
+import { firstBigText, refineEstat, skipZone, stripPrefix, withoutLines } from "./estat-kit-larson-devore";
 import { semanticPrompt } from "./semantic-prompt";
 
 /**
@@ -13,7 +13,7 @@ import { semanticPrompt } from "./semantic-prompt";
  * ("Exemplo" e o número, numa faixa), a teoria em parágrafos e quadros ("Definição"), a lista "N.M Exercícios" (20 pt) com
  * os itens em duas colunas — o número em TimesTen Bold de 9 pt —, e, no fim do capítulo, as listas "Usos e abusos",
  * "Exercícios de revisão", "Problemas", "Teste do capítulo", "Estatísticas reais – Decisões reais" e "Revisão acumulada".
- * A numeração recomeça em 1 em cada lista; a **chave** é `QUESTION:<lista>:<número>` (ver `estat-kit.ts`), e a parte
+ * A numeração recomeça em 1 em cada lista; a **chave** é `QUESTION:<lista>:<número>` (ver `estat-kit-larson-devore.ts`), e a parte
  * "a." do item é a subquestão que nasce na aprovação (o texto da camada a leva como "(a)").
  *
  * As respostas do fim (os ímpares, pp. 605–658) são outra varredura (`book-larson-estatistica-respostas-v1`, ADR 0017).

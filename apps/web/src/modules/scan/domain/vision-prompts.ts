@@ -2,7 +2,7 @@ import { algebraItemPrompt, algebraRespuestaPrompt, algebraTeoriaPrompt } from "
 import { geometriaCajaPrompt, geometriaFichaPrompt, geometriaItemPrompt, geometriaTeoriaPrompt } from "./profiles/geometria-prompts";
 import { guidorizziFormulaPrompt, guidorizziItemPrompt, guidorizziRespostaPrompt, guidorizziTextoPrompt } from "./profiles/guidorizzi-prompts";
 import { elonItemPrompt, elonRespostaPrompt, elonTeoriaPrompt } from "./profiles/elon-prompts";
-import { estatItemPrompt, estatRespostaPrompt, estatTeoriaPrompt } from "./profiles/estat-prompts";
+import { estatItemPrompt, estatRespostaPrompt, estatTeoriaPrompt } from "./profiles/estat-prompts-larson-devore";
 import { stewartItemPrompt, stewartRespostaPrompt, stewartTeoriaPrompt } from "./profiles/stewart-prompts";
 import { larsonItemPrompt, larsonRespuestaPrompt, larsonTeoriaPrompt } from "./profiles/larson-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";

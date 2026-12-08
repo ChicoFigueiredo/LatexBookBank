@@ -23,7 +23,7 @@ chega com o código da latina (Larson) ou com o nome de glifo `H<n>` do Distille
    Ficam **no texto**: variável em itálico, índice e expoente explicados pela linha de base, letra grega decodificada, x̄ (barra da
    fonte ou desenhada sobre a letra), a vírgula decimal e o ponto de milhar. O resultado vira `$…$` num trecho só. Larson: ~9% dos textos
    (256 de 2.860) vão à visão; Devore, mais denso de fórmulas: ~35% (637 de 1.810).
-3. **Chave estável por questão** (`estat-kit.ts`), independente da página e da ordem de leitura: `QUESTION:<lista>:<número>`, com
+3. **Chave estável por questão** (`estat-kit-larson-devore.ts`), independente da página e da ordem de leitura: `QUESTION:<lista>:<número>`, com
    `<lista>` = a seção ("2.1"), ou `R`/`T`/`UA`/`PR`/`ER`/`RA` (revisão, teste, usos e abusos, problemas, estatísticas reais, revisão
    acumulada; `S`, os suplementares, no Devore). A letra da subquestão não entra na chave: nasce na aprovação (ADR 0012) e o nó filho
    é "capítulo.seção-número letra". As respostas levam `ANSWER:<mesma lista>:<número>` e `metadata.answerGroup` = a lista; no Devore, em
