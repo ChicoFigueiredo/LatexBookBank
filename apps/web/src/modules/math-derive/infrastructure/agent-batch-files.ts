@@ -1,19 +1,22 @@
-import { access, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
-import { basename, join, resolve } from "node:path";
+import { access, copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
 
 import {
   checkAnswer,
+  importDecision,
   parseAnswerFile,
+  parseRetranscribeItems,
   planAgentLots,
   readmeOf,
   type AgentLot,
   type AgentOrder,
   type OrderPreparer,
   type PlanAgentOptions,
+  type RetranscribeItem,
 } from "../application/agent-batches";
 import type { ConferenceStore } from "../application/ports";
 import { OUTPUT_FORMAT } from "./structured-output";
-import { writeCache } from "./transcription-cache";
+import { readCache, writeCache } from "./transcription-cache";
 
 /** O disco da transcrição por agentes: `DIR/lote-NN/{pedidos.json,LEIA.md,respostas.json}` e `DIR/invalidas.json`. */
 
@@ -26,12 +29,22 @@ const exists = (path: string): Promise<boolean> =>
 /** O `pedidos.json` do lote, com as chaves em português que o agente lê. */
 export const lotFileOf = (lot: AgentLot): Record<string, unknown> => ({
   lote: lot.name,
+  ...(lot.adendoExtra === undefined ? {} : { modo: "retranscrever" }),
   modelo: lot.modelo,
   instrucoes: lot.instrucoes,
   adendo: lot.adendo,
+  ...(lot.adendoExtra === undefined ? {} : { adendo_extra: lot.adendoExtra }),
   formato_saida: lot.formatoSaida,
   pedidos: lot.pedidos,
 });
+
+/** Lê o arquivo de itens da retranscrição (`--retranscrever-itens`). */
+export async function readRetranscribeItems(path: string): Promise<RetranscribeItem[]> {
+  const parsed = parseRetranscribeItems(await readFile(path, "utf8"));
+  if (parsed.problems.length > 0) throw new Error(`${path}: ${parsed.problems.slice(0, 3).join("; ")}`);
+  if (parsed.items.length === 0) throw new Error(`${path}: nenhum item`);
+  return parsed.items;
+}
 
 export interface ExportOrdersReport {
   readonly publicationTitle: string;
@@ -42,6 +55,8 @@ export interface ExportOrdersReport {
   readonly lots: number;
   /** Os tamanhos, em caracteres, do que o agente lê (pedidos.json + LEIA.md), por lote. */
   readonly lotChars: readonly number[];
+  /** Só na retranscrição: itens pedidos, os que nenhuma chamada tem e os que não estavam no cache. */
+  readonly retranscribe?: { readonly requested: number; readonly missing: readonly string[]; readonly uncached: readonly string[] };
 }
 
 export async function exportAgentOrders(
@@ -58,6 +73,7 @@ export async function exportAgentOrders(
       outputSchema: OUTPUT_FORMAT.schema,
       cachePathOf,
       isCached: (key) => exists(cachePathOf(key)),
+      readCached: async (key) => (await readCache(cachePathOf(key)))?.response ?? null,
     },
     options,
   );
@@ -79,6 +95,7 @@ export async function exportAgentOrders(
     items: plan.items,
     lots: plan.lots.length,
     lotChars,
+    ...(plan.retranscribe === undefined ? {} : { retranscribe: plan.retranscribe }),
   };
 }
 
@@ -92,6 +109,10 @@ export interface InvalidAnswer {
 export interface ImportAnswersReport {
   readonly lots: number;
   readonly imported: number;
+  /** Com `sobrescrever`: pedidos cuja resposta antiga foi trocada (e guardada em `<cache>/_antes-retranscricao/`). */
+  readonly overwritten: number;
+  /** Com `sobrescrever`: pedidos cuja resposta nova é igual à que o cache já tinha. */
+  readonly unchanged: number;
   readonly alreadyCached: number;
   readonly invalid: readonly InvalidAnswer[];
   /** Pedidos sem resposta (lote sem `respostas.json` ou pedido de fora do arquivo). */
@@ -99,19 +120,39 @@ export interface ImportAnswersReport {
   readonly warnings: readonly string[];
 }
 
-/** Valida cada `respostas.json` com o leitor da resposta da API e grava no cache; o que não vale vai para `DIR/invalidas.json`. */
-export async function importAgentAnswers(dir: string): Promise<ImportAnswersReport> {
+/** Onde a resposta antiga de uma chave fica antes de ser trocada: ao lado do cache, numa pasta que o transcritor não lê. */
+export const BACKUP_FOLDER = "_antes-retranscricao";
+
+/** O backup da resposta antiga: o arquivo do cache, como estava. Nunca apaga um backup anterior (o primeiro é o original). */
+async function backUp(cachePath: string, key: string): Promise<string> {
+  const folder = join(dirname(cachePath), BACKUP_FOLDER);
+  await mkdir(folder, { recursive: true });
+  let target = join(folder, `${key}.json`);
+  if (await exists(target)) target = join(folder, `${key}.${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
+  await copyFile(cachePath, target);
+  return target;
+}
+
+/**
+ * Valida cada `respostas.json` com o leitor da resposta da API e grava no cache; o que não vale vai para
+ * `DIR/invalidas.json`. Com `overwrite` (a retranscrição), a resposta nova troca a que o cache tem sob a MESMA chave
+ * (a do pedido original), e a antiga fica em `<cache>/_antes-retranscricao/<chave>.json`.
+ */
+export async function importAgentAnswers(dir: string, options: { readonly overwrite?: boolean } = {}): Promise<ImportAnswersReport> {
+  const overwrite = options.overwrite === true;
   const names = (await readdir(dir)).filter((name) => /^lote-\d+$/.test(name)).sort();
   const invalid: InvalidAnswer[] = [];
   const unanswered: string[] = [];
   const warnings: string[] = [];
   let lots = 0;
   let imported = 0;
+  let overwritten = 0;
+  let unchanged = 0;
   let alreadyCached = 0;
 
   for (const name of names) {
     const folder = join(dir, name);
-    let orders: { modelo: string; pedidos: AgentOrder[] };
+    let orders: { modelo: string; modo?: string; pedidos: AgentOrder[] };
     try {
       orders = JSON.parse(await readFile(join(folder, "pedidos.json"), "utf8")) as typeof orders;
     } catch {
@@ -146,24 +187,33 @@ export async function importAgentAnswers(dir: string): Promise<ImportAnswersRepo
         invalid.push({ lote: name, pedido: order.pedido, motivos: ["chave ou caminho de cache fora do padrão"] });
         continue;
       }
-      if (await exists(order.cache)) {
+      const existing = (await exists(order.cache)) ? await readCache(order.cache) : null;
+      // Arquivo de cache que existe mas não se lê: tratado como presente (nunca se sobrescreve às cegas).
+      const decision = (await exists(order.cache)) && existing === null ? "skip" : importDecision(existing?.response ?? null, check.response, overwrite);
+      if (decision === "skip") {
         alreadyCached += 1;
         continue;
       }
+      if (decision === "unchanged") {
+        unchanged += 1;
+        continue;
+      }
+      if (decision === "overwrite") await backUp(order.cache, order.chave);
       await writeCache(order.cache, {
         model: orders.modelo,
         ids: order.itens,
         response: check.response,
-        elapsedMs: 0,
-        usage: null,
-        origem: "agente",
+        elapsedMs: existing?.elapsedMs ?? 0,
+        usage: existing?.usage ?? null,
+        origem: decision === "overwrite" || orders.modo === "retranscrever" ? "agente-retranscricao" : "agente",
       });
-      imported += 1;
+      if (decision === "overwrite") overwritten += 1;
+      else imported += 1;
       for (const warning of check.warnings) warnings.push(`${name}/${order.pedido}: ${warning}`);
     }
     unanswered.push(...orders.pedidos.filter((p) => !answered.has(p.pedido)).map((p) => `${name}/${p.pedido}`));
   }
 
   if (invalid.length > 0) await writeFile(join(dir, "invalidas.json"), JSON.stringify(invalid, null, 1), "utf8");
-  return { lots, imported, alreadyCached, invalid, unanswered, warnings };
+  return { lots, imported, overwritten, unchanged, alreadyCached, invalid, unanswered, warnings };
 }

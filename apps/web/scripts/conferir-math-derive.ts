@@ -31,7 +31,7 @@ import {
   OllamaCellTranscriber,
 } from "../src/modules/math-derive/infrastructure/ollama-cell-transcriber.ts";
 import { CacheOnlyTranscriber } from "../src/modules/math-derive/application/agent-batches.ts";
-import { exportAgentOrders, importAgentAnswers } from "../src/modules/math-derive/infrastructure/agent-batch-files.ts";
+import { exportAgentOrders, importAgentAnswers, readRetranscribeItems } from "../src/modules/math-derive/infrastructure/agent-batch-files.ts";
 import { PrismaConferenceStore } from "../src/modules/math-derive/infrastructure/prisma-conference-store.ts";
 import { sendQueued, type SendReport } from "../src/modules/math-derive/application/send-to-acervo.ts";
 import { AcervoHttpClient } from "../src/modules/math-derive/infrastructure/acervo-http-client.ts";
@@ -80,6 +80,12 @@ import { RodadaLivroEngine } from "../src/modules/math-derive/infrastructure/rod
  *                         de saída, e o LEIA.md do agente; o agente escreve DIR/lote-NN/respostas.json
  *     --importar-respostas DIR  valida cada respostas.json com o leitor da API e grava no cache, sob a chave que o
  *                         OpenRouter usaria; o que não vale vai para DIR/invalidas.json. Não precisa de publicationId
+ *     --retranscrever-itens ARQ.json  junto com --exportar-pedidos: exporta os pedidos que contêm esses itens MESMO
+ *                         que estejam no cache, com as células antigas, os problemas apontados e um adendo extra
+ *                         (comando em célula própria; corrija o que o revisor apontou). ARQ.json: array de
+ *                         {id, problemas?: [{celula, tipo, detalhe}]}
+ *     --sobrescrever      junto com --importar-respostas: a resposta nova troca a do cache sob a MESMA chave do pedido
+ *                         original; a antiga fica em <cache>/_antes-retranscricao/<chave>.json (para desfazer)
  *     --so-cache          a rodada comum sem rede nem chave: lê só o cache e, onde faltar resposta, pula o item
  *
  * Acervo de Células do Math Derive (a VPS do dono; chave em MATH_ACERVO_KEY_FILE ou MATH_ACERVO_KEY, URL em
@@ -176,8 +182,12 @@ async function main(): Promise<void> {
 
   const answersDir = option(args, "--importar-respostas");
   if (answersDir !== undefined) {
-    const r = await importAgentAnswers(answersDir);
+    const overwrite = args.includes("--sobrescrever");
+    const r = await importAgentAnswers(answersDir, { overwrite });
     console.log(`${r.lots} lotes com respostas · ${r.imported} pedidos gravados no cache · ${r.alreadyCached} já estavam no cache`);
+    if (overwrite) {
+      console.log(`${r.overwritten} respostas trocadas (as antigas, em <cache>/_antes-retranscricao/<chave>.json) · ${r.unchanged} iguais às que o cache já tinha`);
+    }
     console.log(`${r.invalid.length} respostas inválidas${r.invalid.length ? ` (em ${answersDir}/invalidas.json)` : ""} · ${r.unanswered.length} pedidos sem resposta`);
     for (const w of r.warnings.slice(0, 10)) console.log(`  ! ${w}`);
     return;
@@ -205,6 +215,9 @@ async function main(): Promise<void> {
   const exportDir = option(args, "--exportar-revisao");
   const reviewDir = option(args, "--aplicar-revisao");
   const ordersDir = option(args, "--exportar-pedidos");
+  const redoFile = option(args, "--retranscrever-itens");
+  if (redoFile !== undefined && ordersDir === undefined) throw new Error("--retranscrever-itens vai junto com --exportar-pedidos DIR.");
+  if (args.includes("--sobrescrever")) throw new Error("--sobrescrever é do --importar-respostas.");
   const onlyCache = args.includes("--so-cache");
   if ((ordersDir !== undefined || onlyCache) && ai !== "openrouter") throw new Error("--exportar-pedidos e --so-cache são do --ia openrouter.");
   if ((ordersDir !== undefined || onlyCache) && !cacheDir) throw new Error("--exportar-pedidos e --so-cache precisam do cache em disco (--cache ou MATH_DERIVE_CACHE_DIR).");
@@ -287,10 +300,19 @@ async function main(): Promise<void> {
   };
 
   if (ordersDir !== undefined) {
+    const retranscribe = redoFile === undefined ? undefined : await readRetranscribeItems(redoFile);
     const r = await exportAgentOrders(
       { store: new PrismaConferenceStore(), preparer: transcriber as OpenRouterCellTranscriber, instructions, cacheDir: cacheDir as string },
-      { ...planOptions, dir: ordersDir },
+      { ...planOptions, dir: ordersDir, ...(retranscribe === undefined ? {} : { retranscribe }) },
     );
+    if (r.retranscribe !== undefined) {
+      console.log(
+        `${r.publicationTitle}: retranscrição de ${r.retranscribe.requested} itens pedidos: ${r.pending} pedidos (${r.items} itens) em ${r.lots} lotes, em ${ordersDir}/lote-NN/pedidos.json`,
+      );
+      if (r.retranscribe.missing.length > 0) console.log(`itens que não são deste livro/capítulo (${r.retranscribe.missing.length}): ${r.retranscribe.missing.slice(0, 20).join(", ")}`);
+      if (r.retranscribe.uncached.length > 0) console.log(`itens cujo pedido não está no cache (${r.retranscribe.uncached.length}; ficaram de fora): ${r.retranscribe.uncached.slice(0, 20).join(", ")}`);
+      return;
+    }
     console.log(`${r.publicationTitle}: ${r.calls} chamadas, ${r.alreadyCached} já no cache, ${r.pending} pedidos (${r.items} itens) em ${r.lots} lotes, em ${ordersDir}/lote-NN/pedidos.json`);
     return;
   }
