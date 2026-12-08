@@ -367,7 +367,11 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
       }),
     );
     for (const range of closing.ranges) {
-      const bands = stewartBands(range.spans, barsOf(range.page));
+      const all = stewartBands(range.spans, barsOf(range.page));
+      // O enunciado do intervalo é prosa que volta à margem da coluna; o que fica à direita (limite de integral, ramo de
+      // função por partes, fração do primeiro item) é do item de baixo, e não da instrução.
+      const margin = Math.min(...all.map((band) => band.x0));
+      const bands = all.filter((band, index) => index === 0 || band.x0 <= margin + 4);
       const views = bands.map((band) => renderStewart(band, barsOf(range.page)));
       const text = joinText(views.map((v) => v.plain));
       for (const item of closing.items) if (item.number >= range.lo && item.number <= range.hi) item.instruction = text;
@@ -422,12 +426,43 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
   }
 
   /** Os itens de uma região de exercícios de uma página: duas colunas, da esquerda para a direita. */
+  /**
+   * O texto de uma coluna só (Problemas Quentes e Princípios): o corpo de 9 pt e os números dos itens, sem as notas de
+   * margem (corpo menor). O expoente e o índice (5,4 pt, 3,2 pt) são corpo menor também, mas estão colados ao texto
+   * de 9 pt: ficam, e as notas de margem, que não encostam em nada, saem.
+   */
+  function singleColumnContent(read: StewartPage, spans: readonly TextSpan[]): TextSpan[] {
+    const inside = spans.filter((s) => s.x1 >= read.body.left - 12 && s.x0 <= read.body.right + 12);
+    const kept = inside.filter((s) => s.size > 8.6 || isMarkerFont(s));
+    const scripts: TextSpan[] = [];
+    for (let pass = 0; pass < 3; pass++) {
+      for (const s of inside) {
+        if (kept.includes(s) || scripts.includes(s) || s.size >= 7) continue;
+        if ([...kept, ...scripts].some((b) => Math.abs(b.baseline - s.baseline) <= 7 && s.x0 >= b.x0 - 1 && s.x0 <= b.x1 + 3)) scripts.push(s);
+      }
+    }
+    return [...kept, ...scripts];
+  }
+
+  /** O trecho de corpo normal a que um trecho miúdo (expoente, índice, limite) está colado: o mais próximo na altura. */
+  function hostOf(small: TextSpan, among: readonly TextSpan[]): TextSpan | undefined {
+    let best: TextSpan | undefined;
+    for (const h of among) {
+      if (h === small || h.size < 7 || (h.size === small.size && /^[\d,.\-−∞n+π]{1,4}$/.test(h.text.trim()))) continue;
+      if (small.x0 > h.x1 + 4 || small.x1 < h.x0 - 4) continue;
+      const diff = Math.abs(h.baseline - small.baseline);
+      if (diff > 11) continue;
+      if (best === undefined || diff < Math.abs(best.baseline - small.baseline)) best = h;
+    }
+    return best;
+  }
+
   function processExercises(read: StewartPage, spans: readonly TextSpan[]) {
     const owner = group;
     if (!owner || spans.length === 0) return;
     // Os Problemas Quentes têm uma coluna só, com a margem lateral como a da teoria; os outros exercícios, duas colunas.
     const single = /\.(?:PQ|PS)$/.test(owner.code);
-    const content = single ? spans.filter((s) => (s.size > 8.6 || isMarkerFont(s)) && s.x1 >= read.body.left - 12 && s.x0 <= read.body.right + 12) : spans;
+    const content = single ? singleColumnContent(read, spans) : spans;
     for (const column of single ? ([0] as const) : ([0, 1] as const)) {
       const inColumn = single ? content : content.filter((s) => (column === 0 ? s.x0 < COLUMN_SPLIT : s.x0 >= COLUMN_SPLIT));
       const markers = inColumn.filter((s) => isMarkerFont(s) && (ITEM_MARKER.test(s.text.trim()) || RANGE_MARKER.test(s.text.trim())));
@@ -460,9 +495,17 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
         if (markers.includes(span)) continue;
         // O numerador de uma fração fica acima da linha do número do item: a linha dele é a da barra logo abaixo.
         const bar = read.bars.find((b) => b.y0 > span.baseline - 1 && b.y0 - span.baseline <= 14 && span.x0 >= b.x0 - 3 && span.x1 <= b.x1 + 3 && b.y1 - b.y0 <= 1.6);
-        const at = bar ? bar.y0 : span.baseline;
-        const slack = bar ? 6 : 3;
-        const marker = ordered.filter((m) => m.baseline - slack <= at).at(-1);
+        // O limite da integral e o expoente (corpo 5,4) são do glifo grande a que estão colados, e não da linha em que
+        // caem: o limite de cima da integral do item sobe até ~8 pt, e para o enunciado de cima parece resto dele.
+        const host = (span.size < 7 || /^[\d,.\-−∞n+π]{1,4}$/.test(span.text.trim())) && !bar ? hostOf(span, inColumn) : undefined;
+        const at = bar ? bar.y0 : (host?.baseline ?? span.baseline);
+        // Sem glifo grande colado (a cauda de um expoente comprido), o miúdo sobe até ~5 pt da linha do seu número.
+        const slack = bar ? 6 : host === undefined && span.size < 7 ? 5.5 : 3;
+        const above = ordered.filter((m) => m.baseline - slack <= at);
+        // Dois números na mesma linha ("17." e "18." lado a lado): o trecho é do que está mais perto, à esquerda dele.
+        const rowBaseline = above.at(-1)?.baseline ?? 0;
+        const row = above.filter((m) => Math.abs(m.baseline - rowBaseline) <= 3).sort((a, b) => a.x0 - b.x0);
+        const marker = row.length > 1 ? (row.filter((m) => m.x0 <= span.x0 + 2).at(-1) ?? row[0]) : above.at(-1);
         if (marker) {
           attach(accs.get(marker)!, span);
           continue;

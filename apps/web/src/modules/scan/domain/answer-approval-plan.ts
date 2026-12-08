@@ -102,7 +102,15 @@ function bodyOf(item: ScanItem): { readonly latex: string; readonly problem: str
   const raw = own && item.latex !== null && item.latex.trim() !== "" ? item.latex.trim() : answerLatex(item, []);
   const text = raw.trim();
   if (!hasText(text)) return { missing: "a resposta não tem texto" };
-  return { latex: text, problem: latexProblem(text) };
+  const problem = latexProblem(text);
+  if (problem === null) return { latex: text, problem };
+  // A resposta que é só uma conta, sem cifrões ("\ln x + C"): a visão não a abriu em matemática, e o comando cai fora
+  // dela. Sem delimitador nenhum no texto, a conta inteira entra entre cifrões.
+  if (/fora de matemática/.test(problem) && !/[$]|\\[(\[]/.test(text) && !/[A-Za-zÀ-ÿ]{4,} +[A-Za-zÀ-ÿ]{3,}/.test(text.replace(/\\[A-Za-z]+/g, " "))) {
+    const wrapped = `$${text}$`;
+    if (latexProblem(wrapped) === null) return { latex: wrapped, problem: null };
+  }
+  return { latex: text, problem };
 }
 
 export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPlan {

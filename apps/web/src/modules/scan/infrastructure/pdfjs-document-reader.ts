@@ -5,7 +5,7 @@ import path from "node:path";
 import type { NormalizedBox } from "@/shared/geometry/normalized-box";
 import { BlankRegionError, isBlankRegion, type OpenedPdf, type PdfDocumentOpener } from "@modules/scan/application/pdf-document";
 import { glyphNameChar } from "@modules/scan/domain/page";
-import { insertLost, lostGlyphs } from "./pdfjs-lost-glyphs";
+import { insertLost, lostGlyphs, splitMixedSizes } from "./pdfjs-lost-glyphs";
 import type { Graphic, PagePixels, RawPage, RawSpan } from "@modules/scan/domain/page";
 import type * as NapiCanvas from "@napi-rs/canvas";
 import type * as PdfJsModule from "pdfjs-dist/legacy/build/pdf.mjs";
@@ -257,6 +257,23 @@ export class PdfjsDocumentReader implements PdfDocumentOpener {
         return table;
       };
 
+      // A unidade da largura dos glifos: `fontMatrix[0]` (1/1000 numa Type1, 1/2048 numa TrueType).
+      const glyphUnits = new Map<string, number>();
+      const glyphUnitOf = (id: string): number => {
+        const known = glyphUnits.get(id);
+        if (known !== undefined) return known;
+        let unit = 0.001;
+        try {
+          const font = page.commonObjs.get(id) as { fontMatrix?: ArrayLike<number> } | undefined;
+          const first = font?.fontMatrix?.[0];
+          if (typeof first === "number" && Number.isFinite(first) && first > 0) unit = first;
+        } catch {
+          // Fonte ainda não resolvida: a unidade comum.
+        }
+        glyphUnits.set(id, unit);
+        return unit;
+      };
+
       const spans: RawSpan[] = [];
       for (const item of content.items) {
         if (!("str" in item)) continue;
@@ -276,12 +293,13 @@ export class PdfjsDocumentReader implements PdfDocumentOpener {
       }
 
       // O glifo que o pdf.js tomou por espaço em branco (o "+" da MathematicalPi do Stewart) volta pela lista de operadores.
-      const lost = lostGlyphs({ ops, OPS: pdfjs.OPS as unknown as Record<string, number>, base, tableOf: glyphTableOf, nameOf: fontNameOf });
+      const runs: RawSpan[] = [];
+      const lost = lostGlyphs({ ops, OPS: pdfjs.OPS as unknown as Record<string, number>, base, tableOf: glyphTableOf, nameOf: fontNameOf, unitOf: glyphUnitOf, runs });
 
       const { graphics, pieces } = collectGraphics(pdfjs, ops, base, viewport.width, viewport.height);
       page.cleanup();
 
-      return { pageNumber, width: viewport.width, height: viewport.height, spans: lost.length > 0 ? insertLost(spans, lost) : spans, graphics, pieces };
+      return { pageNumber, width: viewport.width, height: viewport.height, spans: splitMixedSizes(lost.length > 0 ? insertLost(spans, lost) : spans, runs), graphics, pieces };
     };
 
     /*

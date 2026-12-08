@@ -237,6 +237,16 @@ describe("o plano da aprovação das respostas", () => {
     expect(plan.skipped.map((skip) => skip.reason).sort()).toEqual(['não há exercício 99 em "Álgebra"', 'o exercício 13 de "Álgebra" não tem o item 9']);
   });
 
+  it("a resposta que é só uma conta, sem cifrões, entra entre cifrões; a frase com comando solto continua de fora", () => {
+    const plan = planAnswerApproval({
+      items: [entry("13", "1", "\\ln x + C"), entry("13", "2", "\\iint f \\, dA = \\cosh 2"), entry("13", "3", "veja a figura abaixo e \\cos x")],
+      includeSuggested: false,
+      book: book(question("13", "1"), question("13", "2"), question("13", "3")),
+    });
+    expect(plan.steps.map((step) => step.parts[0]!.answerLatex)).toEqual(["$\\ln x + C$", "$\\iint f \\, dA = \\cosh 2$"]);
+    expect(plan.skipped.map((skip) => skip.reason)).toEqual([expect.stringContaining("fora de matemática")]);
+  });
+
   it("a resposta que a geometria não leu e a visão ainda não leu não entra", () => {
     const plan = planAnswerApproval({
       items: [entry("13", "1", "", { latex: null, needsMath: true, text: "1. a21 + a41" })],

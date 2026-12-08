@@ -149,7 +149,7 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
       for (const s of inColumn) {
         if (markerSet.has(s) || headSpans.has(s)) continue;
         // O dono: o último número da coluna acima do trecho e à esquerda dele (o da mesma linha, ou o da linha de cima).
-        const above = owners.filter((o) => o.marker.baseline - 2.5 <= s.baseline && o.marker.x0 <= s.x0 + 2);
+        const above = owners.filter((o) => o.marker.baseline - (s.size < 7 ? 5.5 : 2.5) <= s.baseline && o.marker.x0 <= s.x0 + 2);
         const owner = above.sort((a, b) => b.marker.baseline - a.marker.baseline || b.marker.x0 - a.marker.x0)[0];
         if (owner) {
           if (!owner.acc) continue;

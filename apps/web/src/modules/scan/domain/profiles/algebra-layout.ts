@@ -655,6 +655,8 @@ export function renderBand(band: Band, pieces: readonly Graphic[], broken: reado
  * numerais miúdos) que a conta leu como índice: a visão lê o recorte, e a camada não inventa.
  */
 function suspiciousScripts(math: string): boolean {
+  // Expoente ou índice que sobrou só com o sinal ("e^{- }"): a fração miúda do expoente perdeu os numerais.
+  if (/[\^_]\{\s*[-−+]?\s*\}/.test(math)) return true;
   return /\^\{[^{}]*\}_\{|_\{[^{}]*\}\^\{|_\{\s*-|\{-\s*-|(?<![\p{L}\d)\]}])_\{|\\sqrt\[(?:\p{L}\d|\d\p{L})[^\]]*\]/u.test(math);
 }
 

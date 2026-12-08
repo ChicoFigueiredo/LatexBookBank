@@ -249,11 +249,15 @@ export function renderStewart(band: Band, bars: readonly Graphic[], broken: read
   const main = live.filter((s) => s.size >= band.size * 0.9);
   const reference = main.at(-1) ?? live.at(-1);
   if (!reference) return first;
+  // A palavra hifenizada no fim da faixa ("ho-"): o parêntese emprestado entra antes do hífen, e o hífen volta no fim.
+  const lastLive = live.at(-1);
+  const hyphenated = lastLive !== undefined && /\p{L}-$/u.test(lastLive.text) ? "-" : "";
+  const base = hyphenated === "" ? band.spans : band.spans.map((s) => (s === lastLive ? { ...s, text: s.text.slice(0, -1) } : s));
   const make = (text: string, x0: number): TextSpan => ({ ...reference, text, x0, x1: x0 + 3, y0: reference.y0, y1: reference.y1, math: false, italic: false });
   const lend =
     open > 0
-      ? [...band.spans, ...Array.from({ length: open }, (_, k) => make(")", band.x1 + 1 + 3 * k))]
-      : [...Array.from({ length: -open }, (_, k) => make("(", band.x0 - 4 * (k + 1))), ...band.spans];
+      ? [...base, ...Array.from({ length: open }, (_, k) => make(")", band.x1 + 1 + 3 * k))]
+      : [...Array.from({ length: -open }, (_, k) => make("(", band.x0 - 4 * (k + 1))), ...base];
   const again = renderBand({ ...band, spans: lend, x0: open > 0 ? band.x0 : band.x0 - 4 * -open, x1: open > 0 ? band.x1 + 3 * open + 1 : band.x1 }, bars, broken, PORTUGUESE);
   if (again.failed || again.latex === null) return first;
   // O parêntese emprestado é o último ")" (ou o primeiro "(") do resultado.
@@ -263,7 +267,7 @@ export function renderStewart(band: Band, bars: readonly Graphic[], broken: read
     if (at < 0) return first;
     latex = latex.slice(0, at) + latex.slice(at + 1);
   }
-  return { ...again, plain: first.plain, latex, onlyMath: false, bare: undefined };
+  return { ...again, plain: first.plain, latex: latex + hyphenated, onlyMath: false, bare: undefined };
 }
 
 /**

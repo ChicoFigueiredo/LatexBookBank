@@ -190,19 +190,22 @@ const MATH_MAP: Readonly<Record<string, string>> = {
   "𝛽": "\\beta ",
   // O P cursivo das partes de um conjunto: o livro desenha 𝒫(A), e é assim que se escreve em LaTeX.
   "℘": "\\mathcal{P}",
+  "ℛ": "\\mathcal{R}",
 };
 
 /** Um caractere de equação em LaTeX; `null` quando o LaTeX não o tem e é preciso ler a imagem. */
 function mathChar(ch: string): string | null {
   const letter = normalized(ch);
   if (/^[A-Za-z0-9]$/.test(letter)) return letter;
+  // O hífen do texto ("vem-se", "ho-"): só passa pelo laço quando a palavra não fechou; no TeX é o hífen.
+  if (letter === "-") return "-";
   if (/^[()[\]|=+<>,.;:!?/'"@]$/.test(letter)) return letter;
   // A letra grega e o símbolo que o LaTeX tem em matemática vêm antes da letra acentuada.
   const known = MATH_MAP[letter] ?? UNICODE_MATH[letter];
   // A letra acentuada ("ñ", "á") dentro da conta é texto.
   if (known === undefined && /^\p{L}$/u.test(letter) && letter.charCodeAt(0) > 127 && letter.charCodeAt(0) < 0x2000) return `\\text{${letter}}`;
   const mapped = known;
-  if (mapped !== undefined) return mapped.endsWith(" ") || mapped.startsWith("^") ? mapped : `${mapped} `;
+  if (mapped !== undefined) return mapped.endsWith(" ") || mapped.endsWith("}") || mapped.startsWith("^") ? mapped : `${mapped} `;
   return null;
 }
 
@@ -401,7 +404,8 @@ function build(glyphs: readonly Glyph[], bars: readonly MathBar[], stats: Stats)
   items.sort((a, b) => a.x0 - b.x0);
 
   const tokens: Token[] = [];
-  for (const item of items) {
+  const lastScript = new Map<Token, { size: number; drift: number; sign: number; x1: number; piece: string; nested: boolean }>();
+  for (const [at, item] of items.entries()) {
     if (item.token) {
       tokens.push(item.token);
       continue;
@@ -423,12 +427,16 @@ function build(glyphs: readonly Glyph[], bars: readonly MathBar[], stats: Stats)
       continue;
     }
     // Corpo menor: expoente (acima) ou índice (abaixo) do que veio antes.
-    if (Math.abs(drift) < 0.12 * S) {
+    // O índice do Stewart cai só 0,1 do corpo (5,4 pt a 0,9 pt da linha): com o corpo claramente menor, 0,05 já é índice.
+    if (Math.abs(drift) < (glyph.size < 0.7 * S ? 0.05 : 0.12) * S) {
       tokens.push(fresh());
       continue;
     }
     // A vírgula e o ponto no fim de um índice ("r₂,") são da frase, e não do índice.
-    if (!glyph.token && /[,.;:]/.test(glyph.ch)) {
+    // Mas a vírgula decimal do índice ("log₁,₅"), com outro glifo miúdo logo depois, é do índice.
+    const next = items[at + 1]?.glyph;
+    const insideScript = next !== undefined && next.size < 0.8 * S && /[0-9]/.test(next.ch) && Math.abs(next.baseline - glyph.baseline) < 0.5 && /[0-9]/.test(tokens.at(-1)?.kind === "g" ? ((tokens.at(-1) as { sub: string }).sub || (tokens.at(-1) as { sup: string }).sup).slice(-1) : "");
+    if (!glyph.token && /[,.;:]/.test(glyph.ch) && !insideScript) {
       tokens.push(fresh());
       continue;
     }
@@ -436,6 +444,27 @@ function build(glyphs: readonly Glyph[], bars: readonly MathBar[], stats: Stats)
     if (!target) return fail("build#10");
     const piece = glyph.token ? glyph.token.latex : mathChar(glyph.ch);
     if (piece === null) return fail("build#11");
+    // A torre de expoentes ("e^{e^{10}}"): o glifo bem menor e mais afastado da linha, logo depois do último do expoente,
+    // é expoente dele, e não mais um símbolo do mesmo expoente.
+    const before = lastScript.get(target);
+    const tower = before !== undefined && glyph.size <= 0.7 * before.size && Math.sign(drift) === before.sign && Math.abs(drift) > Math.abs(before.drift) + 1 && glyph.x0 >= before.x1 - 1;
+    const sameTower = before !== undefined && before.nested && Math.abs(glyph.size - before.size) < 0.3 && Math.abs(drift - before.drift) < 0.8 && glyph.x0 >= before.x1 - 1;
+    if (sameTower) {
+      const key = drift < 0 ? "sup" : "sub";
+      target[key] = `${target[key].slice(0, -1)}${piece}}`;
+      lastScript.set(target, { ...before, x1: glyph.x1 });
+      continue;
+    }
+    if (tower) {
+      const key = drift < 0 ? "sup" : "sub";
+      const mark = drift < 0 ? "^" : "_";
+      const own = target[key];
+      const last = before.piece;
+      target[key] = `${own.slice(0, own.length - last.length)}${last}${mark}{${piece}}`;
+      lastScript.set(target, { size: glyph.size, drift, sign: before.sign, x1: glyph.x1, piece: `${mark}{${piece}}`, nested: true });
+      continue;
+    }
+    lastScript.set(target, { size: glyph.size, drift, sign: Math.sign(drift), x1: glyph.x1, piece, nested: false });
     if (drift < 0) target.sup += piece;
     else target.sub += piece;
   }
@@ -775,8 +804,11 @@ function piecesOf(tokens: readonly Token[], proseAllowed: boolean, lexicon = fal
 const escapeMath = (ch: string): string => mathChar(ch) ?? ch;
 
 const braced = (value: string): string => `{${value}}`;
+/** O nome de função dentro do expoente ou do índice ("e^{−2 ln 5}"): em romano, e não o produto de duas letras. */
+const SCRIPT_FUNCTION = /(?<![A-Za-z\\])(ln|log|sen|sin|cos|tg|tan|cot|sec|csc|exp|lim|max|min)(?![A-Za-z])/g;
+const inScript = (value: string): string => value.replace(SCRIPT_FUNCTION, "\\operatorname{$1}");
 function scriptLatex(token: Token): string {
-  return `${token.sup ? `^${braced(token.sup)}` : ""}${token.sub ? `_${braced(token.sub)}` : ""}`;
+  return `${token.sup ? `^${braced(inScript(token.sup))}` : ""}${token.sub ? `_${braced(inScript(token.sub))}` : ""}`;
 }
 function scriptPlain(token: Token): string {
   return `${token.sup ? `^${token.sup}` : ""}${token.sub ? `_${token.sub}` : ""}`;

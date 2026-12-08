@@ -26,6 +26,7 @@ interface Glyph {
   readonly originalCharCode?: number;
   readonly width?: number;
   readonly isSpace?: boolean;
+  readonly unicode?: string;
 }
 
 /** Os códigos que a regex `\s` do pdf.js trata como branco. */
@@ -45,9 +46,13 @@ export interface LostGlyphDeps {
   /** O nome de glifo de cada código da fonte (o `differences` do objeto de fonte), ou `null`. */
   readonly tableOf: (loadedName: string) => readonly (string | undefined)[] | null;
   readonly nameOf: (loadedName: string) => string;
+  /** A unidade da largura dos glifos da fonte (`fontMatrix[0]`): 0,001 por padrão. */
+  readonly unitOf?: (loadedName: string) => number;
+  /** Se dado, recebe cada `showText` como um trecho (texto, posição, corpo): serve a `splitMixedSizes`. */
+  readonly runs?: RawSpan[];
 }
 
-export function lostGlyphs({ ops, OPS, base, tableOf, nameOf }: LostGlyphDeps): RawSpan[] {
+export function lostGlyphs({ ops, OPS, base, tableOf, nameOf, unitOf, runs }: LostGlyphDeps): RawSpan[] {
   const found: RawSpan[] = [];
   const stack: { ctm: Matrix; text: TextState }[] = [];
   let ctm: Matrix = [1, 0, 0, 1, 0, 0];
@@ -75,16 +80,20 @@ export function lostGlyphs({ ops, OPS, base, tableOf, nameOf }: LostGlyphDeps): 
 
   const show = (glyphs: readonly (Glyph | number)[]): void => {
     const table = tableOf(t.font);
+    const scale = unitOf?.(t.font) ?? 0.001;
     let advance = 0;
+    let runText = "";
     const page = multiply(base, multiply(ctm, t.tm));
     const scaleX = Math.hypot(page[0], page[1]);
     const scaleY = Math.hypot(page[2], page[3]);
+    const startLocal = t.x;
     for (const glyph of glyphs) {
       if (typeof glyph === "number") {
         advance -= (glyph * t.fontSize) / 1000;
         continue;
       }
-      const width = ((glyph.width ?? 0) * t.fontSize) / 1000;
+      // A largura do glifo vem na unidade da fonte: 1/1000 numa Type1, mas a TrueType do livro (Times-Italic-TT) é 1/2048.
+      const width = (glyph.width ?? 0) * t.fontSize * scale;
       const code = glyph.originalCharCode;
       const name = code === undefined ? undefined : table?.[code];
       const named = typeof name === "string" ? GLYPH_NAME.exec(name) : null;
@@ -97,7 +106,14 @@ export function lostGlyphs({ ops, OPS, base, tableOf, nameOf }: LostGlyphDeps): 
           found.push({ text: glyphNameChar(named[1] === "HS", Number(named[2])), x0, x1, baseline, size: t.fontSize * scaleY, fontName: nameOf(t.font), endsLine: false });
         }
       }
+      runText += glyph.unicode ?? "";
       advance += width + t.charSpacing + (glyph.isSpace ? t.wordSpacing : 0);
+    }
+    if (runs && runText !== "") {
+      const x0 = page[0] * startLocal + page[2] * (t.y + t.rise) + page[4];
+      const x1 = page[0] * (startLocal + advance * t.hScale) + page[2] * (t.y + t.rise) + page[4];
+      const baseline = page[1] * startLocal + page[3] * (t.y + t.rise) + page[5];
+      if ([x0, x1, baseline].every(Number.isFinite)) runs.push({ text: runText, x0, x1, baseline, size: t.fontSize * scaleY, fontName: nameOf(t.font), endsLine: false });
     }
     t.x += advance * t.hScale;
   };
@@ -213,6 +229,34 @@ export function insertLost(spans: readonly RawSpan[], lost: readonly RawSpan[]):
       if (next >= 0) out.splice(next, 0, glyph);
       else out.push(glyph);
     }
+  }
+  return out;
+}
+
+/**
+ * O pdf.js junta, num trecho só, os `showText` seguidos da mesma fonte — e junta o "f" do corpo com o "n" de índice
+ * ("fn(x)"), que o livro desenha em corpo menor e mais baixo. Sem o tamanho de cada um, o "n" vira letra do corpo, e a
+ * conta lê "fn" em vez de f com índice n.
+ *
+ * Aqui o trecho que traz dentro de si um `showText` bem menor que o dele é partido nos `showText` que o formam, cada
+ * um com o seu corpo e a sua linha de base. Só parte quando os comprimentos fecham: o texto do trecho tem de ser,
+ * exatamente, a soma dos textos dos `showText` que caem nele — senão fica como veio.
+ */
+export function splitMixedSizes(spans: readonly RawSpan[], runs: readonly RawSpan[]): RawSpan[] {
+  if (runs.length === 0) return [...spans];
+  const out: RawSpan[] = [];
+  for (const span of spans) {
+    const inside = runs
+      .filter((run) => run.fontName === span.fontName && Math.abs(run.baseline - span.baseline) <= span.size * 0.5 && run.x0 >= span.x0 - 0.6 && run.x0 < span.x1)
+      .sort((a, b) => a.x0 - b.x0);
+    const smaller = inside.some((run) => run.size < span.size * 0.8 || run.size > span.size * 1.25);
+    const joined = inside.map((run) => run.text).join("");
+    // O espaço entre dois trechos pode ser só um vão do TJ: a conferência ignora o branco.
+    if (!smaller || inside.length < 2 || joined.replace(/\s/g, "") !== span.text.replace(/\s/g, "")) {
+      out.push(span);
+      continue;
+    }
+    inside.forEach((run, index) => out.push({ ...run, endsLine: index === inside.length - 1 ? span.endsLine : false }));
   }
   return out;
 }

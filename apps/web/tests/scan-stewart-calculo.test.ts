@@ -12,7 +12,7 @@ import { decodeStewartFont, decodeStewartText, STEWART_SYMBOLS } from "@modules/
 import { composeMath } from "@modules/scan/domain/spatial-math";
 import { tidyLatex } from "@modules/scan/domain/profiles/stewart-layout";
 import { visionPromptFor } from "@modules/scan/domain/vision-prompts";
-import { insertLost, lostGlyphs } from "@modules/scan/infrastructure/pdfjs-lost-glyphs";
+import { insertLost, lostGlyphs, splitMixedSizes } from "@modules/scan/infrastructure/pdfjs-lost-glyphs";
 
 /**
  * O *Cálculo* de Stewart, 7ª ed. (vols. 1 e 2): `book-stewart-calculo-v1` e `book-stewart-calculo-respostas-v1`.
@@ -48,6 +48,40 @@ describe("os glifos que o pdf.js descarta", () => {
     const spans = [{ text: "x", x0: 0, x1: 5, y0: 0, y1: 8, baseline: 8, size: 9, fontName: "Times-Roman", bold: false, italic: false }];
     expect(insertLost(spans as never, [])).toEqual(spans);
     expect(typeof lostGlyphs).toBe("function");
+  });
+});
+
+describe("o trecho que o pdf.js juntou com corpos diferentes", () => {
+  const raw = (text: string, x0: number, x1: number, baseline: number, size: number) => ({ text, x0, x1, baseline, size, fontName: "Times-Roman", endsLine: false });
+  it("desfaz o subscrito colado ao texto (fn, tg): cada trecho volta com o seu corpo e a sua linha de base", () => {
+    const joined = raw("2 tg", 122, 134, 286.4, 5.4);
+    const runs = [raw("2", 122, 124.7, 286.4, 5.4), raw("tg", 126.9, 133.9, 285.4, 9)];
+    const out = splitMixedSizes([joined], runs);
+    expect(out.map((s) => [s.text, s.size])).toEqual([["2", 5.4], ["tg", 9]]);
+  });
+
+  it("deixa como está o trecho cujos pedaços não explicam o texto, ou que tem um corpo só", () => {
+    const joined = raw("abc", 0, 20, 10, 9);
+    expect(splitMixedSizes([joined], [raw("ab", 0, 14, 10, 9), raw("c", 14, 20, 10, 9)])).toEqual([joined]);
+    expect(splitMixedSizes([joined], [raw("x", 0, 5, 10, 5), raw("y", 5, 20, 10, 9)])).toEqual([joined]);
+  });
+});
+
+describe("a torre de expoentes e o índice decimal no motor espacial", () => {
+  const glyph = (text: string, x0: number, baseline: number, size: number) => ({ text, x0, x1: x0 + size * 0.5 * text.length, baseline, size, prose: false });
+  it("e elevado a e elevado a 10 não perde nem funde o último expoente", () => {
+    const result = composeMath([glyph("e", 0, 20, 9), glyph("e", 5, 16.4, 5.4), glyph("1", 8, 14.2, 3.2), glyph("0", 9.6, 14.2, 3.2)], []);
+    expect(result?.latex).toContain("e^{e^{10}}");
+  });
+
+  it("a vírgula decimal dentro do índice fica no índice (log 1,5)", () => {
+    const result = composeMath([glyph("x", 0, 20, 9), glyph("1", 5, 21, 5.4), glyph(",", 7.7, 21, 5.4), glyph("5", 9, 21, 5.4)], []);
+    expect(result?.latex).toContain("_{1,5}");
+  });
+
+  it("o nome de função no expoente sai em romano", () => {
+    const result = composeMath([glyph("e", 0, 20, 9), glyph("2", 5, 16.4, 5.4), glyph("l", 8, 16.4, 5.4), glyph("n", 10, 16.4, 5.4), glyph("5", 13, 16.4, 5.4)], []);
+    expect(result?.latex).toContain("\\operatorname{ln}");
   });
 });
 
@@ -100,6 +134,34 @@ describe("o perfil do livro", () => {
       expect(String(item.metadata["visionPrompt"] ?? ""), item.key).toMatch(/^stewart-/);
       expect(item.metadata["digitalGuard"]).toBe(1);
     }
+  });
+});
+
+describe("o perfil do livro em exercícios de duas células e de fórmula alta", () => {
+  const cells = JSON.parse(readFileSync(resolve(__dirname, "fixtures/scan/stewart-calculo-celulas.json"), "utf8")) as Record<string, RawPage[]>;
+  const opening = fixture["secao"]![0]!;
+  const itemsOf = (name: string): readonly DraftItem[] => book.buildItems!([opening, ...cells[name]!].map((raw) => buildLinesWith(book.decodeSpanText)(raw)));
+  const byKey = (items: readonly DraftItem[], key: string) => items.find((i) => i.key === key)!;
+
+  it("dois números na mesma linha (17. e 18. lado a lado): cada fórmula é do número da sua célula", () => {
+    const items = itemsOf("celulas");
+    expect(byKey(items, "QUESTION:1.3:17").text).toContain("cos x");
+    expect(byKey(items, "QUESTION:1.3:17").text).not.toContain("√");
+    expect(byKey(items, "QUESTION:1.3:18").text).toContain("√");
+    expect(byKey(items, "QUESTION:1.3:19").text).toMatch(/2x\s*−\s*x/);
+  });
+
+  it("o expoente do número de baixo não vai para o item de cima, e a torre de expoentes sobrevive", () => {
+    const items = itemsOf("torre");
+    expect(byKey(items, "QUESTION:1.6:37").text).not.toMatch(/ln\s*5/);
+    expect(byKey(items, "QUESTION:1.6:38").text).toMatch(/2\s*ln\s*5/);
+    expect(byKey(items, "QUESTION:1.6:38").latex).toContain("e^{e^{10}}");
+  });
+
+  it("o limite da integral do primeiro item não vira cauda da instrução do intervalo", () => {
+    const items = itemsOf("intervalo");
+    const instruction = String(byKey(items, "QUESTION:7.6:5").metadata?.["instruction"] ?? "");
+    expect(instruction).toMatch(/calcular a integral\.$/);
   });
 });
 
