@@ -68,6 +68,8 @@ export function readLarsonAnswers(pages: readonly PageModel[]): AnswerCell[] {
     readonly byPage: Map<number, TextSpan[]>;
     readonly pieces: { pageNumber: number; col: number; rect: Rect }[];
     follows: boolean;
+    /** Quantos trechos da resposta ficam fora de qualquer figura: sem nenhum, a resposta é só um gráfico. */
+    outside: number;
     marker: TextSpan;
     rest: string;
   }
@@ -159,6 +161,7 @@ export function readLarsonAnswers(pages: readonly PageModel[]): AnswerCell[] {
           byPage: new Map(),
           pieces: [],
           follows: number === (lastIn.get(marker.group) ?? 0) + (index === 0 ? 2 : 1) || number === (lastIn.get(marker.group) ?? 0) + 1,
+          outside: 0,
           marker: marker.span,
           rest: marker.rest,
         };
@@ -170,8 +173,12 @@ export function readLarsonAnswers(pages: readonly PageModel[]): AnswerCell[] {
       group = marker.group;
     }
 
+    const insideFigure = (s: TextSpan): boolean =>
+      read.figures.some((f) => (s.x0 + s.x1) / 2 >= f.x0 - 3 && (s.x0 + s.x1) / 2 <= f.x1 + 3 && (s.y0 + s.y1) / 2 >= f.y0 - 3 && (s.y0 + s.y1) / 2 <= f.y1 + 3);
     const attach = (list: readonly Pending[], s: TextSpan) => {
+      const outside = insideFigure(s) ? 0 : 1;
       for (const pending of list) {
+        pending.outside += outside;
         pending.byPage.set(read.pageNumber, [...(pending.byPage.get(read.pageNumber) ?? []), s]);
         const col = colOf(s.x0) + 1;
         const found = pending.pieces.find((p) => p.pageNumber === read.pageNumber && p.col === col);
@@ -225,7 +232,9 @@ export function readLarsonAnswers(pages: readonly PageModel[]): AnswerCell[] {
     const plain = joinText([rest, ...plainBands].filter((t) => t !== ""));
     const hasMath = [...pending.byPage.values()].flat().some(isMathFont) || /[-]/u.test(plain);
     const hasContent = plain.replace(/[\s.]/g, "") !== "";
-    if (!hasContent) continue;
+    // A resposta que é só um gráfico (os rótulos dos eixos e dos pontos ficam dentro da figura): não há o que transcrever.
+    const axisLabelsOnly = /^(?:[xyzt]\s*)+$/i.test(plain.replace(/[\s.]/g, " ").trim());
+    if (!hasContent || axisLabelsOnly || (pending.outside === 0 && pending.rest === "")) continue;
     const failed = views.some((v) => v.failed || hasUnreadable(v.plain)) || hasUnreadable(plain) || (hasMath && views.length === 0);
     const latex = failed ? null : joinText([rest === "" ? "" : rest, ...views.map((v) => v.latex ?? v.plain)].filter((t) => t !== ""));
     const key = `${pending.group}|${pending.number}`;

@@ -7,7 +7,8 @@
  * estão impressos, e quem confere a notação é a Conferência do Math Derive.
  */
 
-const NOT_TEXT = "Gráficos, tabelas desenhadas, setas, caixas coloridas e legendas de figura NÃO são texto da questão: não os descreva nem os transcreva.";
+const NOT_TEXT =
+  "Gráficos, tabelas desenhadas, setas, caixas coloridas e legendas de figura NÃO são texto da questão: não os descreva nem os transcreva, e NUNCA deduza uma equação, um ponto ou um valor lendo um gráfico — só vale o que está escrito em caracteres.";
 const STRICT = "Não resolva, não simplifique, não explique, não invente nada que não esteja na imagem e não complete o que estiver cortado.";
 const ONLY = "Responda apenas com a transcrição, sem cercas de código.";
 const MATH =
@@ -46,6 +47,7 @@ export function larsonRespuestaPrompt(number: string | null): string {
     "A imagem é o recorte da RESPOSTA de UM exercício, nas páginas de respostas dos exercícios ímpares de um livro de cálculo, em espanhol. Nas bordas podem aparecer pedaços de respostas vizinhas: ignore-os.",
     `Transcreva SOMENTE a resposta d${number === null ? "o exercício" : `o exercício de número ${number}`}, em LaTeX, sem o número do exercício. Se a resposta tem partes "(a)", "(b)", …, ponha cada uma em linha própria, começando pela letra entre parênteses.`,
     MATH,
+    NOT_TEXT,
     "Uma resposta só com um gráfico não tem texto: devolva vazio.",
     STRICT,
     ONLY,
