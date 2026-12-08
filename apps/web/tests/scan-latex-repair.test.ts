@@ -13,6 +13,16 @@ describe("repairLatex", () => {
     expect(repairLatex(ok)).toBe(ok);
   });
 
+  it("a matriz com mais de 10 colunas (o sistema lido como matriz) vira array, e a de até 10 fica", () => {
+    const wide = "\\[ \\begin{matrix} x_1 & + & x_2 & + & x_3 & + & x_4 & + & x_5 & = & 0 \\\\ x_1 & = & 1 \\end{matrix} \\]";
+    expect(repairLatex(wide)).toBe("\\[ \\begin{array}{ccccccccccc} x_1 & + & x_2 & + & x_3 & + & x_4 & + & x_5 & = & 0 \\\\ x_1 & = & 1 \\end{array} \\]");
+    const ok = "\\[ \\begin{bmatrix} 1 & 2 \\\\ 3 & 4 \\end{bmatrix} \\]";
+    expect(repairLatex(ok)).toBe(ok);
+    expect(repairLatex("\\begin{pmatrix} 1 & 2 & 3 & 4 & 5 & 6 & 7 & 8 & 9 & 10 & 11 \\end{pmatrix}")).toBe(
+      "\\left(\\begin{array}{ccccccccccc} 1 & 2 & 3 & 4 & 5 & 6 & 7 & 8 & 9 & 10 & 11 \\end{array}\\right)",
+    );
+  });
+
   it("tira o \\left e o \\right que não se fecham, e mantém o resto da conta", () => {
     const broken = "$f\\left(\\frac{\\pi}{6} + \\Delta t\\right) - f\\left(\\frac{\\pi}{6}$";
     const fixed = repairLatex(broken);

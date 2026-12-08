@@ -1,5 +1,6 @@
 import { registerCaptureProfile } from "../capture-profile";
 import { bookElonAnaliseRespostasV1 } from "./book-elon-analise-respostas-v1";
+import { bookElonAlgebraLinearV1, bookElonGeometriaAnaliticaV1 } from "./book-elon-alglin-v1";
 import { bookElonAnaliseV1 } from "./book-elon-analise-v1";
 import { bookElonCursoAnalise2V1, bookElonCursoAnaliseV1 } from "./book-elon-curso-analise-v1";
 import { bookElonSolucoesUffV1 } from "./book-elon-solucoes-uff-v1";
@@ -56,6 +57,8 @@ registerCaptureProfile(bookElonAnaliseRespostasV1);
 registerCaptureProfile(bookElonCursoAnaliseV1);
 registerCaptureProfile(bookElonCursoAnalise2V1);
 registerCaptureProfile(bookElonSolucoesUffV1);
+registerCaptureProfile(bookElonAlgebraLinearV1);
+registerCaptureProfile(bookElonGeometriaAnaliticaV1);
 registerCaptureProfile(bookGuidorizziV1);
 registerCaptureProfile(bookGuidorizziRespostasV1);
 registerCaptureProfile(bookMorettinEstatisticaV1);

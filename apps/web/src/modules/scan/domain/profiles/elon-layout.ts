@@ -22,12 +22,41 @@ export const HEADER_BASELINE = 50;
 const sameLine = (a: TextSpan, b: TextSpan): boolean => Math.abs(a.baseline - b.baseline) <= 4;
 
 /** Compõe os acentos soltos dentro de cada trecho e entre um trecho e o seguinte (o acento no fim de um é da letra do outro). */
+/**
+ * O espaço entre a letra e o acento solto ("n ´" + "umero"): é do pdf.js, e não do livro, quando o que vem antes não é uma
+ * palavra inteira. "a ´ultima" e "isto ´e" têm o espaço de verdade; "n ´umero" e "ent ˜ao" não.
+ */
+function midWord(stem: string, nextText: string, accent: string): boolean {
+  const m = /(\p{L}+)\s+$/u.exec(stem);
+  if (!m) return false;
+  const token = m[1]!;
+  const word = composeSpacingAccents(`${accent}${/^\s*(\p{L}*)/u.exec(nextText)?.[1] ?? ""}`);
+  // A palavra que o acento abre sozinha ("é", "às", "única", "última", "índice", "ângulo", "área"): o espaço antes dela é de verdade.
+  if (/^(?:[éà]$|às$|ú(?=nic|ltim|til|teis)|í(?=ndic|mpar|ntim)|â(?=ngul)|á(?=rea|lgebr|cid)|ó(?=tim|bvi|rbit|rg)|ê(?=nfase)|é(?=poca|tic))/iu.test(word)) return false;
+  if (token.length === 1) return !/^[aeoAEO]$/.test(token);
+  // O acento agudo no "a" ("ser" + "´a" de "será", "est" + "´a"), e o til ("ser" + "˜ao"): nenhuma palavra começa assim.
+  if (token.length >= 3) return true;
+  return /[^aeiouáéíóúâêôãõç]$/i.test(token);
+}
+
+/** A cedilha que vem depois do "c", em outro trecho ("Observac" + "¸ ˜"): fica junto do "c" que termina onde ela começa. */
+function attachCedilla(out: TextSpan[], span: TextSpan): string {
+  if (!/^\s*¸/.test(span.text)) return span.text;
+  for (let k = out.length - 1; k >= 0; k--) {
+    const prev = out[k]!;
+    if (prev.text.trim() === "" || !/[cC]\s*$/.test(prev.text) || !sameLine(prev, span) || Math.abs(prev.x1 - span.x0) > 8) continue;
+    out[k] = { ...prev, text: `${prev.text.trimEnd()}̧`.normalize("NFC") };
+    return span.text.replace(/^(\s*)¸\s*/, "$1");
+  }
+  return span.text;
+}
+
 function composeAccents(spans: readonly TextSpan[]): TextSpan[] {
   const out: TextSpan[] = [];
   let pending: string | null = null;
   for (let index = 0; index < spans.length; index++) {
     const span = spans[index]!;
-    let text = span.text;
+    let text: string = pending === null ? attachCedilla(out, span) : span.text;
     let x1 = span.x1;
     if (pending !== null) {
       const first = /^\s*/.exec(text)![0].length;
@@ -41,11 +70,12 @@ function composeAccents(spans: readonly TextSpan[]): TextSpan[] {
     // O acento no fim do trecho é da letra do trecho seguinte: sai daqui e leva a sua largura (senão a letra anterior
     // passa para depois da acentuada na ordem de x).
     if (endsWithSpacingAccent(text)) {
-      const end = text.trimEnd();
+      const end: string = text.trimEnd();
       const width = (span.x1 - span.x0) / Math.max(1, span.text.length);
       pending = end.slice(-1);
-      text = end.slice(0, -1) + text.slice(end.length);
       const next = spans.slice(index + 1).find((t) => t.text.trim() !== "" && sameLine(span, t));
+      const stem = end.slice(0, -1);
+      text = (midWord(stem, next?.text ?? "", pending) ? stem.trimEnd() : stem) + text.slice(end.length);
       x1 = Math.max(span.x0 + 0.1, next !== undefined && next.x0 > span.x0 ? Math.min(span.x1, next.x0) : span.x1 - width);
     }
     out.push({ ...span, x1, text: composeSpacingAccents(text) });
