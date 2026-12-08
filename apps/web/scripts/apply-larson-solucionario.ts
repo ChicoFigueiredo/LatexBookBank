@@ -79,6 +79,12 @@ if (!APPLY && !DATABASE_URL.includes("copia")) {
 }
 mkdirSync(CACHE_DIR, { recursive: true });
 
+// Sob o Bun, cada `$transaction` do Prisma com libSQL deixa um descritor aberto até o coletor de lixo passar
+// (o adaptador não fecha a conexão da transação, e o Bun não a finaliza a tempo): 1 por página na extração,
+// 2.000 numa varredura do livro. Coletar de tempos em tempos mantém o número perto de 100.
+const bunRuntime = (globalThis as unknown as { Bun?: { gc(sync: boolean): void } }).Bun;
+if (bunRuntime) setInterval(() => bunRuntime.gc(true), 15_000).unref();
+
 const log = (...parts: unknown[]) => console.log(new Date().toISOString().slice(11, 19), ...parts);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
