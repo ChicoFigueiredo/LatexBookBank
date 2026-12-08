@@ -7,7 +7,7 @@ import { planAnswerApproval } from "@modules/scan/domain/answer-approval-plan";
 import { buildLinesWith, type RawPage } from "@modules/scan/domain/page";
 import { captureProfile } from "@modules/scan/domain/profiles";
 import { readLarsonAnswers } from "@modules/scan/domain/profiles/larson-answers";
-import { glueNumbers, readLarsonPage } from "@modules/scan/domain/profiles/larson-layout";
+import { glueNumbers, plainWords, readLarsonPage } from "@modules/scan/domain/profiles/larson-layout";
 import type { ResolvedBook } from "@modules/scan/domain/resolution-approval-plan";
 import type { ScanItem } from "@modules/scan/domain/scan-item";
 import { buildProposal } from "@modules/scan/domain/structure";
@@ -138,5 +138,12 @@ describe("as respostas dos ímpares", () => {
     const plan = planAnswerApproval({ items: [scanItem("1.4", "1", "1. 24")], includeSuggested: false, book });
     expect(plan.skipped).toEqual([]);
     expect(plan.steps.map((step) => step.nodeId)).toEqual(["n-1.4"]);
+  });
+});
+
+describe("a palavra em itálico", () => {
+  it("sai do modo matemático, e a conta e as funções ficam", () => {
+    expect(plainWords("simétrica respecto al $eje$ y con el $fin$, $f(x)$ y $x$")).toBe("simétrica respecto al eje y con el fin, $f(x)$ y $x$");
+    expect(plainWords("$sen$ y $lím$ y $uso.$")).toBe("$sen$ y $lím$ y uso.");
   });
 });

@@ -302,7 +302,20 @@ export function renderLarsonBand(band: Band, bars: readonly Graphic[], broken: r
   if (!view.failed && hasMath && holeIn(band)) {
     return { ...view, latex: null, bare: undefined, failed: true, reason: "buraco na camada (símbolo da conta que o PDF não deu)" };
   }
-  return view;
+  return view.latex === null || view.latex === undefined ? view : { ...view, latex: plainWords(view.latex) };
+}
+
+/** As funções que ficam em modo matemático: "sen", "lím", "log" não são palavra de prosa. */
+const MATH_WORDS = new Set(["sen", "cos", "tan", "cot", "sec", "csc", "log", "ln", "lím", "lim", "max", "min", "sup", "inf", "exp", "arc", "det", "dim", "mod", "senh", "cosh", "tanh"]);
+
+/**
+ * A palavra em itálico que a camada entrega na fonte da conta ("el $eje$ y", "con el $fin$ de") é prosa: sai do `$…$`.
+ * Só a palavra inteira de três letras ou mais, sem as funções da conta; "$f(x)$", "$x$" e "$[a, b]$" ficam.
+ */
+export function plainWords(latex: string): string {
+  return latex.replace(/\$([A-Za-zÁ-úñ]{3,})([.,;:]?)\$/g, (whole, word: string, punctuation: string) =>
+    MATH_WORDS.has(word.toLowerCase()) ? whole : `${word}${punctuation}`,
+  );
 }
 
 /** Marcador de ilegível no texto da faixa: o símbolo que ninguém leu. */
