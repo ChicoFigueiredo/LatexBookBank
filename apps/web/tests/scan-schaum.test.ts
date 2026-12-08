@@ -197,3 +197,20 @@ describe("a visão só lê a faixa que a geometria não explica", () => {
     expect(withVision!.metadata["segmentPrompt"]).toBe("schaum-formula");
   });
 });
+
+describe("o Spiegel (Probability and Statistics)", () => {
+  const spiegel = JSON.parse(readFileSync(resolve(__dirname, "fixtures/scan/schaum-spiegel.json"), "utf8")) as Record<string, RawPage[]>;
+  const sItems = buildProposal(spiegel["capitulo"]!.map((raw) => buildLinesWith(profile.decodeSpanText)(raw)), profile).items;
+  const sQuestion = (number: string) => sItems.find((item) => item.kind === "QUESTION" && item.number === number)!;
+
+  it("a primeira linha da solução em corpo grande não entra no enunciado", () => {
+    expect(sQuestion("2.16").latex).toMatch(/^Prove Theorem \$2-3,\$ page \$42\.\$\nSolution\nConsider first the case/);
+  });
+
+  it("o problema resolvido leva a solução, e a conta que a geometria não explica vai à visão", () => {
+    const item = sQuestion("2.16");
+    expect(item.metadata["solved"]).toBe(1);
+    expect(item.needsMath).toBe(true);
+    expect(item.metadata["segmentPrompt"]).toBe("schaum-formula");
+  });
+});
