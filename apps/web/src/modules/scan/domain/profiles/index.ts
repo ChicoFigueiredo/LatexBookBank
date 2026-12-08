@@ -21,6 +21,8 @@ import { bookDevoreEstatisticaRespostasV1 } from "./book-devore-estatistica-resp
 import { bookDevoreEstatisticaV1 } from "./book-devore-estatistica-v1";
 import { bookLarsonEstatisticaRespostasV1 } from "./book-larson-estatistica-respostas-v1";
 import { bookLarsonEstatisticaV1 } from "./book-larson-estatistica-v1";
+import { bookGujaratiEconometriaV1 } from "./book-gujarati-econometria-v1";
+import { bookPinheiroEstatisticaV1 } from "./book-pinheiro-estatistica-v1";
 import { bookV1 } from "./book-v1";
 import { examEnemV1 } from "./exam-enem-v1";
 import { examV1 } from "./exam-v1";
@@ -53,6 +55,8 @@ registerCaptureProfile(bookLarsonEstatisticaV1);
 registerCaptureProfile(bookLarsonEstatisticaRespostasV1);
 registerCaptureProfile(bookDevoreEstatisticaV1);
 registerCaptureProfile(bookDevoreEstatisticaRespostasV1);
+registerCaptureProfile(bookPinheiroEstatisticaV1);
+registerCaptureProfile(bookGujaratiEconometriaV1);
 registerCaptureProfile(examV1);
 registerCaptureProfile(examEnemV1);
 
