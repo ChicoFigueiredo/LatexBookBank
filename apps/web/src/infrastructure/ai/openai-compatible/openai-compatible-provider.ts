@@ -1,5 +1,7 @@
 import "server-only";
 
+import { appendFileSync } from "node:fs";
+
 import {
   AiCredentialMissingError,
   AiProviderError,
@@ -113,6 +115,43 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+/** Tentativas extras diante de 429/5xx passageiro; `AI_RETRY_MAX` muda (0 desliga). */
+const RETRY_MAX = Number.parseInt(process.env["AI_RETRY_MAX"] ?? "6", 10);
+const RETRYABLE = new Set([408, 429, 500, 502, 503, 504]);
+const sleepMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const isRemote = (baseUrl: string) => !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(baseUrl);
+
+/** Espera antes da nova tentativa: o `Retry-After`, ou 2 s dobrando até 60 s, com folga aleatória. */
+function backoffMs(attempt: number, retryAfter: string | null): number {
+  const asked = retryAfter === null ? Number.NaN : Number(retryAfter) * 1000;
+  const base = Number.isFinite(asked) ? asked : Math.min(60_000, 2_000 * 2 ** attempt);
+  return base + Math.random() * 1_000;
+}
+
+function extraBodyFromEnv(): Record<string, unknown> {
+  const raw = process.env["AI_EXTRA_BODY"];
+  if (raw === undefined || raw.trim() === "") return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Uma linha por chamada (`AI_COST_LOG=<arquivo>`): o custo que o OpenRouter devolve em `usage.cost`. */
+function logCost(payload: unknown, model: string): void {
+  const file = process.env["AI_COST_LOG"];
+  if (file === undefined || file === "") return;
+  const usage = (payload as { usage?: { cost?: number; prompt_tokens?: number; completion_tokens?: number } })?.usage;
+  if (usage === undefined) return;
+  try {
+    appendFileSync(file, `${JSON.stringify({ t: Date.now(), model, cost: usage.cost ?? null, pt: usage.prompt_tokens ?? null, ct: usage.completion_tokens ?? null })}\n`);
+  } catch {
+    // o registro de custo nunca derruba a leitura
+  }
+}
+
 export class OpenAiCompatibleProvider implements AiProvider {
   readonly id: string;
   private readonly profile: AiProfile;
@@ -189,6 +228,10 @@ export class OpenAiCompatibleProvider implements AiProvider {
       }));
     }
 
+    // Campos extras do provedor (OpenRouter: `provider.data_collection`, `reasoning`...), por ambiente:
+    // `AI_EXTRA_BODY='{"provider":{"data_collection":"deny"}}'`. Sem a variável, o corpo é o de sempre.
+    Object.assign(body, extraBodyFromEnv());
+
     const response = await this.fetch("/chat/completions", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -196,29 +239,41 @@ export class OpenAiCompatibleProvider implements AiProvider {
       ...(request.signal ? { signal: request.signal } : {}),
     });
 
-    return parseCompletion(await response.json(), this.id);
+    const payload = await response.json();
+    logCost(payload, String(body["model"]));
+    return parseCompletion(payload, this.id);
   }
 
   private async fetch(path: string, init: RequestInit): Promise<Response> {
     const url = `${this.config.baseUrl.replace(/\/$/, "")}${path}`;
 
-    let response: Response;
-    try {
-      response = await fetch(url, {
-        ...init,
-        headers: {
-          ...(init.headers ?? {}),
-          ...(this.config.apiKey ? { authorization: `Bearer ${this.config.apiKey}` } : {}),
-        },
-        signal: init.signal ?? AbortSignal.timeout(this.config.timeoutMs ?? DEFAULT_TIMEOUT_MS),
-      });
-    } catch (error) {
-      throw new AiProviderError(
-        `Não foi possível falar com ${this.config.baseUrl}.`,
-        this.id,
-        error,
-      );
+    let response: Response | undefined;
+    // 429 e 5xx passageiros (nuvem com pedidos em paralelo): espera e tenta de novo. Local nunca devolve esses códigos.
+    for (let attempt = 0; attempt <= RETRY_MAX; attempt++) {
+      try {
+        response = await fetch(url, {
+          ...init,
+          headers: {
+            ...(init.headers ?? {}),
+            ...(this.config.apiKey ? { authorization: `Bearer ${this.config.apiKey}` } : {}),
+          },
+          signal: init.signal ?? AbortSignal.timeout(this.config.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+        });
+      } catch (error) {
+        if (attempt < RETRY_MAX && isRemote(this.config.baseUrl)) {
+          await sleepMs(backoffMs(attempt, null));
+          continue;
+        }
+        throw new AiProviderError(
+          `Não foi possível falar com ${this.config.baseUrl}.`,
+          this.id,
+          error,
+        );
+      }
+      if (!RETRYABLE.has(response.status) || attempt === RETRY_MAX || !isRemote(this.config.baseUrl)) break;
+      await sleepMs(backoffMs(attempt, response.headers.get("retry-after")));
     }
+    if (response === undefined) throw new AiProviderError("Sem resposta.", this.id);
 
     if (!response.ok) {
       const detail = await response.text().catch(() => "");
