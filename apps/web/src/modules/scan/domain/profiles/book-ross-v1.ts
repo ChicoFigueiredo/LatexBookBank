@@ -364,7 +364,7 @@ function withBlocks(drafts: readonly DraftItem[]): DraftItem[] {
 
 export const bookRossV1: CaptureProfile = {
   id: "book-ross-v1",
-  version: 2,
+  version: 4,
   label: "Ross — Probabilidade: um curso moderno",
   documentKind: "BOOK",
   description:

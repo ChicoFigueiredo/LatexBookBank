@@ -64,6 +64,10 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "estat-mr-teoria": () => estatMrTeoriaPrompt(),
   "estat-mr-resposta": () => estatMrRespostaPrompt(),
   "estat-mr-resposta-ross": () => estatMrRespostaRossPrompt(),
+  // As respostas do Ross, com os capítulos que a página traz (o título que abre a página some da camada de OCR).
+  "estat-mr-resposta-ross-1-3": () => estatMrRespostaRossPrompt([1, 2, 3]),
+  "estat-mr-resposta-ross-4-6": () => estatMrRespostaRossPrompt([4, 5, 6]),
+  "estat-mr-resposta-ross-7-9": () => estatMrRespostaRossPrompt([7, 8, 9]),
   "estat-mr-resolucao": estatMrResolucaoPrompt,
   // Os Schaum's Outline de probabilidade e estatística (inglês, ponto decimal): a faixa de fórmula e o item inteiro.
   "schaum-formula": () => schaumFormulaPrompt(),

@@ -159,7 +159,7 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
 
 export const bookMorgadoSolucoesV1: CaptureProfile = {
   id: "book-morgado-solucoes-v1",
-  version: 1,
+  version: 2,
   label: "Morgado — Soluções dos Exercícios",
   documentKind: "BOOK",
   description:

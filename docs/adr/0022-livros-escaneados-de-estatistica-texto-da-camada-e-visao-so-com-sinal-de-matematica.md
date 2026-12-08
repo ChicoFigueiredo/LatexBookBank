@@ -19,12 +19,15 @@ tem sinal de matemática.** O critério é `mathSignals` (`profiles/estat-kit-mo
 | função ou fatorial | `n!`, `f(x)`, `P(A)` sem espaço |
 | variável solta | letra isolada fora de "a", "e", "o"; A, E, O, Y no meio da frase |
 | letra e dígito colados | `x2`, `A1` |
+| lacuna | `é .`, `de ,`: a camada perdeu a fração ou a fórmula |
 
 Não contam: ordinais (`2o`), intervalo de anos (`1687-1768`) e as palavras "a", "e", "o". Sem sinal, o item é só
 prosa: o `latex` é o texto da camada, dehifenizado e com os caracteres do LaTeX escapados, e o item não vai à visão
 (`needsMath` falso). Com sinal, `needsMath` é verdadeiro e o item leva `metadata.visionPrompt` (`estat-mr-item` para
 exercício, `estat-mr-teoria` para teoria, exemplo e conteúdo, `estat-mr-resposta` e `estat-mr-resposta-ross` para a página
 de respostas, `estat-mr-resolucao` para a solução) e `metadata.visionReasons` (os sinais achados, para medir o critério).
+
+Medido em 40 itens com sinal e 40 sem sinal por livro (2026-12-08): com sinal, a visão trouxe matemática em 38 de 40; sem sinal, só 1 de 40 (Ross) perdeu uma fórmula inteira; a camada do Morgado parte palavras por espaço em 6 de 40. A leitura pela nuvem (Gemma 4 31B) às vezes escreve conversa sobre o recorte; ela sai na aprovação (`withoutModelChatter`).
 
 A alternativa, usada no FME, é mandar tudo à visão; ela reescreve o que a camada já tem exato e custa horas de
 placa a mais. A alternativa de montar o item por faixas de texto e imagem de fórmula (Guidorizzi, ADR 0020) não

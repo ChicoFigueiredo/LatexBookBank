@@ -28,6 +28,7 @@ describe("mathSignals: sinal de matemática vai à visão", () => {
     ["função", "Seja f(x) a probabilidade pedida."],
     ["conta", "Some 3 + 4 e divida o resultado."],
     ["variável solta", "Se P é a probabilidade de A ocorrer, então..."],
+    ["lacuna", "A probabilidade de um homem ser canhoto é . Qual é a probabilidade de haver um?"],
   ])("%s", (_nome, text) => {
     expect(mathSignals(flowText(text)).length).toBeGreaterThan(0);
   });

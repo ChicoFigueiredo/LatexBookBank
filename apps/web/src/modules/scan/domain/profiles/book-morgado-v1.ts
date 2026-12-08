@@ -264,7 +264,7 @@ export function zonesOf(pages: readonly PageModel[]): DocumentZone[] {
 
 export const bookMorgadoV1: CaptureProfile = {
   id: "book-morgado-v1",
-  version: 1,
+  version: 3,
   label: "Morgado — Análise Combinatória e Probabilidade",
   documentKind: "BOOK",
   description:

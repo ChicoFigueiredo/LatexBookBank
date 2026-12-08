@@ -123,7 +123,7 @@ function wordsAgree(text: string, latex: string): boolean {
  * camada de texto (os números dela "não batiam"). Sai a partir da primeira linha dessas, se antes houver leitura.
  */
 const MODEL_CHATTER =
-  /^\s*(?:(?:A|Esta|Na|Como\s+a|Infelizmente,?\s+a)\s+(?:imagem|figura\s+fornecida)|Observa[çc][ãa]o\s*:|Nota\s*:|Sinto\s+muito|Desculpe|Lamento|Por\s+favor,?\s+(?:envie|forne)|N[ãa]o\s+(?:foi\s+poss[íi]vel|[ée]\s+poss[íi]vel)|The\s+image|This\s+image|I'm\s+sorry|Please\s+(?:send|provide))/i;
+  /^\s*(?:(?:A|Esta|Na|Como\s+a|Infelizmente,?\s+a)\s+(?:imagem|figura\s+fornecida)|(?:O|Este)\s+(?:texto|recorte|trecho)\s+(?:fornecido|enviado|vis[íi]vel|da\s+imagem)|Com\s+base\s+(?:no|na)\s+(?:recorte|imagem)|Observa[çc][ãa]o\s*:|Nota\s*:|Sinto\s+muito|Desculpe|Lamento|Por\s+favor,?\s+(?:envie|forne)|N[ãa]o\s+(?:foi\s+poss[íi]vel|[ée]\s+poss[íi]vel)|The\s+image|This\s+image|I'm\s+sorry|Please\s+(?:send|provide))/i;
 
 export function withoutModelChatter(latex: string): string {
   const lines = latex.split("\n");

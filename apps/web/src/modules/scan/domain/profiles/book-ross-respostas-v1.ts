@@ -21,6 +21,10 @@ import { semanticPrompt } from "./semantic-prompt";
  * está em `book-ross-solucoes-v1`, que vai para a Resolução.
  */
 
+/** Os capítulos que cada página de respostas traz (3 por página, nas pp. 537–539 do PDF). */
+const CHAPTERS_BY_PAGE: Readonly<Record<number, string>> = { 537: "1-3", 538: "4-6", 539: "7-9" };
+const promptOf = (pageNumber: number): string => (CHAPTERS_BY_PAGE[pageNumber] ? `estat-mr-resposta-ross-${CHAPTERS_BY_PAGE[pageNumber]}` : "estat-mr-resposta-ross");
+
 function buildItems(pages: readonly PageModel[]): DraftItem[] {
   const items: DraftItem[] = [];
   for (const page of [...pages].sort((a, b) => a.pageNumber - b.pageNumber)) {
@@ -45,7 +49,7 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
       confidence: 0,
       confidenceParts: { pattern: 0.85, layout: 0.7 },
       evidence: [`respostas da p. ${page.pageNumber}: a visão lê o bloco inteiro e a aprovação o reparte por seção, número e letra`],
-      metadata: { answerGroup: "bloco", answerBlock: 1, answersTo: "QUESTION", visionPrompt: "estat-mr-resposta-ross", captureNeedsVision: 1 },
+      metadata: { answerGroup: "bloco", answerBlock: 1, answersTo: "QUESTION", visionPrompt: promptOf(page.pageNumber), captureNeedsVision: 1 },
       lines: [],
     });
   }
@@ -54,7 +58,7 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
 
 export const bookRossRespostasV1: CaptureProfile = {
   id: "book-ross-respostas-v1",
-  version: 1,
+  version: 5,
   label: "Ross — Respostas para Problemas Selecionados",
   documentKind: "BOOK",
   description:
