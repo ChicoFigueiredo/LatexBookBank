@@ -172,4 +172,18 @@ describe("a IA pelo OpenRouter", () => {
     const broke = fakeFetch(() => json({ error: { message: "Insufficient credits" } }, 402));
     await expect(make(broke.fn).transcribe([item("a.e1", "x")], BRAZILIAN_CONVENTION)).rejects.toThrow(/sem crédito/);
   });
+
+  it("em modo só-cache lê o que há no disco e falha, sem chamar a IA, quando não há", async () => {
+    const { sent, fn } = fakeFetch((s) => json(completion(JSON.parse(String(s.body.messages[1].content))[0].id)));
+    await make(fn).transcribe([item("a.e1", "1 + 1")], BRAZILIAN_CONVENTION);
+    expect(sent).toHaveLength(1);
+
+    const cacheOnly = new OpenRouterCellTranscriber({
+      apiKey: "so-cache", model: "deepseek/deepseek-v4.1-flash-1017", instructions: "INSTRUÇÕES", cacheDir: dir, cacheOnly: true, fetch: fn,
+    });
+    const hit = await cacheOnly.transcribe([item("a.e1", "1 + 1")], BRAZILIAN_CONVENTION);
+    expect(hit.cached).toBe(true);
+    await expect(cacheOnly.transcribe([item("a.e2", "2 + 2")], BRAZILIAN_CONVENTION)).rejects.toThrow(/Sem resposta no cache.*a IA não foi chamada/);
+    expect(sent).toHaveLength(1);
+  });
 });

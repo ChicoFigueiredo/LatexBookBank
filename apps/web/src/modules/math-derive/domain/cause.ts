@@ -11,8 +11,12 @@ export type Cause = (typeof CAUSES)[number];
 
 export const isCause = (value: string): value is Cause => (CAUSES as readonly string[]).includes(value);
 
-/** A Célula Conferida (a Saída bateu, ninguém olhou) e a Confirmada (uma pessoa aceitou). */
-export type CellLevel = "CONFERIDA" | "CONFIRMADA";
+/**
+ * A Célula Conferida (a Saída bateu, ninguém olhou), a Confirmada (uma pessoa aceitou) e a Recusada
+ * pela revisão (o revisor da transcrição achou a célula infiel ao livro: não conta como Conferida e
+ * não vai ao Acervo de Células; o motivo fica nas notas da célula).
+ */
+export type CellLevel = "CONFERIDA" | "CONFIRMADA" | "RECUSADA";
 
 /**
  * O nível de uma célula. Só há nível quando a Saída bateu (`ok`) ou quando uma pessoa a aceitou, com
