@@ -78,4 +78,34 @@ if (mode === "apply") {
   process.exit(0);
 }
 
-throw new Error("modo: export | apply");
+if (mode === "ler") {
+  // A leitura da visão numa CÓPIA do banco (pela nuvem, com AI_BASE_URL/AI_VISION_MODEL no ambiente): varre com `recognizeMath: "auto"`,
+  // guarda a leitura no cache e, com APROVAR=yes, aceita e aprova na cópia.
+  //   DATABASE_URL=file:<cópia> STORAGE_ROOT=<pasta> bun … run scripts/apply-estat-larson-devore.ts ler <publicationId> <perfil> <de> <ate> <cache.json>
+  if (!/copia/.test(process.env["DATABASE_URL"] ?? "")) throw new Error("recuso: DATABASE_URL não é uma cópia");
+  const [publicationId, profileId, from, to, file] = args;
+  if (!publicationId || !profileId || !from || !to || !file) throw new Error("uso: ler <publicationId> <perfil> <de> <ate> <cache.json>");
+  const { run, reused } = await startScan(deps, { publicationId, profileId, pageFrom: Number(from), pageTo: Number(to), recognizeMath: "auto" });
+  console.log(`execução ${run.id}${reused ? " (reaproveitada)" : ""}`);
+  while (isInProgress((await deps.store.findRun(run.id))!.state)) await new Promise((resolve) => setTimeout(resolve, 10000));
+  const state = (await deps.store.findRun(run.id))!.state;
+  if (state !== "READY_FOR_REVIEW") throw new Error(`a varredura terminou em ${state}`);
+  const items = await deps.store.listItems(run.id);
+  const needing = items.filter((item) => item.needsMath);
+  console.log(`${items.length} itens; vão à visão ${needing.length}; sem leitura ${needing.filter((item) => item.mathResult === null).length}`);
+  const keep = items.filter((item) => item.mathResult !== null || Object.keys(item.metadata).some((key) => key.startsWith("structure")));
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(keep));
+  console.log(`${keep.length} leituras guardadas em ${file}`);
+  if (process.env["APROVAR"] === "yes") {
+    const pending = items.filter((item) => !item.approvedAt && item.reviewState !== "APPROVED" && item.reviewState !== "REJECTED");
+    for (let start = 0; start < pending.length; start += 1000) {
+      await reviewScan({ store: deps.store, newId: () => crypto.randomUUID() }, run.id, { type: "accept", itemIds: pending.slice(start, start + 1000).map((item) => item.id) });
+    }
+    const approval = await approveScan({ store: deps.store, writer: new PrismaScanApproval() }, { runId: run.id, destinationId: null, includeSuggested: true });
+    console.log("aprovação:", JSON.stringify(approval.summary), "de fora:", approval.skipped.length);
+  }
+  process.exit(0);
+}
+
+throw new Error("modo: export | apply | ler");
