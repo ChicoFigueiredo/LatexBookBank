@@ -30,6 +30,8 @@ import {
   loadInstructions,
   OllamaCellTranscriber,
 } from "../src/modules/math-derive/infrastructure/ollama-cell-transcriber.ts";
+import { CacheOnlyTranscriber } from "../src/modules/math-derive/application/agent-batches.ts";
+import { exportAgentOrders, importAgentAnswers } from "../src/modules/math-derive/infrastructure/agent-batch-files.ts";
 import { PrismaConferenceStore } from "../src/modules/math-derive/infrastructure/prisma-conference-store.ts";
 import { sendQueued, type SendReport } from "../src/modules/math-derive/application/send-to-acervo.ts";
 import { AcervoHttpClient } from "../src/modules/math-derive/infrastructure/acervo-http-client.ts";
@@ -70,6 +72,15 @@ import { RodadaLivroEngine } from "../src/modules/math-derive/infrastructure/rod
  *     --aplicar-revisao DIR    lê DIR/lote-NN/revisao.json e marca como Recusadas pela revisão as células
  *                         reprovadas (saem de Conferida; o motivo vai nas notas da célula); o relatório
  *                         ganha o placar com e sem a revisão, e `ARQ.revisado.json` sai sem as recusadas
+ *
+ * Transcrição por agentes (subagentes Haiku da assinatura, no lugar da API; só com --ia openrouter):
+ *
+ *     --exportar-pedidos DIR    SEM IA: para cada chamada que o cache ainda não tem, grava em
+ *                         DIR/lote-NN/pedidos.json (uns 20 itens por lote) o system prompt, a mensagem e o formato
+ *                         de saída, e o LEIA.md do agente; o agente escreve DIR/lote-NN/respostas.json
+ *     --importar-respostas DIR  valida cada respostas.json com o leitor da API e grava no cache, sob a chave que o
+ *                         OpenRouter usaria; o que não vale vai para DIR/invalidas.json. Não precisa de publicationId
+ *     --so-cache          a rodada comum sem rede nem chave: lê só o cache e, onde faltar resposta, pula o item
  *
  * Acervo de Células do Math Derive (a VPS do dono; chave em MATH_ACERVO_KEY_FILE ou MATH_ACERVO_KEY, URL em
  * MATH_ACERVO_URL; a chave nunca é impressa):
@@ -163,6 +174,15 @@ async function main(): Promise<void> {
     return;
   }
 
+  const answersDir = option(args, "--importar-respostas");
+  if (answersDir !== undefined) {
+    const r = await importAgentAnswers(answersDir);
+    console.log(`${r.lots} lotes com respostas · ${r.imported} pedidos gravados no cache · ${r.alreadyCached} já estavam no cache`);
+    console.log(`${r.invalid.length} respostas inválidas${r.invalid.length ? ` (em ${answersDir}/invalidas.json)` : ""} · ${r.unanswered.length} pedidos sem resposta`);
+    for (const w of r.warnings.slice(0, 10)) console.log(`  ! ${w}`);
+    return;
+  }
+
   if (!publicationId && !resendOnly) {
     throw new Error("Uso: conferir-math-derive.ts <publicationId> [--capitulo N] [--aplicar] [--enviar-acervo] …");
   }
@@ -184,6 +204,11 @@ async function main(): Promise<void> {
   const cacheDir = option(args, "--cache") ?? env.mathDeriveCacheDir;
   const exportDir = option(args, "--exportar-revisao");
   const reviewDir = option(args, "--aplicar-revisao");
+  const ordersDir = option(args, "--exportar-pedidos");
+  const onlyCache = args.includes("--so-cache");
+  if ((ordersDir !== undefined || onlyCache) && ai !== "openrouter") throw new Error("--exportar-pedidos e --so-cache são do --ia openrouter.");
+  if ((ordersDir !== undefined || onlyCache) && !cacheDir) throw new Error("--exportar-pedidos e --so-cache precisam do cache em disco (--cache ou MATH_DERIVE_CACHE_DIR).");
+  const noNetwork = exportDir !== undefined || ordersDir !== undefined || onlyCache;
   if (exportDir !== undefined && ai === "ollama") throw new Error("--exportar-revisao lê o cache do openrouter ou da anthropic.");
   if (exportDir !== undefined && !cacheDir) throw new Error("--exportar-revisao precisa do cache em disco (--cache ou MATH_DERIVE_CACHE_DIR).");
   const instructions = await loadInstructions(env.mathDeriveDir);
@@ -192,7 +217,7 @@ async function main(): Promise<void> {
   let anthropicTranscriber: AnthropicCellTranscriber | null = null;
   let client: Anthropic | null = null;
   if (ai === "openrouter") {
-    const apiKey = exportDir !== undefined ? "so-cache" : process.env["OPENROUTER_API_KEY"];
+    const apiKey = noNetwork ? "so-cache" : process.env["OPENROUTER_API_KEY"];
     if (apiKey === undefined || apiKey.trim() === "") {
       throw new Error("Sem OPENROUTER_API_KEY: ponha a chave em apps/web/.env.local (OPENROUTER_API_KEY=...).");
     }
@@ -202,7 +227,9 @@ async function main(): Promise<void> {
       model: configured?.includes("/") ? configured : DEFAULT_OPENROUTER_MODEL,
       instructions,
       cacheDir: cacheDir ?? null,
-      ...(exportDir !== undefined ? { cacheOnly: true } : {}),
+      ...(noNetwork
+        ? { cacheOnly: true, fetch: (() => Promise.reject(new Error("sem rede: só o cache"))) as unknown as typeof fetch }
+        : {}),
     });
   } else if (ai === "anthropic") {
     const effort = option(args, "--esforco") ?? env.mathDeriveEffort ?? "medium";
@@ -259,6 +286,15 @@ async function main(): Promise<void> {
     ...(batch ? { batchItems: Number(batch) } : {}),
   };
 
+  if (ordersDir !== undefined) {
+    const r = await exportAgentOrders(
+      { store: new PrismaConferenceStore(), preparer: transcriber as OpenRouterCellTranscriber, instructions, cacheDir: cacheDir as string },
+      { ...planOptions, dir: ordersDir },
+    );
+    console.log(`${r.publicationTitle}: ${r.calls} chamadas, ${r.alreadyCached} já no cache, ${r.pending} pedidos (${r.items} itens) em ${r.lots} lotes, em ${ordersDir}/lote-NN/pedidos.json`);
+    return;
+  }
+
   if (exportDir !== undefined) {
     const exported = await exportReview(
       { store: new PrismaConferenceStore(), transcriber },
@@ -302,9 +338,10 @@ async function main(): Promise<void> {
     return;
   }
 
+  const cacheOnlyRun = onlyCache ? new CacheOnlyTranscriber(transcriber) : null;
   const started = Date.now();
   const report = await conferPublication(
-    { store: new PrismaConferenceStore(), transcriber, engine, lease },
+    { store: new PrismaConferenceStore(), transcriber: cacheOnlyRun ?? transcriber, engine, lease },
     {
       publicationId,
       save: !simulate,
@@ -381,6 +418,7 @@ async function main(): Promise<void> {
     }
     if (report.aiRefusals.length > 0) console.log(`recusados pela IA: ${report.aiRefusals.join(", ")}`);
   }
+  if (cacheOnlyRun !== null) console.log(`só cache: ${cacheOnlyRun.misses.length} chamadas sem resposta no cache (puladas, sem rede)`);
   if (report.itemsWithoutCells.length > 0) console.log(`itens sem células: ${report.itemsWithoutCells.join(", ")}`);
   if (report.problems.length > 0) console.log(`problemas da IA: ${report.problems.length} (veja o relatório)`);
 

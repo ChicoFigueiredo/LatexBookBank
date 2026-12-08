@@ -44,7 +44,7 @@ function readUsage(raw: unknown): AiUsage | null {
 
 export async function writeCache(
   path: string,
-  entry: CachedResponse & { readonly model: string; readonly ids: readonly string[] },
+  entry: CachedResponse & { readonly model: string; readonly ids: readonly string[]; readonly origem?: string },
 ): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, JSON.stringify({ ...entry, createdAt: new Date().toISOString() }), "utf8");
