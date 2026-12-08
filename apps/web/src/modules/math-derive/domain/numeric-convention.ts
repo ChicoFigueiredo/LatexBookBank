@@ -1,13 +1,15 @@
 /**
  * A Convenção numérica do livro (CONTEXT.md, ADR 0018): qual sinal separa os decimais e qual separa
- * os milhares. O perfil do Math Derive (`pt-BR-escolar`) lê a vírgula como decimal e o ponto como
- * milhar e **não dá erro** quando o livro diz o contrário: `2.125` vira 2125 e `10,000` vira 10. Por
- * isso a tradução é feita aqui, por código, antes de qualquer número ir ao motor, e nunca pela IA.
+ * os milhares. O Math Derive lê os números por um Perfil de Notação (#94 do Math Derive): o
+ * `pt-BR-escolar` lê `2.125` como 2125 e `10,000` como 10 **sem dar erro**, e o `en-US-highschool` (ponto
+ * decimal, como o Larson) lê `2.125` como 2,125 e recusa `1,000`. Por isso a Convenção do livro
+ * escolhe o perfil, e este código tira o separador de milhar e confere o resto, antes de qualquer
+ * número ir ao motor. Nunca a IA.
  *
- * O destino é sempre o mesmo: vírgula decimal e nenhum separador de milhar (`1.000,5` → `1000,5`).
- * Número que a convenção do livro não explica (`3.14` num livro de ponto-milhar, `1,5` num de
- * vírgula-milhar) não é adivinhado: vira **ambíguo**, e a célula que o contém é uma divergência de
- * transcrição, não uma Saída errada que passaria calada.
+ * O decimal fica como o livro o escreve (é o do perfil); o milhar sai (`1.000,5` → `1000,5`, `10,000`
+ * → `10000`). Número que a convenção do livro não explica (`3.14` num livro de ponto-milhar, `1,5`
+ * num de vírgula-milhar) não é adivinhado: vira **ambíguo**, e a célula que o contém é uma divergência
+ * de transcrição, não uma Saída errada que passaria calada.
  */
 
 export type DecimalSeparator = "," | ".";
@@ -17,6 +19,11 @@ export interface NumericConvention {
   readonly decimal: DecimalSeparator;
   /** Vazio: o livro não usa separador de milhar. */
   readonly thousands: ThousandsSeparator;
+}
+
+/** O perfil do motor para os números deste livro: o decimal do livro escolhe. */
+export function profileOf(convention: NumericConvention): "pt-BR-escolar" | "en-US-highschool" {
+  return convention.decimal === "." ? "en-US-highschool" : "pt-BR-escolar";
 }
 
 /** Os livros brasileiros: 2,5 e 10.000. */
@@ -96,8 +103,9 @@ function read(token: string, convention: NumericConvention): Reading | null {
 }
 
 /**
- * Traduz os números de `text` da convenção do livro para a do Math Derive. `latex` escreve o
- * decimal como `{,}` (e lê `{,}` na entrada). Texto sem número com separador passa intacto.
+ * Tira o separador de milhar dos números de `text` e confere o decimal pela convenção do livro. No
+ * LaTeX de um livro de vírgula decimal, o decimal é `{,}` (lido e escrito assim). Texto sem número
+ * com separador passa intacto.
  */
 export function convertNumbers(
   text: string,
@@ -105,7 +113,7 @@ export function convertNumbers(
   options: { readonly latex?: boolean } = {},
 ): ConvertedNumbers {
   const latex = options.latex === true;
-  const source = latex ? text.replace(LATEX_COMMA, "$1,$2") : text;
+  const source = latex && convention.decimal === "," ? text.replace(LATEX_COMMA, "$1,$2") : text;
   const ambiguous: string[] = [];
   const converted = source.replace(NUMBER, (token) => {
     const reading = read(token, convention);
@@ -114,7 +122,8 @@ export function convertNumbers(
       return token;
     }
     if (reading.decimals === null) return reading.digits;
-    return `${reading.digits}${latex ? "{,}" : ","}${reading.decimals}`;
+    const point = convention.decimal === "," && latex ? "{,}" : convention.decimal;
+    return `${reading.digits}${point}${reading.decimals}`;
   });
   return { text: converted, ambiguous };
 }

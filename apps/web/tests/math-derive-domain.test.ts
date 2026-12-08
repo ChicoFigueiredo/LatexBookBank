@@ -2,34 +2,30 @@ import { describe, expect, it } from "vitest";
 
 import { levelOf, suggestCause } from "@modules/math-derive/domain/cause";
 import { parseItemCells } from "@modules/math-derive/domain/cell";
-import {
-  asSource,
-  directComparison,
-  firstVerdict,
-  normalText,
-  primitiveVariable,
-  secondChance,
-  settleSecondChance,
-} from "@modules/math-derive/domain/comparison";
-import type { EngineLine } from "@modules/math-derive/domain/engine";
 import { buildItems, chapterNumber, hashItem, type TreeRow } from "@modules/math-derive/domain/item";
 import {
   BRAZILIAN_CONVENTION,
   convertNumbers,
   conventionOf,
+  profileOf,
   type NumericConvention,
 } from "@modules/math-derive/domain/numeric-convention";
 
 const LARSON: NumericConvention = { decimal: ".", thousands: "," };
 
 describe("a Convenção numérica do livro", () => {
+  it("o decimal do livro escolhe o perfil do motor", () => {
+    expect(profileOf(BRAZILIAN_CONVENTION)).toBe("pt-BR-escolar");
+    expect(profileOf(LARSON)).toBe("en-US-highschool");
+  });
+
   it("livro brasileiro: 2,5 fica, 10.000 vira 10000, 2.125 vira 2125", () => {
     expect(convertNumbers("2,5 + 10.000 + 2.125", BRAZILIAN_CONVENTION).text).toBe("2,5 + 10000 + 2125");
   });
 
-  it("Larson: 2.5 vira 2,5 e 10,000 vira 10000, sem a armadilha do perfil pt-BR", () => {
-    expect(convertNumbers("2.5 + 10,000", LARSON).text).toBe("2,5 + 10000");
-    expect(convertNumbers("1,234,567.89", LARSON).text).toBe("1234567,89");
+  it("Larson: o ponto decimal fica e 10,000 vira 10000, sem a armadilha do perfil pt-BR", () => {
+    expect(convertNumbers("2.5 + 10,000", LARSON).text).toBe("2.5 + 10000");
+    expect(convertNumbers("1,234,567.89", LARSON).text).toBe("1234567.89");
   });
 
   it("o que a convenção não explica é ambíguo e não é mexido", () => {
@@ -51,7 +47,7 @@ describe("a Convenção numérica do livro", () => {
 
   it("LaTeX lê e escreve o decimal como {,}", () => {
     expect(convertNumbers("0{,}34 + 10.000", BRAZILIAN_CONVENTION, { latex: true }).text).toBe("0{,}34 + 10000");
-    expect(convertNumbers("2.5", LARSON, { latex: true }).text).toBe("2{,}5");
+    expect(convertNumbers("2.5", LARSON, { latex: true }).text).toBe("2.5");
   });
 
   it("valor fora do vocabulário volta ao brasileiro", () => {
@@ -186,65 +182,6 @@ describe("as células que a IA devolve (formato 2.3)", () => {
   });
 });
 
-const line = (natural: string, selo: "V" | "F" | null = null, erro = false): EngineLine => ({
-  chave: "k",
-  fonte: "",
-  estado: erro ? "inválida" : "atualizada",
-  natural,
-  latex: "",
-  selo,
-  erro,
-  notas: [],
-});
-
-describe("a comparação com a resposta do livro (só pelo motor)", () => {
-  it("verdade e não-proposição pelo selo", () => {
-    expect(firstVerdict({ tipo: "verdade", valor: "V" }, line("x   [V]", "V"), null)).toEqual({ kind: "final", verdict: "ok" });
-    expect(firstVerdict({ tipo: "verdade", valor: "V" }, line("x   [F]", "F"), null)).toEqual({ kind: "final", verdict: "falhou" });
-    expect(firstVerdict({ tipo: "nao_proposicao" }, line("x"), null)).toEqual({ kind: "final", verdict: "ok" });
-    expect(firstVerdict(null, line("x"), null)).toEqual({ kind: "final", verdict: "sem_gabarito" });
-  });
-
-  it("texto normalizado igual é ok sem perguntar ao motor", () => {
-    const esperado = { tipo: "valor", valor: "{1; 2; 3}" } as const;
-    expect(firstVerdict(esperado, line("{3; 2; 1}"), line("{1; 2; 3}"))).toEqual({ kind: "final", verdict: "ok" });
-    expect(firstVerdict({ tipo: "valor", valor: "x = 3" }, line("x = 3"), null)).toEqual({ kind: "final", verdict: "ok" });
-  });
-
-  it("textos diferentes vão ao motor; esperado que o motor não lê não se decide", () => {
-    const esperado = { tipo: "valor", valor: "(x - 3)/2" } as const;
-    expect(firstVerdict(esperado, line("x/2 - 3/2"), line("(x - 3)/2"))).toEqual({ kind: "compare" });
-    expect(firstVerdict(esperado, line("x/2 - 3/2"), line("", null, true))).toEqual({ kind: "final", verdict: "sem_gabarito" });
-    expect(firstVerdict(esperado, line("", null, true), line("(x - 3)/2"))).toEqual({ kind: "final", verdict: "falhou" });
-  });
-
-  it("monta a pergunta ao motor, com a primitiva a menos de constante", () => {
-    expect(directComparison("2x + 1", "2x + 1   [V]", "x + x + 1")).toBe("(2x + 1) = (x + x + 1)");
-    expect(directComparison("∫ 2x dx", "x²", "x² + 1")).toBe("equivalente(x²; x² + 1; x)");
-    expect(primitiveVariable("integral(2x; x)")).toBe("x");
-    expect(primitiveVariable("∫_0^1 x² dx")).toBeNull();
-  });
-
-  it("a Saída `x = a; x = b` é relida como conjunto", () => {
-    expect(asSource("x = 2; x = 3")).toBe("{2; 3}");
-    expect(asSource("x, y = (3; 2)")).toBe("x, y = (3; 2)");
-    expect(normalText("x = 2; x = 3")).toBe(normalText("x=3;x=2"));
-  });
-
-  it("segunda chance: par, ou elemento a elemento entre conjuntos", () => {
-    expect(secondChance("x/2", "x · 1/2")).toEqual({ kind: "par", fonte: "equivalentes(x/2; x · 1/2)" });
-    const plan = secondChance("{a; b}", "{c; d}");
-    expect(plan?.kind).toBe("conjunto");
-    if (plan === null || plan.kind !== "conjunto") throw new Error("plano de conjunto esperado");
-    const eq = new Set(["0~1", "1~0"]);
-    const answer = (key: string): EngineLine | undefined => line(eq.has(key) ? "a ≡ b" : "a ≢ b");
-    expect(settleSecondChance(plan, answer)).toBe(true);
-    expect(settleSecondChance(plan, (key) => (key === "0~1" ? line("a ≡ b") : line("(inconclusivo)")))).toBe(false);
-    // Conjuntos de tamanhos diferentes não chegam a perguntar.
-    expect(secondChance("{a; b}", "{c}")).toBeNull();
-  });
-});
-
 describe("a causa da divergência", () => {
   const cell = (esperado: { tipo: "valor"; valor: string } | null, unicode = "1") =>
     ({ papel: "calculo", latex: unicode, unicode, esperado, origem: "" }) as const;
@@ -257,7 +194,7 @@ describe("a causa da divergência", () => {
   });
 
   it("sugere motor nas lacunas conhecidas e transcrição no número ambíguo", () => {
-    const base = { verdict: "falhou", comparison: null, ambiguousNumbers: [], line: null } as const;
+    const base = { verdict: "falhou", comparison: null, ambiguousNumbers: [], unreadable: false } as const;
     expect(
       suggestCause({ ...base, cell: cell(null), unicode: "1", output: "", ambiguousNumbers: ["3.14"] })?.cause,
     ).toBe("TRANSCRICAO");
@@ -284,13 +221,13 @@ describe("a causa da divergência", () => {
         cell: cell({ tipo: "valor", valor: "7/9" }, "0,777…"),
         unicode: "0,777…",
         output: "0,777…",
-        line: { erro: false, estado: "inválida (…)" },
+        unreadable: true,
       })?.cause,
     ).toBe("MOTOR");
   });
 
   it("não sugere nada para um erro comum, nem para quem passou", () => {
-    const base = { comparison: null, ambiguousNumbers: [], line: null, unicode: "1 + 1", output: "3" } as const;
+    const base = { comparison: null, ambiguousNumbers: [], unreadable: false, unicode: "1 + 1", output: "3" } as const;
     expect(suggestCause({ ...base, verdict: "falhou", cell: cell({ tipo: "valor", valor: "2" }) })).toBeNull();
     expect(suggestCause({ ...base, verdict: "ok", cell: cell(null) })).toBeNull();
   });

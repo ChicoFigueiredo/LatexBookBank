@@ -1,6 +1,5 @@
 import type { CalcCell } from "./cell";
-import type { EngineLine } from "./engine";
-import type { Verdict } from "./comparison";
+import type { Verdict } from "./engine";
 
 /**
  * A Causa da divergência (CONTEXT.md): o motivo, marcado por uma pessoa, de uma célula não bater com
@@ -30,10 +29,11 @@ export interface SuggestionInput {
   readonly unicode: string;
   /** A Saída do motor. */
   readonly output: string;
-  /** A comparação `equivalentes(…)` que o motor devolveu, quando houve. */
+  /** A igualdade que o motor decidiu (`igualdade_motor`), quando houve. */
   readonly comparison: string | null;
   readonly ambiguousNumbers: readonly string[];
-  readonly line: Pick<EngineLine, "erro" | "estado"> | null;
+  /** O motor não leu a fórmula (a Saída é um erro ou `inválida (…)`). */
+  readonly unreadable: boolean;
 }
 
 export interface Suggestion {
@@ -74,7 +74,7 @@ export function suggestCause(input: SuggestionInput): Suggestion | null {
     return { cause: "MOTOR", note: "EDO: a constante do livro tem outro nome (C × C1)" };
   }
 
-  if (REPEATING_DECIMAL.test(input.unicode) && (input.line === null || input.line.erro || input.line.estado.startsWith("inválida"))) {
+  if (REPEATING_DECIMAL.test(input.unicode) && input.unreadable) {
     return { cause: "MOTOR", note: "o motor ainda não lê dízima periódica" };
   }
   return null;

@@ -1,10 +1,8 @@
 import { isCalc, isFigure, type CalcCell, type ItemCells, type MathCell } from "../domain/cell";
 import { levelOf, suggestCause } from "../domain/cause";
-import type { Verdict } from "../domain/comparison";
-import type { MathEngine } from "../domain/engine";
+import type { ConferCell, EngineResult, MathEngine, Verdict } from "../domain/engine";
 import { buildItems, type BuiltItem, type MathItem } from "../domain/item";
-import { convertNumbers, type NumericConvention } from "../domain/numeric-convention";
-import { judgeCells, type CellJudgment, type PreparedCell } from "./judge-cells";
+import { convertNumbers, profileOf, type NumericConvention } from "../domain/numeric-convention";
 import type {
   CellRecord,
   CellTranscriber,
@@ -15,8 +13,9 @@ import type {
 
 /**
  * A Conferência do Math Derive em lote (ADR 0018): monta o item de cada trecho de teoria e de cada
- * questão, pede as células à IA local, traduz os números pela Convenção numérica do livro, roda no
- * motor, compara com a resposta do livro e grava.
+ * questão, pede as células à IA local, tira o separador de milhar pela Convenção numérica do livro
+ * (que também escolhe o perfil do motor), manda ao motor e grava o veredito dele. O app não compara a
+ * Saída com a resposta: quem decide é a Conferência do Math Derive.
  *
  * Células Conferidas, e só elas: a Saída bateu, ninguém olhou. Confirmar é de uma pessoa (a fase 2).
  */
@@ -108,6 +107,16 @@ export function batchesOf(
   return batches;
 }
 
+/** Uma célula de cálculo pronta para o motor: os números já pela Convenção numérica do livro. */
+interface PreparedCell {
+  readonly chave: string;
+  readonly cell: CalcCell;
+  readonly unicode: string;
+  readonly latex: string;
+  /** Números que a convenção do livro não explica: a célula não vai ao motor. */
+  readonly ambiguous: readonly string[];
+}
+
 function prepare(
   chave: string,
   cell: CalcCell,
@@ -143,7 +152,6 @@ function prepare(
     cell: converted,
     unicode: unicode.text,
     latex: latex.text,
-    expectedSource: expectedConverted ? expectedConverted.text : null,
     ambiguous: [...new Set(ambiguous)],
   };
 }
@@ -239,14 +247,35 @@ export async function conferPublication(deps: ConferDeps, options: ConferOptions
       });
     }
 
+    // O motor decide o veredito. Célula com número ambíguo nem vai: é divergência de transcrição.
+    const toEngine: ConferCell[] = slots.flatMap((slot): ConferCell[] => {
+      if (slot.prepared !== null) {
+        if (slot.prepared.ambiguous.length > 0) return [];
+        const calcCell = slot.prepared.cell;
+        return [
+          {
+            tipo: "calculo",
+            chave: slot.chave,
+            item: slot.built.item.id,
+            fonte: slot.prepared.unicode,
+            latex: slot.prepared.latex,
+            esperado: calcCell.esperado,
+            livro_suspeito: calcCell.suspeita !== undefined,
+            suspeita: calcCell.suspeita ?? null,
+          },
+        ];
+      }
+      if (isFigure(slot.cell)) return [{ ...slot.cell, tipo: "figura", chave: slot.chave, papel: slot.cell.papel }];
+      return [];
+    });
     const started = Date.now();
-    const judged = await judgeCells(
-      deps.engine,
+    const judged: ReadonlyMap<string, EngineResult> = await deps.engine.confer(
       `${publication.title} — capítulo ${chapter}`,
-      slots.flatMap((s) => (s.prepared ? [s.prepared] : [])),
+      profileOf(publication.convention),
+      toEngine,
     );
     engineMs += Date.now() - started;
-    log(`motor: capítulo ${chapter}, ${judged.size} células de cálculo em ${((Date.now() - started) / 1000).toFixed(1)} s`);
+    log(`motor: capítulo ${chapter}, ${judged.size} células em ${((Date.now() - started) / 1000).toFixed(1)} s`);
 
     const bySlotItem = new Map<string, Slot[]>();
     for (const slot of slots) bySlotItem.set(slot.built.item.id, [...(bySlotItem.get(slot.built.item.id) ?? []), slot]);
@@ -256,22 +285,26 @@ export async function conferPublication(deps: ConferDeps, options: ConferOptions
       const previousItem = previous.get(first.nodeId);
       const sameItem = previousItem !== undefined && previousItem.itemHash === first.item.hash;
       const records: CellRecord[] = itemSlots.map((slot) => {
-        const judgment: CellJudgment | undefined = slot.prepared ? judged.get(slot.chave) : undefined;
+        const judgment: EngineResult | undefined = judged.get(slot.chave);
         const calc = slot.prepared;
         const carried = sameItem
           ? previousItem.cells.find((p) => p.position === slot.position && p.cellJson === JSON.stringify(slot.cell))
           : undefined;
-        const verdict: Verdict | null = calc ? (judgment?.verdict ?? "falhou") : isFigure(slot.cell) ? "figura" : null;
+        const verdict: Verdict | null = calc
+          ? (judgment?.veredito ?? "falhou")
+          : isFigure(slot.cell)
+            ? (judgment?.veredito ?? "figura")
+            : null;
         const suggestion =
-          calc && judgment
+          calc !== null
             ? suggestCause({
-                verdict: judgment.verdict,
+                verdict: verdict ?? "falhou",
                 cell: calc.cell,
                 unicode: calc.unicode,
-                output: judgment.unicodeOutput ?? "",
-                comparison: judgment.comparison,
+                output: judgment?.saida_unicode ?? "",
+                comparison: judgment?.igualdade_motor ?? null,
                 ambiguousNumbers: calc.ambiguous,
-                line: judgment.line,
+                unreadable: /^(Erro|inválida)/.test(judgment?.saida_unicode ?? ""),
               })
             : null;
         if (calc) {
@@ -282,11 +315,11 @@ export async function conferPublication(deps: ConferDeps, options: ConferOptions
             itemId,
             role: slot.cell.papel,
             verdict,
-            parity: judgment?.parity ?? null,
+            parity: judgment?.paridade ?? null,
             unicode: calc.unicode,
             esperado: calc.cell.esperado ? JSON.stringify(calc.cell.esperado) : null,
-            output: judgment?.unicodeOutput ?? null,
-            comparison: judgment?.comparison ?? null,
+            output: judgment?.saida_unicode ?? null,
+            comparison: judgment?.igualdade_motor ?? null,
             suggestedCause: suggestion?.cause ?? null,
             origin: calc.cell.origem,
           });
@@ -303,14 +336,14 @@ export async function conferPublication(deps: ConferDeps, options: ConferOptions
           engineLatex: calc?.latex ?? null,
           expectedJson: calc?.cell.esperado ? JSON.stringify(calc.cell.esperado) : null,
           verdict,
-          unicodeOutput: judgment?.unicodeOutput ?? null,
-          latexOutput: judgment?.latexOutput ?? null,
-          unicodeSeal: judgment?.unicodeSeal ?? null,
-          latexSeal: judgment?.latexSeal ?? null,
-          parity: judgment?.parity ?? null,
-          notes: judgment?.notes ?? [],
+          unicodeOutput: judgment?.saida_unicode ?? null,
+          latexOutput: judgment?.saida_latex ?? null,
+          unicodeSeal: judgment?.selo_unicode ?? null,
+          latexSeal: judgment?.selo_latex ?? null,
+          parity: judgment?.paridade ?? null,
+          notes: judgment?.notas ?? [],
           suspicion: calc?.cell.suspeita ?? null,
-          comparison: judgment?.comparison ?? null,
+          comparison: judgment?.igualdade_motor ?? null,
           level: levelOf(verdict, confirmedBy),
           suggestedCause: suggestion?.cause ?? null,
           carried: carried

@@ -9,7 +9,7 @@ import type {
   ItemRecord,
   PreviousItem,
 } from "@modules/math-derive/application/ports";
-import type { EngineCell, EngineLine, MathEngine } from "@modules/math-derive/domain/engine";
+import type { ConferCell, EngineProfile, EngineResult, MathEngine } from "@modules/math-derive/domain/engine";
 import type { BuiltItem, MathItem, TreeRow } from "@modules/math-derive/domain/item";
 
 describe("a trava do lote", () => {
@@ -45,38 +45,46 @@ describe("os lotes da IA", () => {
   });
 });
 
-/** Um motor de mentira: números e contas simples, selos de igualdade e de V/F. */
+/** Um motor de mentira: soma de inteiros, `<`, e o veredito pela igualdade do texto com o esperado. */
 class FakeEngine implements MathEngine {
-  readonly runs: string[][] = [];
+  readonly runs: ConferCell[][] = [];
+  profiles: string[] = [];
   async version(): Promise<string> {
     return "fake@1";
   }
-  async run(_title: string, cells: readonly EngineCell[]): Promise<ReadonlyMap<string, EngineLine>> {
-    this.runs.push(cells.map((c) => c.fonte));
-    const out = new Map<string, EngineLine>();
+  async confer(
+    _title: string,
+    profile: EngineProfile,
+    cells: readonly ConferCell[],
+  ): Promise<ReadonlyMap<string, EngineResult>> {
+    this.runs.push([...cells]);
+    this.profiles.push(profile);
+    const out = new Map<string, EngineResult>();
     for (const c of cells) {
-      const natural = this.evaluate(c.fonte);
-      const sealed = /^(V|F)$/.exec(natural.slice(-2, -1));
-      out.set(c.chave, {
-        chave: c.chave,
-        fonte: c.fonte,
-        estado: "atualizada",
-        natural,
-        latex: natural,
-        selo: natural.endsWith("[V]") ? "V" : natural.endsWith("[F]") ? "F" : null,
-        erro: false,
-        notas: sealed ? [] : [],
-      });
+      if (c.tipo === "figura") {
+        out.set(c.chave, this.result(c.chave, { veredito: "figura", saida_unicode: "figura" }));
+        continue;
+      }
+      const sum = /^(\d+) \+ (\d+)$/.exec(c.fonte);
+      const natural = sum ? String(Number(sum[1]) + Number(sum[2])) : c.fonte === "1 < 2" ? "1 < 2   [V]" : c.fonte;
+      const esperado = c.esperado;
+      const matches =
+        esperado === null
+          ? null
+          : esperado.tipo === "verdade"
+            ? natural.endsWith(`[${esperado.valor}]`)
+            : "valor" in esperado && natural === esperado.valor;
+      const veredito = matches === null ? "sem_gabarito" : matches ? "ok" : c.livro_suspeito ? "gabarito_suspeito" : "falhou";
+      out.set(c.chave, this.result(c.chave, { veredito, saida_unicode: natural, saida_latex: natural, paridade: true }));
     }
     return out;
   }
-  private evaluate(fonte: string): string {
-    const sum = /^(\d+) \+ (\d+)$/.exec(fonte);
-    if (sum) return String(Number(sum[1]) + Number(sum[2]));
-    const cmp = /^\((.*)\) = \((.*)\)$/.exec(fonte);
-    if (cmp) return `${cmp[1]} = ${cmp[2]}   [${cmp[1] === cmp[2] ? "V" : "F"}]`;
-    if (fonte === "1 < 2") return "1 < 2   [V]";
-    return fonte;
+  private result(chave: string, extra: Partial<EngineResult>): EngineResult {
+    return {
+      chave, item: chave.split("#")[0] as string, unicode: null, latex: null, esperado: null, gabarito_motor: null,
+      selo_unicode: null, selo_latex: null, saida_unicode: null, saida_latex: null, notas: [],
+      veredito: "falhou", paridade: null, suspeita: null, ...extra,
+    };
   }
 }
 
@@ -147,8 +155,9 @@ describe("a Conferência em lote", () => {
 
     expect(report.items).toBe(4);
     expect(report.byVerdict).toMatchObject({ ok: 2, gabarito_suspeito: 1, falhou: 1 });
-    // O número do Larson (2.5 e 10,000) foi traduzido por código antes de ir ao motor.
-    expect(engine.runs[0]).toContain("2,5 + 10000");
+    // O Larson é ponto decimal: o perfil do motor muda, e o milhar (10,000) sai por código.
+    expect(engine.profiles).toEqual(["en-US-highschool"]);
+    expect(engine.runs[0]?.map((c) => (c.tipo === "calculo" ? c.fonte : ""))).toContain("2.5 + 10000");
     expect(store.saved).toHaveLength(4);
 
     const bySlot = (id: string): readonly CellRecord[] => (store.saved.find((s) => s.item.id === id) as ItemRecord).cells;
@@ -166,8 +175,7 @@ describe("a Conferência em lote", () => {
       { publicationId: "p1", save: false },
     );
     expect(report.details[0]).toMatchObject({ verdict: "falhou", suggestedCause: "TRANSCRICAO" });
-    expect(engine.runs.flat()).not.toContain("3,14 + 1");
-    expect(engine.runs.flat()).not.toContain("3,14 + 1");
+    expect(engine.runs.flat()).toEqual([]);
   });
 
   it("não grava no modo de simulação", async () => {
@@ -219,10 +227,10 @@ describe("a Conferência em lote", () => {
       events.push("ia");
       return original(items);
     };
-    const run = engine.run.bind(engine);
-    engine.run = async (title, c) => {
+    const run = engine.confer.bind(engine);
+    engine.confer = async (title, profile, c) => {
       events.push("motor");
-      return run(title, c);
+      return run(title, profile, c);
     };
     await conferPublication({ store: new FakeStore(rows), transcriber, engine, lease }, { publicationId: "p1", save: false });
     expect(events.indexOf("devolve")).toBeLessThan(events.indexOf("motor"));

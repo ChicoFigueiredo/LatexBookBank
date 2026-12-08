@@ -1,6 +1,6 @@
 import type { MathCell, ParsedCells } from "../domain/cell";
 import type { Cause, CellLevel } from "../domain/cause";
-import type { Verdict } from "../domain/comparison";
+import type { Verdict } from "../domain/engine";
 import type { MathItem, TreeRow } from "../domain/item";
 import type { NumericConvention } from "../domain/numeric-convention";
 
