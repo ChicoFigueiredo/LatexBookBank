@@ -55,6 +55,17 @@ describe("os símbolos da fonte de matemática", () => {
     expect(decode(20003)).toBe("⊕");
   });
 
+  it("as fontes de símbolos do Spiegel (WWPI, Rads) traduzem o que foi visto e deixam o resto ilegível", () => {
+    expect(decodeSchaumText("ABCDEF+WWPI04", "<")).toBe("∪");
+    expect(decodeSchaumText("ABCDEF+WWPI04", ">")).toBe("∩");
+    expect(decodeSchaumText("ABCDEF+WWPI14", ">")).toBe("/");
+    expect(decodeSchaumText("ABCDEF+Rads", "2")).toBe("√");
+    expect(decodeSchaumText("ABCDEF+Grk", "x")).toBe("χ");
+    expect(decodeSchaumText("ABCDEF+WWPI10", "r")).toBe("");
+    expect(decodeSchaumText("ABCDEF+PBB", "a")).toBe("");
+    expect(decodeSchaumText("ABCDEF+Times-Roman", "abc")).toBeNull();
+  });
+
   it("todo símbolo que o decodificador escreve o pdflatex aceita", () => {
     for (const symbol of SCHAUM_SYMBOLS) {
       expect(escapeLatexText(symbol), symbol).not.toContain("�");

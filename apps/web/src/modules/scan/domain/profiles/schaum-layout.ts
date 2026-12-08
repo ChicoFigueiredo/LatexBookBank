@@ -38,7 +38,7 @@ export interface SchaumPage {
   /** Os desenhos de verdade da página (gráficos, diagramas), sem filetes. */
   readonly drawings: readonly Rect[];
   /** A abertura do capítulo: número, título e o retângulo do que a página mostra de capa. */
-  readonly opening: { readonly number: number; readonly title: string; readonly rect: Rect } | null;
+  readonly opening: { readonly number: number; readonly title: string; readonly rect: Rect; /** Os outros números que a página imprime em "CHAPTER n" (o Spiegel imprime o 10 como 12 num deles). */ readonly alternatives: readonly number[] } | null;
 }
 
 const rectOf = (spans: readonly TextSpan[]): Rect => ({
@@ -65,7 +65,10 @@ export function readSchaumPage(page: PageModel): SchaumPage {
       .map((s) => s.text.trim())
       .join(" ");
     const parts = all.filter((s) => s.size >= 18 && s.baseline < label.baseline + 150);
-    opening = { number: Number.parseInt(digits, 10), title, rect: rectOf(parts) };
+    const alternatives = all
+      .filter((s) => s.size >= 18 && /^CHAPTER\s*\d+$/i.test(s.text.trim()))
+      .map((s) => Number.parseInt(/(\d+)/.exec(s.text)![1]!, 10));
+    opening = { number: Number.parseInt(digits, 10), title, rect: rectOf(parts), alternatives };
   }
   // O que fica depois do bloco do título é corpo; o título e o número não são.
   const spans = opening ? body.filter((s) => s.size < 18) : body;

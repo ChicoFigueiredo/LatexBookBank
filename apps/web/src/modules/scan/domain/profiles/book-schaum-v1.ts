@@ -555,7 +555,12 @@ export function buildItems(source: readonly PageModel[]): DraftItem[] {
 
   for (const page of pages) {
     const read = reads.get(page.pageNumber)!;
-    if (read.opening) openChapter(page.pageNumber, read.opening.number, read.opening.title, read.opening.rect);
+    if (read.opening) {
+      // O livro às vezes imprime o número errado ("CHAPTER 12" na abertura do 10): vale o que continua a sequência.
+      const next = chapter === null ? null : chapter.number + 1;
+      const number = next !== null && read.opening.number !== next && read.opening.alternatives.includes(next) ? next : read.opening.number;
+      openChapter(page.pageNumber, number, read.opening.title, read.opening.rect);
+    }
     if (chapter === null) continue;
 
     const { figures, hidden } = figuresOf(page, read);
