@@ -41,7 +41,7 @@ import { RodadaLivroEngine } from "../src/modules/math-derive/infrastructure/rod
  *
  *     --capitulo N        só o capítulo N do livro (1 = "I"); sem ele, o livro inteiro
  *     --ia openrouter|anthropic|ollama  qual IA monta as células (padrão: MATH_DERIVE_AI, depois openrouter)
- *     --modelo M          o modelo (openrouter: padrão deepseek/deepseek-v4.1-flash-1017; anthropic:
+ *     --modelo M          o modelo (openrouter: padrão z-ai/glm-5.3-flash; anthropic:
  *                         claude-haiku-5-5; ollama: MATH_DERIVE_MODEL, depois AI_MODEL)
  *     --esforco low|medium   a profundidade do pensamento do Haiku (padrão: MATH_DERIVE_EFFORT, depois medium)
  *     --enviar-lote       manda os pedidos que o cache não tem pela Message Batches API (50% mais barata)

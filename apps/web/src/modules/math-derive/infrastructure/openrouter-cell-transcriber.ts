@@ -25,7 +25,7 @@ import { readCache, writeCache } from "./transcription-cache";
  */
 
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
-export const DEFAULT_OPENROUTER_MODEL = "deepseek/deepseek-v4.1-flash-1017";
+export const DEFAULT_OPENROUTER_MODEL = "z-ai/glm-5.3-flash";
 
 export interface OpenRouterTranscriberOptions {
   readonly apiKey: string;
