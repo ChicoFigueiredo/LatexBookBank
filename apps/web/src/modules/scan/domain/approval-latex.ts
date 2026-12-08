@@ -10,6 +10,7 @@ import { isGeometriaBook, readingProblem, trimAnswer, trimInvention, type Readin
 import { contentReadingProblem, digitalLatexProblem, isDigitalBook, questionReadingProblem, unsupportedChar, withoutAxisLabels, withoutUnsupported } from "./digital-capture-guard";
 import { latexProblem, segmentProblem } from "./latex-guard";
 import { withoutInventedTail, withoutModelChatter } from "./recognition-drift";
+import { labelsOut } from "./profiles/book-schaum-v1";
 import { VISION_CLOSE, VISION_OPEN } from "./resolution-layout";
 import type { ScanItem } from "./scan-item";
 
@@ -324,6 +325,16 @@ const asDisplay = (latex: string): string => {
   return alone ? `\\[ ${alone[1]!.trim()} \\]` : latex;
 };
 
+/**
+ * Nos *Schaum's Outline* a leitura da visão traz os rótulos "(a)", "(b)" no meio da frase; o divisor de subquestões só os
+ * reconhece soltos no começo da linha. O enunciado (até a linha "Solution") ganha a mesma quebra que o perfil faz no texto
+ * da camada.
+ */
+function statementLabelsOut(latex: string): string {
+  const cut = latex.indexOf("\nSolution\n");
+  return cut < 0 ? labelsOut(latex) : labelsOut(latex.slice(0, cut)) + latex.slice(cut);
+}
+
 /** As aspas retas do modelo ("little") são atalho do babel em português e quebram a compilação: viram aspas de LaTeX. */
 const straightQuotes = (latex: string): string => latex.replace(/"([^"\n]{1,80})"/g, "``$1''").replace(/"/g, "''");
 
@@ -370,8 +381,8 @@ export function composeSegments(item: ScanItem): { readonly latex: string; reado
     return kinds[index] === "display" ? asDisplay(cleaned) : cleaned;
   });
   if (missing > 0) problems.push(`${missing} faixa(s) sem leitura da visão: ficou o texto da camada ou a marca \\fbox{?}`);
-  const latex = template.replace(new RegExp(`${VISION_OPEN}(\\d+)${VISION_CLOSE}`, "g"), (_, index: string) => pieces[Number(index)] ?? "");
-  return { latex, problems };
+  const joined = template.replace(new RegExp(`${VISION_OPEN}(\\d+)${VISION_CLOSE}`, "g"), (_, index: string) => pieces[Number(index)] ?? "");
+  return { latex: item.kind === "QUESTION" && item.metadata["segmentPrompt"] === "schaum-formula" ? statementLabelsOut(joined) : joined, problems };
 }
 
 /**
