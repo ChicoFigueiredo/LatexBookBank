@@ -483,6 +483,13 @@ const SPANISH_WORDS = [
 const wholeSpans = (spans: readonly TextSpan[]): MathSpan[] =>
   spans.filter((s) => s.text.trim() !== "").map((s) => ({ text: s.text.replace(/[\u0000-\u001f]/g, ""), x0: s.x0, x1: s.x1, baseline: s.baseline, size: s.size, prose: false }));
 
+/** A língua do livro para a leitura da conta: as palavras curtas que não são variável e as letras de ligação. */
+export interface BandLanguage {
+  readonly words: readonly string[];
+  readonly linking: string;
+}
+const SPANISH: BandLanguage = { words: SPANISH_WORDS, linking: "yu" };
+
 export interface Rendered {
   /** O texto exato da camada, sem o LaTeX. */
   readonly plain: string;
@@ -547,7 +554,7 @@ export function escapeTex(text: string): string {
 }
 
 /** Renderiza uma faixa: com o "R." fora, a conta pela geometria (`composeMath`) e o texto exato. */
-export function renderBand(band: Band, pieces: readonly Graphic[], broken: readonly string[] = []): Rendered {
+export function renderBand(band: Band, pieces: readonly Graphic[], broken: readonly string[] = [], language: BandLanguage = SPANISH): Rendered {
   if (band.spans.some(isBrace)) return renderSystem(band, pieces);
   const mark = band.spans.find((s) => isBold(s) && s.text.trim() === "R.");
   let spans = band.spans.filter((s) => s !== mark);
@@ -613,7 +620,7 @@ export function renderBand(band: Band, pieces: readonly Graphic[], broken: reado
       minuses.push({ text: "−", x0: g.x0, x1: g.x1, baseline: g.y0 + 0.26 * size, size, prose: false });
     } else mathBars.push({ x0: g.x0, x1: g.x1, y: (g.y0 + g.y1) / 2 });
   }
-  const composed = composeMath([...wholeSpans(spans), ...minuses], mathBars, { boxes: signs, lexicon: true, words: [...SPANISH_WORDS, ...broken], linking: "yu" });
+  const composed = composeMath([...wholeSpans(spans), ...minuses], mathBars, { boxes: signs, lexicon: true, words: [...language.words, ...broken], linking: language.linking });
   // O traço que não é fração nem raiz (a linha da soma armada, a chave da divisão): a leitura em `\overline` seria falsa.
   if (composed && composed.latex.includes("\\overline")) {
     return { plain: unditto(plainRaw) + hyphen, latex: null, onlyMath: false, failed: true, reason: "overline", result: mark !== undefined };
@@ -648,6 +655,10 @@ export function renderBand(band: Band, pieces: readonly Graphic[], broken: reado
  * numerais miúdos) que a conta leu como índice: a visão lê o recorte, e a camada não inventa.
  */
 function suspiciousScripts(math: string): boolean {
+  // Expoente ou índice que sobrou só com o sinal ("e^{- }"): a fração miúda do expoente perdeu os numerais.
+  if (/[\^_]\{\s*[-−+]?\s*\}/.test(math)) return true;
+  // Dois expoentes (ou índices) seguidos na mesma base ("e^{x}^{3}"): o TeX pára com "Double superscript".
+  if (/\^\{[^{}]*\}\s*\^|_\{[^{}]*\}\s*_/.test(math)) return true;
   return /\^\{[^{}]*\}_\{|_\{[^{}]*\}\^\{|_\{\s*-|\{-\s*-|(?<![\p{L}\d)\]}])_\{|\\sqrt\[(?:\p{L}\d|\d\p{L})[^\]]*\]/u.test(math);
 }
 
@@ -694,7 +705,14 @@ export function firstWordOf(band: Band): string[] {
 export function joinText(pieces: readonly string[]): string {
   let text = "";
   for (const piece of pieces.map((p) => p.trim()).filter((p) => p !== "")) {
-    if (/[\p{L}]-$/u.test(text) && /^\p{Ll}/u.test(piece)) text = text.slice(0, -1) + piece;
+    // A palavra que a matemática da linha de baixo leva pela metade ("possibilida-" + "$des.$"): o resto da palavra volta
+    // para o texto, e o que sobra continua em matemática.
+    const split = /[\p{L}]-$/u.test(text) ? /^\$(\p{Ll}{2,})(.*)$/su.exec(piece) : null;
+    if (split) {
+      const rest = split[2] ?? "";
+      text = text.slice(0, -1) + split[1] + (rest.startsWith("$") ? rest.slice(1) : `$${rest}`);
+    }
+    else if (/[\p{L}]-$/u.test(text) && /^\p{Ll}/u.test(piece)) text = text.slice(0, -1) + piece;
     else text = text === "" ? piece : `${text} ${piece}`;
   }
   return text;

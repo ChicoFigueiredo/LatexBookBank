@@ -38,6 +38,8 @@ export interface AnthropicTranscriberOptions {
   readonly effort: Effort;
   readonly instructions: string;
   readonly cacheDir: string | null;
+  /** Só lê o cache em disco: faltando a resposta, falha em vez de chamar a IA (exportar a revisão). */
+  readonly cacheOnly?: boolean;
   readonly maxTokens?: number;
 }
 
@@ -92,6 +94,10 @@ export class AnthropicCellTranscriber implements CellTranscriber {
       if (hit !== null) {
         return { parsed: parseItemCells(hit.response, request.ids), cached: true, elapsedMs: hit.elapsedMs, usage: hit.usage };
       }
+    }
+
+    if (this.options.cacheOnly) {
+      throw new Error(`Sem resposta no cache para ${request.ids.join(", ")} (${request.key.slice(0, 12)}): a IA não foi chamada`);
     }
 
     const started = Date.now();
