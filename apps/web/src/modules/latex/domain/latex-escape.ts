@@ -117,6 +117,16 @@ export const UNICODE_MATH: Readonly<Record<string, string>> = {
   // O pdflatex não aceita estes no texto ("Unicode character √ not set up"): a camada de texto do
   // *Fundamentos* entrega a raiz, o ponto de produto, o perpendicular e as letras gregas soltos.
   "√": "\\surd",
+  // O primo e as derivadas parciais que a camada do Larson entrega soltos ("f′(c)", "∂f/∂x", "∇", "〈a, b〉").
+  "′": "'",
+  "″": "''",
+  "‴": "'''",
+  "∂": "\\partial",
+  "∇": "\\nabla",
+  "∆": "\\Delta",
+  "〈": "\\langle",
+  "〉": "\\rangle",
+  "ϵ": "\\epsilon",
   "⋅": "\\cdot",
   "⊥": "\\perp",
   α: "\\alpha",

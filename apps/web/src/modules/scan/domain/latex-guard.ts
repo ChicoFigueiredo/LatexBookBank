@@ -33,7 +33,7 @@ const MATH_ONLY = words(`
   varsigma tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega
   mathbb mathcal mathrm mathbf mathit mathsf mathscr operatorname overline overrightarrow overleftarrow overleftrightarrow widehat widetilde hat bar vec tilde dot ddot
   left right big Big bigg Bigg binom stackrel overset underset displaystyle textstyle scriptstyle limits nolimits substack
-  sin cos tan cot sec csc log ln exp max min sup inf det gcd deg arg lg Pr mod bmod pmod
+  sin cos tan cot sec csc log ln exp max min sup inf det gcd deg arg lg Pr mod bmod pmod sinh cosh tanh coth iint iiint
   sen tg cotg cossec cosec arcsen arctg arccotg arcsin arccos arctan senh tgh cotgh mdc mmc
   cancel xcancel bcancel colorcancel boxed phantom prime surd
 `);

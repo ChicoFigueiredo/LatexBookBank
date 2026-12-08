@@ -11,7 +11,11 @@ import { glueNumbers, plainWords, readLarsonPage } from "@modules/scan/domain/pr
 import type { ResolvedBook } from "@modules/scan/domain/resolution-approval-plan";
 import type { ScanItem } from "@modules/scan/domain/scan-item";
 import { buildProposal } from "@modules/scan/domain/structure";
-import { isDigitalBook } from "@modules/scan/domain/digital-capture-guard";
+import { isDigitalBook, withoutAxisLabels } from "@modules/scan/domain/digital-capture-guard";
+import { guardDigital, modelLatex } from "@modules/scan/domain/approval-latex";
+import { withoutModelChatter } from "@modules/scan/domain/recognition-drift";
+import { instructionCovers } from "@modules/scan/domain/profiles/book-larson-calculo-v1";
+import { escapeLatexText } from "@modules/latex/domain/latex-escape";
 import { visionPromptFor } from "@modules/scan/domain/vision-prompts";
 
 /**
@@ -145,5 +149,72 @@ describe("a palavra em itálico", () => {
   it("sai do modo matemático, e a conta e as funções ficam", () => {
     expect(plainWords("simétrica respecto al $eje$ y con el $fin$, $f(x)$ y $x$")).toBe("simétrica respecto al eje y con el fin, $f(x)$ y $x$");
     expect(plainWords("$sen$ y $lím$ y $uso.$")).toBe("$sen$ y $lím$ y uso.");
+  });
+});
+
+describe("o que a revisão do Haiku achou no Larson (2026-12-08)", () => {
+  it("a caixa '¿CÓMO LO VE?' com o número da lupa na frente vira o item que falta, e não cola no vizinho", () => {
+    const items = buildProposal([...pagesOf("tomo1_exercicios", [58]), ...pagesOf("tomo1_cajas", [131, 132])], book).items;
+    const sixtyNine = items.find((item) => item.key === "QUESTION:2.2:69");
+    expect(sixtyNine?.text).not.toMatch(/MO LO VE|79\.79/);
+    const next = items.find((item) => item.key === "QUESTION:2.2:70");
+    expect(next?.text).toMatch(/Utilice la gráfica para responder/);
+    expect(next?.metadata["instruction"] ?? "").toBe("");
+  });
+
+  it("a instrução de outro grupo não vai para o item que tem título próprio", () => {
+    expect(instructionCovers("Encontrar un valorEn los ejercicios 63 a 68, encuentre unak tal que", 69)).toBe(false);
+    expect(instructionCovers("En los ejercicios 63 a 68, encuentre k", 65)).toBe(true);
+    expect(instructionCovers("En los ejercicios 1 y 2, calcule la pendiente", 2)).toBe(true);
+    expect(instructionCovers("En los ejercicios 1 y 2, calcule la pendiente", 3)).toBe(false);
+    expect(instructionCovers("Simplifique cada expresión.", 5)).toBe(true);
+    const items = buildProposal([...pagesOf("tomo1_exercicios", [58]), ...pagesOf("tomo1_cajas", [131, 132])], book).items;
+    expect(String(items.find((item) => item.key === "QUESTION:2.2:69")?.metadata["instruction"] ?? "")).not.toContain("63 a 68");
+  });
+
+  it("as colunas não se misturam na instrução (página 369)", () => {
+    const items = buildProposal([...pagesOf("tomo1_exercicios", [58]), ...pagesOf("tomo1_cajas", [369])], book).items.filter((item) => item.kind === "QUESTION");
+    expect(items.length).toBeGreaterThan(20);
+    for (const item of items) expect(String(item.metadata["instruction"] ?? "")).not.toMatch(/En los[A-ZÁÉÍÓÚ]/);
+  });
+
+  it("tira a conversa do modelo depois da leitura, e deixa a leitura que é só conversa", () => {
+    const read = "72. $y = \\frac{1}{x}$\n\nA imagem fornecida não contém o item de número 72. Por favor, envie a imagem correta.";
+    expect(withoutModelChatter(read)).toBe("72. $y = \\frac{1}{x}$");
+    expect(withoutModelChatter("44. $x$\n\nSinto muito, mas a imagem fornecida não contém o item.")).toBe("44. $x$");
+    const only = "Como a imagem fornecida não contém o item de número 66, não é possível transcrever.";
+    expect(withoutModelChatter(only)).toBe(only);
+  });
+
+  it("tira os rótulos dos eixos que a camada deixa no fim do enunciado", () => {
+    expect(withoutAxisLabels("para determinar el intervalo. y x 2 4 6 8 10 2")).toBe("para determinar el intervalo.");
+    expect(withoutAxisLabels("Obtener pendiente y x y 1 2")).toBe("Obtener pendiente");
+    expect(withoutAxisLabels("Calcule el límite de f en x 2")).toBe("Calcule el límite de f en x 2");
+  });
+
+  it("a resposta com função e símbolo sem cifrão ganha a matemática", () => {
+    expect(modelLatex("\\ln|\\sec x + \\tan x| - \\operatorname{sen} x")).toMatch(/^\\\[.*\\\]$/);
+    expect(modelLatex("\\mathbf{v} = \\langle 1, 2 \\rangle")).toMatch(/^\\\[/);
+    expect(modelLatex("Demostraciones")).toBe("Demostraciones");
+  });
+
+  it("o colchete duplo da parte inteira sai sem o stmaryrd", () => {
+    expect(modelLatex("$\\llbracket x \\rrbracket$")).toBe("$[\\![ x ]\\!]$");
+  });
+
+  it("o primo e a derivada parcial da camada viram símbolo, e não a caixa de símbolo perdido", () => {
+    expect(escapeLatexText("f′(c) = 0 y ∂f/∂x")).toBe("f$'$(c) = 0 y $\\partial$f/$\\partial$x");
+  });
+
+  it("a trava guarda a leitura certa quando só a conversa a derrubava, e o enunciado não leva os eixos", () => {
+    const base = { kind: "QUESTION", number: "72", metadata: { digitalGuard: 1 }, reviewedText: null, reviewedLatex: null, latex: null } as unknown as ScanItem;
+    const kept = guardDigital({
+      ...base,
+      text: "72. 2 y cos x, , 2 (1)/(x) 2 2",
+      mathResult: { latex: "72. $y = \\frac{1}{x} + \\sqrt{\\cos x}$\n\nA imagem fornecida não contém o item de número 72. Ela mostra apenas partes dos itens 73 e 74." },
+    } as unknown as ScanItem);
+    expect(kept.item.mathResult).not.toBeNull();
+    const fallback = guardDigital({ ...base, text: "1. Obtener pendiente. y x y 1 2", mathResult: null } as unknown as ScanItem);
+    expect(fallback.item.text).toBe("1. Obtener pendiente.");
   });
 });

@@ -125,8 +125,25 @@ const boldRatio = (spans: readonly TextSpan[]): number => {
 
 const LEAD_MARKER = /^(\d{1,3})\.(?:\s|$)/;
 const SUB_MARKER = /^\(?[a-z]\)\s/;
-const BOILERPLATE = /^(?:Consulte (?:CalcChat|LarsonCalculus)|con numeraci[oó]n impar|El s[ií]mbolo\b)/i;
+const BOILERPLATE = /^(?:Consulte (?:CalcChat|LarsonCalculus)|con numeraci[oó]n impar|El s[ií]mbolo\b|indica los ejercicios donde|La resoluci[oó]n de los dem[aá]s ejercicios)/i;
 const BOX_TITLES = /^(?:¿C[OÓ]MO LO VE\?|DESARROLLO DE CONCEPTOS|PARA INFORMACI[OÓ]N ADICIONAL|PROYECTO DE TRABAJO)/;
+/** O número que a lupa da caixa "¿CÓMO LO VE?" imprime antes do título ("79.79. ¿CÓMO LO VE?"): não é marcador. */
+const BOX_LEAD_NUMBER = /^(?:\d{1,3}\.?\s*)+/;
+const boxText = (line: { readonly text: string }): string => line.text.trim().replace(BOX_LEAD_NUMBER, "");
+
+/**
+ * A instrução do grupo vale para o item? "En los ejercicios 63 a 68, …" não vale para o 69: o 69 tem título
+ * e instrução próprios. Sem número na instrução, vale (ela é do grupo todo).
+ */
+export function instructionCovers(instruction: string, number: number): boolean {
+  const segment = /ejercicios?\s+([^,.;:]*)/i.exec(instruction)?.[1];
+  if (segment === undefined) return true;
+  const spans = [...segment.matchAll(/(\d{1,3})\s*(?:a|al|[-–—]|y)\s*(\d{1,3})/gi)];
+  const singles = [...segment.matchAll(/\d{1,3}/g)].map((m) => Number(m[0]));
+  if (singles.length === 0) return true;
+  if (spans.some((m) => Number(m[1]) <= number && number <= Number(m[2]))) return true;
+  return singles.includes(number);
+}
 
 // ---------------------------------------------------------------------------------------------
 // O percurso
@@ -486,7 +503,10 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
     const leftOf = (col: number): number => read.leftX + col * COLUMN_STEP;
     const region = read.body.filter((s) => s.y0 >= fromY - 2 && !BOILERPLATE.test(s.text.trim()));
     // As linhas do rodapé ("El símbolo … indica un ejercicio …") e a faixa de crédito não são exercício.
-    const pageLines = linesOf(read.body).filter((line) => line.y0 >= fromY - 2);
+    // As linhas são lidas por coluna: a de uma coluna não cola a da outra na mesma altura ("En losFunciones inversas…").
+    const pageLines = [0, 1]
+      .flatMap((col) => linesOf(read.body.filter((s) => colOf(s.x0) === col)))
+      .filter((line) => line.y0 >= fromY - 2);
     const dropped = new Set<TextSpan>();
     for (let i = 0; i < pageLines.length; i++) {
       const line = pageLines[i]!;
@@ -504,7 +524,13 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
           }
         }
       }
-      if (BOX_TITLES.test(line.text.trim())) for (const s of line.spans) if (/BoldCn|Univers/i.test(s.fontName) && /^[¿A-ZÓÉÍÚ ?]+$/.test(s.text.trim())) dropped.add(s);
+      if (BOX_TITLES.test(boxText(line))) {
+        for (const s of line.spans) {
+          const t = s.text.trim();
+          if (/BoldCn|Univers/i.test(s.fontName) && /^[¿A-ZÓÉÍÚ ?]+$/.test(t)) dropped.add(s);
+          else if (/^\d{1,3}\.?$/.test(t) || /^\(continuaci[oó]n\)$/i.test(t)) dropped.add(s);
+        }
+      }
     }
     const inFigure = (s: TextSpan): boolean => s.size <= 8.6 && read.figures.some((f) => (s.x0 + s.x1) / 2 >= f.x0 && (s.x0 + s.x1) / 2 <= f.x1 && s.y0 >= f.y0 - 1 && s.y1 <= f.y1 + 1);
     const spans = region.filter((s) => !dropped.has(s) && !inFigure(s));
@@ -531,7 +557,7 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
     }
     // A caixa "¿CÓMO LO VE?" (e as de "Desarrollo de conceptos") põe o número numa imagem: ele é o que falta na sequência.
     for (const line of pageLines) {
-      if (!/^¿C[OÓ]MO LO VE\?/.test(line.text.trim())) continue;
+      if (!/^¿C[OÓ]MO LO VE\?/.test(boxText(line))) continue;
       const head = line.spans[0]!;
       markers.push({ span: null, number: -1, col: colOf(head.x0), baseline: head.baseline, x0: head.x0 - 22, reach: 0, inferred: true });
     }
@@ -600,7 +626,7 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
       const live = line.spans.filter((s) => !dropped.has(s) && s.text.trim() !== "");
       if (live.length === 0) return false;
       if (live.some((s) => kept.some((m) => m.span === s))) return false;
-      if (BOX_TITLES.test(line.text.trim())) return false;
+      if (BOX_TITLES.test(boxText(line))) return false;
       return boldRatio(live) >= 0.9 && live.some((s) => /TimesLTStd-Bold|UniversLTStd-Bold|Univers-Bold/i.test(s.fontName)) && !inFigure(live[0]!) && live[0]!.size >= 8.4;
     });
     const instructionSpans = new Set<TextSpan>();
@@ -673,7 +699,8 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
     for (const marker of withReach) {
       const acc = accs.get(marker)!;
       const before = ordered.filter((ins) => ins.col < marker.col || (ins.col === marker.col && ins.y <= marker.baseline + 2));
-      acc.instruction = before.at(-1)?.text ?? carryInstruction;
+      const text = before.at(-1)?.text ?? carryInstruction;
+      acc.instruction = !marker.inferred && instructionCovers(text, marker.number) ? text : "";
       if (before.length > 0) carryInstruction = before.at(-1)!.text;
     }
     // O grupo guarda a primeira instrução; as figuras de cada item já estão nas peças dele.

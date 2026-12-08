@@ -7,8 +7,8 @@ import {
 } from "@modules/latex/domain/latex-escape";
 
 import { isGeometriaBook, readingProblem, trimAnswer, trimInvention, type ReadingContext } from "./geometria-capture-guard";
-import { contentReadingProblem, digitalLatexProblem, isDigitalBook, questionReadingProblem, unsupportedChar, withoutUnsupported } from "./digital-capture-guard";
-import { withoutInventedTail } from "./recognition-drift";
+import { contentReadingProblem, digitalLatexProblem, isDigitalBook, questionReadingProblem, unsupportedChar, withoutAxisLabels, withoutUnsupported } from "./digital-capture-guard";
+import { withoutInventedTail, withoutModelChatter } from "./recognition-drift";
 import type { ScanItem } from "./scan-item";
 
 /**
@@ -70,7 +70,10 @@ export function modelLatex(latex: string): string {
       /\{([^{}]*?)\\choose([^{}]*?)\}/g,
       (_, top: string, bottom: string) => `\\binom{${top.trim()}}{${bottom.trim()}}`,
     )
-    .replace(/(?<!\\)#/g, "\\#");
+    .replace(/(?<!\\)#/g, "\\#")
+    // O colchete duplo da parte inteira (⟦x⟧): o `stmaryrd` não está no preâmbulo, e `[\![` desenha o mesmo.
+    .replace(/\\llbracket(?![A-Za-z])/g, "[\\![")
+    .replace(/\\rrbracket(?![A-Za-z])/g, "]\\!]");
   return combiningHat(
     textInMath(angleHats(wrapBareMath(fixed.replace(/R\$(?=\s*\d)/g, "R\\$")))),
   );
@@ -153,7 +156,7 @@ function textInMath(latex: string): string {
 
 /** O que só existe em matemática: o comando de símbolo, o ambiente de casos, o expoente e o índice. */
 const MATH_ONLY =
-  /\\(?:d?frac|sqrt|cdot|times|in|notin|leq?|geq?|neq?|iff|implies|Rightarrow|Leftrightarrow|rightarrow|subset|supset|subseteq|supseteq|cup|cap|left|right|Delta|alpha|beta|gamma|theta|lambda|pi|forall|exists|circ|pm|infty|mathbb|overline)(?![A-Za-z])|\\begin\{(?:cases|array|[bpvBV]?matrix|smallmatrix|aligned|gathered|split)\}|[\^_]/;
+  /\\(?:d?frac|sqrt|cdot|times|in|notin|leq?|geq?|neq?|iff|implies|Rightarrow|Leftrightarrow|rightarrow|subset|supset|subseteq|supseteq|cup|cap|left|right|Delta|alpha|beta|gamma|theta|lambda|pi|forall|exists|circ|pm|infty|mathbb|overline|mathbf|mathrm|operatorname|ln|log|sin|cos|tan|sec|csc|cot|sinh|cosh|tanh|coth|lim|int|iint|iiint|oint|sum|prod|approx|langle|rangle|nabla|partial|tau|rho|sigma|phi|omega|mu|nu|epsilon|delta|Sigma|Omega|Phi|Gamma|llbracket|rrbracket|lfloor|rfloor|lceil|rceil|cdots|ge|le|ne|to|mapsto)(?![A-Za-z])|\\begin\{(?:cases|array|[bpvBV]?matrix|smallmatrix|aligned|gathered|split)\}|[\^_]/;
 const DELIMITED = /\$|\\\(|\\\[|\\begin\{(?:equation|align|gather|multline)\*?\}/;
 const TEXT_STRUCTURE = /\\begin\{(?:tabular|itemize|enumerate|figure|center)\}|\\item(?![A-Za-z])/;
 const LEADING_LABEL = /^\s*\\textbf\{[^{}]*\}\s*/;
@@ -255,7 +258,7 @@ function wrapBareLines(block: string): string {
  */
 const readyLatex = (item: ScanItem): string | null =>
   item.reviewedLatex ??
-  (item.mathResult ? modelLatex(withoutInventedTail(item.text, item.mathResult.latex)) : null);
+  (item.mathResult ? modelLatex(withoutInventedTail(item.text, withoutModelChatter(item.mathResult.latex))) : null);
 
 /**
  * O LaTeX que o perfil montou da geometria do PDF digital (Álgebra do Baldor) — `item.latex` —, e
@@ -332,6 +335,8 @@ export function guardDigital(item: ScanItem): DigitalGuarded {
 
   // O que entra agora (sem a leitura que caiu) tem de compilar: o LaTeX do perfil, ou o texto da camada escapado.
   if (current.mathResult === null) {
+    // Os rótulos dos eixos que a camada põe no fim do enunciado não são texto do exercício.
+    if (question) current = { ...current, text: withoutAxisLabels(current.text) };
     const fromProfile = profileLatex(current);
     if (fromProfile !== null) {
       const form = digitalLatexProblem(withLatexSymbols(fromProfile));
