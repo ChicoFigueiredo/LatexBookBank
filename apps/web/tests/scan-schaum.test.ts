@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { escapeLatexText } from "@modules/latex/domain/latex-escape";
-import { answerLatex, guardDigital, questionLatex } from "@modules/scan/domain/approval-latex";
+import { answerLatex, guardDigital, mathOutsideDollars, questionLatex, straightQuotes } from "@modules/scan/domain/approval-latex";
 import { buildLinesWith, glyphNameChar, type PageModel, type RawPage } from "@modules/scan/domain/page";
 import { captureProfile } from "@modules/scan/domain/profiles";
 import { zonesOf } from "@modules/scan/domain/profiles/book-schaum-v1";
@@ -195,6 +195,18 @@ describe("a visão só lê a faixa que a geometria não explica", () => {
     expect(boxes.length).toBeGreaterThan(0);
     expect(withVision!.metadata["visionFallbacks"]).toHaveLength(boxes.length);
     expect(withVision!.metadata["segmentPrompt"]).toBe("schaum-formula");
+  });
+});
+
+describe("a leitura da visão entra no molde do item", () => {
+  it("as aspas retas viram aspas de LaTeX (o atalho do babel quebraria a compilação)", () => {
+    expect(straightQuotes('$P(\\text{"heads"}) = 0.2$')).toBe("$P(\\text{``heads''}) = 0.2$");
+  });
+
+  it("a faixa de texto com a conta fora de $ é recusada; a conta entre $ passa", () => {
+    expect(mathOutsideDollars("a soma é x_1 = \\frac{1}{2}")).not.toBeNull();
+    expect(mathOutsideDollars("a soma é $x_1 = \\frac{1}{2}$ e basta")).toBeNull();
+    expect(mathOutsideDollars("\\[ x_1 = 2 \\] e o resto é prosa")).toBeNull();
   });
 });
 

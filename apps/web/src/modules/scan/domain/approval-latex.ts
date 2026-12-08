@@ -10,6 +10,7 @@ import { isGeometriaBook, readingProblem, trimAnswer, trimInvention, type Readin
 import { contentReadingProblem, digitalLatexProblem, isDigitalBook, questionReadingProblem, unsupportedChar, withoutAxisLabels, withoutUnsupported } from "./digital-capture-guard";
 import { latexProblem, segmentProblem } from "./latex-guard";
 import { withoutInventedTail, withoutModelChatter } from "./recognition-drift";
+import { labelsOut } from "./profiles/book-schaum-v1";
 import { VISION_CLOSE, VISION_OPEN } from "./resolution-layout";
 import type { ScanItem } from "./scan-item";
 
@@ -260,7 +261,7 @@ function wrapBareLines(block: string): string {
  */
 const readyLatex = (item: ScanItem): string | null =>
   item.reviewedLatex ??
-  (item.mathResult ? modelLatex(withoutInventedTail(item.text, withoutModelChatter(item.mathResult.latex))) : null);
+  (item.mathResult ? straightQuotes(modelLatex(withoutInventedTail(item.text, withoutModelChatter(item.mathResult.latex)))) : null);
 
 /**
  * O LaTeX que o perfil montou da geometria do PDF digital (Álgebra do Baldor) — `item.latex` —, e
@@ -325,6 +326,26 @@ const asDisplay = (latex: string): string => {
 };
 
 /**
+ * Nos *Schaum's Outline* a leitura da visão traz os rótulos "(a)", "(b)" no meio da frase; o divisor de subquestões só os
+ * reconhece soltos no começo da linha. O enunciado (até a linha "Solution") ganha a mesma quebra que o perfil faz no texto
+ * da camada.
+ */
+function statementLabelsOut(latex: string): string {
+  const cut = latex.indexOf("\nSolution\n");
+  return cut < 0 ? labelsOut(latex) : labelsOut(latex.slice(0, cut)) + latex.slice(cut);
+}
+
+/** A faixa de texto que o modelo devolveu com a conta solta, sem `$` ("\\frac{1}{2}", "x_1"): no texto corrido o pdflatex para em "Missing $". */
+const MATH_OUTSIDE = /\\(?:frac|binom|bar|dots|cdots|cdot|sum|int|sqrt|sigma|mu|theta|leq|geq|times|infty|prod|lambda|alpha|beta)\b|[_^][{\w]/;
+export function mathOutsideDollars(latex: string): string | null {
+  const text = latex.replace(/\$[^$]*\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\\begin\{(align|equation|gather|multline|eqnarray|displaymath|math)\*?\}[\s\S]*?\\end\{\1\*?\}/g, " ");
+  return MATH_OUTSIDE.test(text) ? "a leitura trouxe a conta fora da matemática ($)" : null;
+}
+
+/** As aspas retas do modelo ("little") são atalho do babel em português e quebram a compilação: viram aspas de LaTeX. */
+export const straightQuotes = (latex: string): string => latex.replace(/"([^"\n]{1,80})"/g, "``$1''").replace(/"/g, "''");
+
+/**
  * O LaTeX do item que o perfil monta por faixas (`metadata.latexTemplate`, ver `book-guidorizzi-v1`): o texto exato da
  * camada com a leitura da visão no lugar de cada imagem de fórmula. Cada faixa lida passa pelas travas (compila, não é
  * uma frase do modelo, e na linha de prosa tem as palavras da página), e a que não passa fica com a reserva (`\fbox{?}`
@@ -348,7 +369,7 @@ export function composeSegments(item: ScanItem): { readonly latex: string; reado
       return fallback;
     }
     const stripped = kinds[index] === "text" ? candidate : candidate.replace(LEADING_NUMBER, "");
-    const raw = circledNumbers(withLatexSymbols(modelLatex(stripped))).trim();
+    const raw = straightQuotes(circledNumbers(withLatexSymbols(modelLatex(stripped)))).trim();
     // O `modelLatex` escreve em destaque a linha que é só conta; no meio da frase a conta é do texto corrido.
     const display = /^\\\[\s*([\s\S]+?)\s*\\\]$/.exec(raw);
     const unwrapped = kinds[index] !== "display" && display ? `$${display[1]}$` : raw;
@@ -359,7 +380,8 @@ export function composeSegments(item: ScanItem): { readonly latex: string; reado
       (kinds[index] === "text" || fitsImage(cleaned, sizes[index]) ? null : "a leitura é maior do que a imagem comporta: invenção") ??
       segmentProblem(cleaned, expected) ??
       (SEGMENT_META.test(cleaned) && !SEGMENT_META.test(expected ?? "") ? "a leitura é uma frase do modelo, não a fórmula" : null) ??
-      digitalLatexProblem(cleaned);
+      digitalLatexProblem(cleaned) ??
+      mathOutsideDollars(cleaned);
     if (problem !== null) {
       problems.push(`faixa ${index + 1}: ${problem}`);
       return fallback;
@@ -367,8 +389,8 @@ export function composeSegments(item: ScanItem): { readonly latex: string; reado
     return kinds[index] === "display" ? asDisplay(cleaned) : cleaned;
   });
   if (missing > 0) problems.push(`${missing} faixa(s) sem leitura da visão: ficou o texto da camada ou a marca \\fbox{?}`);
-  const latex = template.replace(new RegExp(`${VISION_OPEN}(\\d+)${VISION_CLOSE}`, "g"), (_, index: string) => pieces[Number(index)] ?? "");
-  return { latex, problems };
+  const joined = template.replace(new RegExp(`${VISION_OPEN}(\\d+)${VISION_CLOSE}`, "g"), (_, index: string) => pieces[Number(index)] ?? "");
+  return { latex: item.kind === "QUESTION" && item.metadata["segmentPrompt"] === "schaum-formula" ? statementLabelsOut(joined) : joined, problems };
 }
 
 /**
@@ -402,7 +424,8 @@ export function guardDigital(item: ScanItem): DigitalGuarded {
   } else if (item.mathResult !== null) {
     const ready = withLatexSymbols(readyLatex(item) ?? "");
     const reading = { ready, reference: { text: item.text, latex: item.latex }, number: item.number, answerless: item.metadata["answerless"] === 1 };
-    const problem = question ? questionReadingProblem(reading) : contentReadingProblem(reading);
+    const loose = mathOutsideDollars(ready);
+    const problem = (question ? questionReadingProblem(reading) : contentReadingProblem(reading)) ?? (loose === null ? null : { message: loose, soft: false });
     if (problem !== null && problem.soft && profile === null) {
       // A leitura que a camada não confirma, sem LaTeX do perfil para pôr no lugar: o texto da camada é
       // a conta fora de ordem e piora o que a visão fez. Fica a leitura, marcada para a revisão.
@@ -823,7 +846,9 @@ function fillUnreadable(title: string, recognized: string): string | null {
  * ali começava um exemplo. Agora o rótulo é do nó, e repeti-lo no corpo diria a mesma coisa duas
  * vezes — na árvore e na primeira linha do texto.
  */
-export function exampleBody(item: ScanItem): string {
+export function exampleBody(source: ScanItem): string {
+  // O exemplo dos Schaum é montado por faixas como a questão: a leitura de cada faixa só entra se passar nas travas.
+  const item = source.metadata["visionPrompt"] === "schaum-item" ? guardBook(source).item : source;
   const ready = reviewedOrRecognized(item);
   if (ready !== null) return ready.trim();
 

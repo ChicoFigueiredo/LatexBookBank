@@ -219,7 +219,7 @@ const LABEL_IN_MATH = /(?<=^|[\s,;:])\(([a-h])\)(?:\\ |\s+|$)/g;
  * como parte da conta. O divisor de subquestões (ADR 0012) só reconhece o rótulo **solto no começo da linha**, em texto: é
  * assim que as subquestões "3.S-3.14-a" nascem. A lista que não começa em (a) ou pula letra fica como está.
  */
-function labelsOut(latex: string): string {
+export function labelsOut(latex: string): string {
   // A linha de conta em destaque que abre com o rótulo ("\[ (a) A = … \]") vira rótulo e conta em linha.
   const inline = latex.replace(/\\\[\s*\(([a-h])\)\s*([\s\S]*?)\s*\\\]/g, (_, letter: string, rest: string) => (rest.trim() === "" ? `(${letter}) ` : `(${letter}) $${rest}$`));
   const outside = inline.replace(/\$([^$]*)\$/g, (whole, inner: string) => {
@@ -270,6 +270,8 @@ function math(piece: string): string {
 /** Dois trechos de matemática colados ("$a$$b$") o pdflatex lê como `$$`; o vazio ("$ $") não diz nada. */
 function plainTidy(latex: string): string {
   return latex
+    // As aspas retas do livro ("heads") são atalho do babel em português e quebram a compilação.
+    .replace(/"([^"\n]{1,80})"/g, "``$1''")
     .replace(/\$\s*\$/g, " ")
     .replace(/\$\$/g, "$ $")
     // Dentro da matemática o espaço some: "(a) A" ficaria "(a)A". O rótulo de item "(a)" ganha o espaço explícito.
