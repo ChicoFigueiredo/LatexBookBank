@@ -313,6 +313,8 @@ function segmentMetadata(composed: Composed, pages: ReadonlyMap<number, PageMode
       return `${segment.page.pageNumber}|${box.x}|${box.y}|${box.width}|${box.height}`;
     }),
     visionFallbacks: composed.segments.map((segment) => segment.fallback),
+    // O tamanho da faixa (largura|altura, em pt): a leitura mais longa do que a imagem comporta é invenção (`composeSegments`).
+    visionSizes: composed.segments.map((segment) => `${Math.round(segment.rect.x1 - segment.rect.x0)}|${Math.round(segment.rect.y1 - segment.rect.y0)}`),
     visionTexts: composed.segments.map((segment) => segment.expected),
     visionKinds: composed.segments.map((segment) => segment.kind),
     segmentPrompt: "guidorizzi-formula",

@@ -3,7 +3,7 @@
  *
  *   DATABASE_URL=file:<banco> STORAGE_ROOT=<pasta> CALIBRE_LIBRARY_ROOT=<biblioteca> AI_BASE_URL=… AI_VISION_MODEL=… \
  *   bun --conditions=react-server run scripts/apply-guidorizzi.ts --vol 1|2|3|4|all [--etapa preparar|capturar|aprovar|tudo]
- *     [--paginas A-B] [--ia] [--aplicar] [--cache <pasta>] [--saida <json>]
+ *     [--respostas] [--paginas A-B] [--ia] [--aplicar] [--cache <pasta>] [--saida <json>]
  *
  * As etapas, por volume (cada uma é idempotente):
  *   preparar  o livro no acervo, com o PDF do Calibre: o vol. 3 já tem cadastro no acervo (recebe o PDF); os outros
@@ -11,6 +11,9 @@
  *   capturar  a varredura do livro com o perfil `book-guidorizzi-v1`: estrutura pela camada de texto e leitura da
  *             visão só do que tem imagem de fórmula (ver o perfil);
  *   aprovar   aceita o pendente e aprova pela aprovação de sempre (a raiz da publicação).
+ *
+ * `--respostas` roda o perfil `book-guidorizzi-respostas-v1` nas páginas das respostas do fim do volume (o `aprovar`
+ * dele liga cada resposta ao exercício da publicação, que já tem de estar aprovada).
  *
  * A visão (Ollama) só é chamada com `--ia`, e cada leitura fica no cache (`--cache`), chaveada pelo conteúdo da imagem,
  * do modo e do prompt: sem `--ia`, o script só lê o cache e PARA na primeira leitura que faltar. Toda chamada à IA
@@ -67,7 +70,8 @@ interface Volume {
 }
 
 const LIBRARY_NAME = "Cálculo";
-const PROFILE = "book-guidorizzi-v1";
+/** As páginas das respostas ("Respostas, Sugestões ou Soluções") de cada volume, onde roda `book-guidorizzi-respostas-v1`. */
+const ANSWER_PAGES: Readonly<Record<string, readonly [number, number]>> = { "1": [902, 1004], "2": [633, 689], "3": [421, 451], "4": [480, 524] };
 
 const VOLUMES: Readonly<Record<string, Volume>> = {
   "1": { calibreId: "2690", label: "vol. 1" },
@@ -91,6 +95,8 @@ const ALLOW_AI = flag("ia");
 const APPLY = flag("aplicar");
 const CACHE_DIR = option("cache") ?? "/mnt/bak/LatexBookBank/ensaios/guidorizzi-cache";
 const OUT = option("saida");
+const ANSWERS = flag("respostas");
+const PROFILE = ANSWERS ? "book-guidorizzi-respostas-v1" : "book-guidorizzi-v1";
 const PAGES = option("paginas")?.split("-").map(Number);
 
 const DATABASE_URL = process.env["DATABASE_URL"] ?? "";
@@ -250,7 +256,12 @@ async function prepare(volume: Volume): Promise<string> {
 
 // ─── 2. Capturar ────────────────────────────────────────────────────────────
 
-async function capture(publicationId: string, label: string): Promise<string> {
+function pagesOf(volumeKey: string): readonly [number, number] | null {
+  if (PAGES && PAGES.length === 2) return [PAGES[0]!, PAGES[1]!];
+  return ANSWERS ? (ANSWER_PAGES[volumeKey] ?? null) : null;
+}
+
+async function capture(publicationId: string, label: string, volumeKey: string): Promise<string> {
   const store = new PrismaScanStore();
   const storage = storageProvider();
   const figures = createFigurePass({
@@ -268,7 +279,7 @@ async function capture(publicationId: string, label: string): Promise<string> {
       publicationId,
       profileId: PROFILE,
       recognizeMath: "auto",
-      ...(PAGES && PAGES.length === 2 ? { pageFrom: PAGES[0], pageTo: PAGES[1] } : {}),
+      ...(pagesOf(volumeKey) ? { pageFrom: pagesOf(volumeKey)![0], pageTo: pagesOf(volumeKey)![1] } : {}),
     },
   );
   if (reused && run.state === "READY_FOR_REVIEW") {
@@ -318,7 +329,7 @@ for (const key of volumes) {
   const publicationId = await prepare(volume);
   entry["publicationId"] = publicationId;
   if (STAGE === "preparar") continue;
-  const runId = await capture(publicationId, volume.label);
+  const runId = await capture(publicationId, volume.label, key);
   entry["runId"] = runId;
   entry["captureStats"] = { ...stats };
   if (STAGE === "capturar") continue;

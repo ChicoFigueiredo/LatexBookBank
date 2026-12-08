@@ -294,7 +294,22 @@ export interface DigitalGuarded {
 }
 
 /** O texto que o modelo escreve em vez do LaTeX da faixa: "a imagem está vazia", "transcrição". */
-const SEGMENT_META = /imagem|transcri|n[ãa]o h[áa]|\bvazia\b|the image|no text/i;
+const SEGMENT_META = /imagem|transcri|n[ãa]o h[áa]|n[ãa]o cont[ée]m|n[ãa]o foi poss|pixelad|\bvazia\b|the image|no text|unable|cannot/i;
+
+/**
+ * O número do exercício que a visão pôs na frente da fórmula ("3. a) $\lim…$"): o prompt pede para manter o número
+ * se estiver no recorte, e o modelo o inventa em 2% das faixas, quase sempre "3.". O número do exercício vem da camada
+ * de texto, então na faixa de fórmula ele só pode ser lixo.
+ */
+const LEADING_NUMBER = /^\s*\d{1,2}\.\s+(?=\S)/;
+
+/** O mais que uma imagem de `w` x `h` pt comporta de fórmula, em caracteres sem comando: acima disso é invenção ("3. f(x) = cases…" numa imagem de 11 pt). */
+const fitsImage = (reading: string, size: string | undefined): boolean => {
+  const [w, h] = (size ?? "").split("|").map(Number);
+  if (!w || !h) return true;
+  const chars = reading.replace(/\\[A-Za-z]+|[\s{}$\\^_&]/g, "").length;
+  return chars <= (w * h) / 20 + 6;
+};
 
 /** A conta em destaque lida: a fórmula sozinha numa linha, que o `$…$` do modelo vira `\[…\]`. */
 const asDisplay = (latex: string): string => {
@@ -315,6 +330,7 @@ export function composeSegments(item: ScanItem): { readonly latex: string; reado
   const fallbacks = list(item.metadata["visionFallbacks"]);
   const kinds = list(item.metadata["visionKinds"]);
   const texts = list(item.metadata["visionTexts"]);
+  const sizes = list(item.metadata["visionSizes"]);
   const segments = item.mathResult?.segments;
   const problems: string[] = [];
   let missing = 0;
@@ -324,12 +340,14 @@ export function composeSegments(item: ScanItem): { readonly latex: string; reado
       missing++;
       return fallback;
     }
-    const raw = withLatexSymbols(modelLatex(candidate)).trim();
+    const stripped = kinds[index] === "text" ? candidate : candidate.replace(LEADING_NUMBER, "");
+    const raw = withLatexSymbols(modelLatex(stripped)).trim();
     // O `modelLatex` escreve em destaque a linha que é só conta; no meio da frase a conta é do texto corrido.
     const display = /^\\\[\s*([\s\S]+?)\s*\\\]$/.exec(raw);
     const cleaned = kinds[index] !== "display" && display ? `$${display[1]}$` : raw;
     const expected = (texts[index] ?? "") === "" ? null : texts[index]!;
     const problem =
+      (kinds[index] === "text" || fitsImage(cleaned, sizes[index]) ? null : "a leitura é maior do que a imagem comporta: invenção") ??
       segmentProblem(cleaned, expected) ??
       (SEGMENT_META.test(cleaned) && !SEGMENT_META.test(expected ?? "") ? "a leitura é uma frase do modelo, não a fórmula" : null) ??
       digitalLatexProblem(cleaned);

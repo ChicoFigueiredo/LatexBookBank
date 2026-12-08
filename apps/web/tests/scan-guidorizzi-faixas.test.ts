@@ -7,6 +7,7 @@ import { composeSegments, guardDigital, questionLatex } from "@modules/scan/doma
 import { buildLines, type RawPage } from "@modules/scan/domain/page";
 import { captureProfile } from "@modules/scan/domain/profiles";
 import type { ProposedItem } from "@modules/scan/domain/proposal";
+import { isEbookIcon } from "@modules/scan/domain/profiles/guidorizzi-layout";
 import { snapshotOf, type ScanItem } from "@modules/scan/domain/scan-item";
 import { buildProposal } from "@modules/scan/domain/structure";
 
@@ -66,5 +67,26 @@ describe("o item montado por faixas", () => {
 
   it("o exercício sem imagem não é montado por faixas", () => {
     expect(composeSegments(scanItem(question("3"), null))).toBeNull();
+  });
+
+  it("tira o número que a visão pôs na frente da fórmula e recusa a leitura maior do que a imagem comporta", () => {
+    const base = question("4");
+    const withSize = (size: string): ProposedItem => ({ ...base, metadata: { ...base.metadata, visionSizes: [size] } });
+    const numbered = composeSegments(scanItem(withSize("80|20"), ["3. a) $\\lim_{x \\to 2} x$"]))!;
+    expect(numbered.latex).toContain("a) $\\lim_{x \\to 2} x$");
+    expect(numbered.latex).not.toContain("3. a)");
+    const invented = "3. $f(x) = \\begin{cases}\nx^2 & \\text{se } x \\leq 0 \\\\\n2x + 1 & \\text{se } x > 0\n\\end{cases}$";
+    const tiny = composeSegments(scanItem(withSize("11|11"), [invented]))!;
+    expect(tiny.latex).toContain("\\fbox{?}");
+    expect(tiny.problems.join(" ")).toContain("invenção");
+  });
+});
+
+describe("os ícones do e-book", () => {
+  it("o play e o ícone de imagem quebrada (quadrados de 16, 25, 32 e 58 pt) não são fórmula", () => {
+    const box = (side: number) => ({ x0: 100, y0: 100, x1: 100 + side, y1: 100 + side });
+    for (const side of [16, 25, 32, 58]) expect(isEbookIcon(box(side), 595)).toBe(true);
+    expect(isEbookIcon(box(19), 595)).toBe(false);
+    expect(isEbookIcon({ x0: 0, y0: 0, x1: 25, y1: 40 }, 595)).toBe(false);
   });
 });
