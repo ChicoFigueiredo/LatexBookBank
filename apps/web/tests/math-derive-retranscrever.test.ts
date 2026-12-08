@@ -118,6 +118,20 @@ describe("a retranscrição: o pedido sai mesmo no cache", () => {
     expect(plan.retranscribe).toEqual({ requested: 2, missing: ["outro-livro.e1"], uncached: [(first as string[])[0]] });
   });
 
+  it("o item que o lote não devolveu e a rodada pediu sozinho: as células antigas vêm do cache dele", async () => {
+    const [first] = (await idsOfBatches()) as [string[]];
+    const conv = { decimal: ".", thousands: "," } as const;
+    const [a, b] = first;
+    // O lote só tem o `a`; o `b` foi pedido sozinho (outra chave).
+    const cache = new Map([
+      [preparer.prepare(first.map((id) => ({ id }) as never), conv).key, oldAnswer([a as string])],
+      [preparer.prepare([{ id: b } as never], conv).key, oldAnswer([b as string])],
+    ]);
+    const plan = await planAgentLots(deps(cache), { ...planOptions, retranscribe: [{ id: b as string, problemas: [] }] });
+    expect(plan.lots[0]!.pedidos[0]!.celulas_antigas).toEqual(JSON.parse(oldAnswer([a as string, b as string])));
+    expect(plan.retranscribe?.uncached).toEqual([]);
+  });
+
   it("sem retranscrição, o export comum segue pulando o que o cache tem e não leva campos novos", async () => {
     const [first] = await idsOfBatches();
     const cache = new Map([[preparer.prepare((first as string[]).map((id) => ({ id }) as never), { decimal: ".", thousands: "," }).key, oldAnswer(first as string[])]]);

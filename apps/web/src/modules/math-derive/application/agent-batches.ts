@@ -233,13 +233,22 @@ export async function planAgentLots(deps: AgentPlanDeps, options: PlanAgentOptio
     } else {
       const cited = request.ids.filter((id) => redo.has(id));
       for (const id of cited) foundIds.add(id);
-      const cachedText = deps.readCached === undefined ? null : await deps.readCached(request.key);
-      const old = cachedText === null ? null : oldItemsOf(cachedText, request.ids);
-      if (old === null) {
+      // O que o lote não devolveu a rodada comum pede sozinho (outra chave): as células antigas desses itens estão lá.
+      const found = new Map<string, unknown>();
+      const read = async (key: string, ids: readonly string[]): Promise<void> => {
+        const text = deps.readCached === undefined ? null : await deps.readCached(key);
+        if (text !== null) for (const entry of oldItemsOf(text, ids)) found.set(entry["id"] as string, entry);
+      };
+      await read(request.key, request.ids);
+      for (const { item } of batch) {
+        if (found.has(item.id) || batch.length === 1) continue;
+        await read(deps.preparer.prepare([item], publication.convention).key, [item.id]);
+      }
+      if (!cited.some((id) => found.has(id))) {
         for (const id of cited) uncached.add(id);
         continue;
       }
-      antigas = old;
+      antigas = request.ids.flatMap((id) => (found.has(id) ? [found.get(id)] : []));
       problemas = cited.flatMap((id) => (redo.get(id)?.problemas ?? []).map((p) => ({ item: id, ...p })));
     }
     const system = systemTextOf(request.body);
@@ -303,17 +312,18 @@ export async function planAgentLots(deps: AgentPlanDeps, options: PlanAgentOptio
   };
 }
 
-/** Do que o cache guarda (o array `itens`), os itens deste pedido, como estão; `null` se o texto não vale. */
-function oldItemsOf(cached: string, ids: readonly string[]): unknown[] | null {
+/** Do que o cache guarda (o array `itens`), os itens destes ids, como estão; vazio se o texto não vale. */
+function oldItemsOf(cached: string, ids: readonly string[]): Record<string, unknown>[] {
   let parsed: unknown;
   try {
     parsed = JSON.parse(cached);
   } catch {
-    return null;
+    return [];
   }
-  if (!Array.isArray(parsed)) return null;
-  const mine = parsed.filter((entry) => isRecord(entry) && typeof entry["id"] === "string" && ids.includes(entry["id"]));
-  return mine.length === 0 ? null : mine;
+  if (!Array.isArray(parsed)) return [];
+  return parsed.filter(
+    (entry): entry is Record<string, unknown> => isRecord(entry) && typeof entry["id"] === "string" && ids.includes(entry["id"]),
+  );
 }
 
 /** O `LEIA.md` do lote: curto, para o agente que vai transcrever. */
