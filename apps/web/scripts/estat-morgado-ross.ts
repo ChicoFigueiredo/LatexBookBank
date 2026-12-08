@@ -1,15 +1,20 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { visionRecognizer } from "../src/infrastructure/composition.ts";
 import { prisma } from "../src/infrastructure/database/sqlite/client.ts";
+import { recognizeItem, visionDpiOf } from "../src/modules/scan/application/math-recognition.ts";
 import { approveScan } from "../src/modules/scan/application/approve-scan.ts";
 import { reviewScan } from "../src/modules/scan/application/review-scan.ts";
 import { startScan } from "../src/modules/scan/application/start-scan.ts";
 import { carryRecognition } from "../src/modules/scan/domain/carry-recognition.ts";
 import { isInProgress } from "../src/modules/scan/domain/scan-run.ts";
 import type { ScanItem } from "../src/modules/scan/domain/scan-item.ts";
+import { visionPromptFor } from "../src/modules/scan/domain/vision-prompts.ts";
 import { PrismaScanApproval } from "../src/modules/scan/infrastructure/prisma-scan-approval.ts";
+import { storageKeyOfAsset } from "../src/modules/scan/infrastructure/prisma-scan-store.ts";
 import { scanDeps } from "../src/modules/scan/infrastructure/scan-deps.ts";
+import { asStorageKey } from "../src/shared/ports/storage-provider.ts";
 
 /**
  * Os dois livros escaneados da biblioteca Estatística: Morgado (*Análise Combinatória e Probabilidade*) e Ross
@@ -26,6 +31,7 @@ import { scanDeps } from "../src/modules/scan/infrastructure/scan-deps.ts";
  *   DATABASE_URL=file:<cópia> STORAGE_ROOT=<storage> AI_BASE_URL=… AI_MODEL=… AI_VISION_MODEL=… \
  *     /mnt/bak/LatexBookBank/ferramentas-sessao/gpu-turno.sh bun … scripts/estat-morgado-ross.ts rodar <livro> [--etapa x] [--visao] [--aprovar]
  *   … scripts/estat-morgado-ross.ts exportar <livro> <etapa> <cache.json>   # guarda a leitura da visão da última execução
+ *   … scripts/estat-morgado-ross.ts criterio <livro> <etapa> <saida.json> [--n 40]   # lê pela visão uma amostra dos itens com e sem sinal de matemática
  *   … scripts/estat-morgado-ross.ts aprovar <livro> [--etapa x]            # aprova a última execução pronta de cada etapa
  *
  *   # NO BANCO REAL, SEM IA (quem roda é o supervisor; app parado, com backup): varre sem visão, devolve a leitura do
@@ -151,6 +157,48 @@ if (mode === "rodar") {
     log(`${stage.id}: aprovando a execução ${run.id.slice(0, 8)}`);
     await approve(run.id);
   }
+} else if (mode === "criterio") {
+  // Mede o critério de visão (ADR 0021): lê pela visão uma amostra dos itens que o critério MANDOU à visão e dos que NÃO mandou,
+  // e guarda a leitura ao lado do texto da camada. `criterio <livro> <etapa> <saida.json> [--n 40]`.
+  const [stageId, file] = rest;
+  const stage = book.stages.find((entry) => entry.id === stageId);
+  if (!stage || !file) throw new Error("uso: criterio <livro> <etapa> <saida.json> [--n 40]");
+  const perGroup = Number(option("n") ?? 40);
+  const vision = visionRecognizer();
+  if (vision === null) throw new Error("sem IA de visão configurada (AI_BASE_URL e AI_VISION_MODEL)");
+  const run = (await deps.store.listRuns(book.publicationId)).filter((entry) => entry.profileId === stage.profile).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+  if (!run) throw new Error(`nenhuma execução de ${stage.profile}`);
+  const kinds = new Set(["EXERCISE", "CONTENT", "EXAMPLE", "SUBSECTION", "RESOLUTION"]);
+  const textual = (await deps.store.listItems(run.id)).filter((item) => kinds.has(item.kind) && item.regions.length > 0 && item.text.length > 25);
+  let seed = 20261208;
+  const shuffle = <T,>(list: readonly T[]): T[] => {
+    const copy = [...list];
+    for (let i = copy.length - 1; i > 0; i--) {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      const j = seed % (i + 1);
+      [copy[i], copy[j]] = [copy[j]!, copy[i]!];
+    }
+    return copy;
+  };
+  const chosen = [...shuffle(textual.filter((item) => item.needsMath)).slice(0, perGroup), ...shuffle(textual.filter((item) => !item.needsMath)).slice(0, perGroup)];
+  const stored = await deps.storage.get(asStorageKey((await storageKeyOfAsset(run.sourceAssetId))!));
+  const pdf = await deps.opener.open(stored.content);
+  const out: unknown[] = [];
+  for (const item of chosen) {
+    const name = (item.metadata["visionPrompt"] as string | undefined) ?? (item.kind === "EXERCISE" ? "estat-item" : item.kind === "RESOLUTION" ? "estat-resolucao" : "estat-teoria");
+    const prompt = visionPromptFor(name, item.number);
+    const started = Date.now();
+    try {
+      const result = await recognizeItem(vision.recognizer, pdf, item, () => new Date(), [], undefined, prompt, visionDpiOf(item));
+      out.push({ key: item.key, kind: item.kind, flagged: item.needsMath, reasons: item.metadata["visionReasons"] ?? [], layer: item.text, vision: result.latex, ms: Date.now() - started });
+    } catch (error) {
+      out.push({ key: item.key, kind: item.kind, flagged: item.needsMath, layer: item.text, error: String(error), ms: Date.now() - started });
+    }
+    log(`criterio ${out.length}/${chosen.length}`, item.key);
+  }
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(out, null, 1));
+  log(`${out.length} leituras em ${file}`);
 } else if (mode === "exportar") {
   const [stageId, file] = rest;
   const stage = book.stages.find((entry) => entry.id === stageId);
@@ -173,6 +221,6 @@ if (mode === "rodar") {
     if (!confirm) log("ensaio: nada aprovado. Para aprovar, rode de novo com CONFIRM=yes.");
   }
 } else {
-  throw new Error("modo: rodar | aprovar | exportar | aplicar");
+  throw new Error("modo: rodar | aprovar | criterio | exportar | aplicar");
 }
 process.exit(0);
