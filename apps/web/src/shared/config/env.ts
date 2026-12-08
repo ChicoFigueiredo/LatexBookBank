@@ -80,6 +80,25 @@ export interface AppEnv {
     readonly restMs: number;
   };
   /**
+   * Quem mais usa a IA local (a GPU é uma só) e o app pausa antes do trabalho pesado de IA, e devolve
+   * depois (ADR 0018). JSON: lista de `{ name, status, runningPattern, pause, resume }`, cada comando
+   * um array de argumentos. `null`: o padrão (o `dag` do acervo digital); `off` ou `[]`: ninguém.
+   * É quem interpreta (`local-ai/domain/consumers.ts`); aqui só o texto.
+   */
+  readonly localAiConsumers: string | null;
+  /**
+   * A Conferência do Math Derive (ADR 0018): a pasta do repositório do Math Derive (o programa
+   * `rodada_livro` e as instruções de transcrição moram nela), onde guardar as respostas da IA, e o
+   * modelo que monta as células. Endereço de máquina, por isso aqui e não no código.
+   */
+  readonly mathDeriveDir: string | null;
+  readonly mathDeriveCacheDir: string | null;
+  readonly mathDeriveModel: string | null;
+  /** Qual IA monta as células: `anthropic` (padrão, Haiku pela API) ou `ollama` (local, com a pausa do `dag`). */
+  readonly mathDeriveAi: string | null;
+  /** A profundidade do pensamento do Haiku: `low` ou `medium` (padrão). */
+  readonly mathDeriveEffort: string | null;
+  /**
    * Qual instância é esta: `local` no uso de todo dia, `e2e` no servidor que o Playwright sobe.
    *
    * Existe para o E2E conferir, antes do primeiro teste, que está falando com o servidor dele —
@@ -209,6 +228,12 @@ export function loadEnv(source: EnvSource = process.env): AppEnv {
       stabilityS: numberOr(get("THERMAL_STABILITY_S"), 120),
       restMs: numberOr(get("THERMAL_REST_MS"), 2000),
     },
+    localAiConsumers: get("LOCAL_AI_CONSUMERS"),
+    mathDeriveDir: get("MATH_DERIVE_DIR"),
+    mathDeriveCacheDir: get("MATH_DERIVE_CACHE_DIR"),
+    mathDeriveModel: get("MATH_DERIVE_MODEL"),
+    mathDeriveAi: get("MATH_DERIVE_AI"),
+    mathDeriveEffort: get("MATH_DERIVE_EFFORT"),
     instance: instance as AppInstance,
     backupDestination: get("BACKUP_DESTINATION"),
     // Valor inválido volta ao padrão, como sempre voltou: o intervalo só pinta o indicador.
