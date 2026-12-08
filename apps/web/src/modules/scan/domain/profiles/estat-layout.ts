@@ -194,3 +194,15 @@ export function letterDotToParen(latex: string): string {
   }
   return rebuilt.join("").replace(/^\d{1,2}\.\s+(?=a\)\s)/, "");
 }
+
+/**
+ * O rótulo que a visão leu pela metade: o exercício "8.30" sai "30. Voltemos…" (o "8." fica na lateral do livro), e a
+ * aprovação só tira o rótulo inteiro. Sobra "30. " no começo do enunciado: sai também, quando é o fim do número que o
+ * prompt pediu ("o exercício de número 8.30").
+ */
+export function withoutStrayNumber(latex: string, number: string | null): string {
+  if (number === null || !/^\d{1,2}\.\d{1,3}$/.test(number)) return latex;
+  const tail = number.slice(number.lastIndexOf(".") + 1);
+  if (!/^\d{1,3}$/.test(tail)) return latex;
+  return latex.replace(new RegExp(`^${tail}\\.\\s+(?=\\S)`), "");
+}

@@ -7,7 +7,7 @@ import { captureProfile } from "@modules/scan/domain/capture-profile";
 import { buildLinesWith, type PageModel, type RawPage } from "@modules/scan/domain/page";
 import "@modules/scan/domain/profiles";
 import { zonesOf } from "@modules/scan/domain/profiles/book-gujarati-econometria-v1";
-import { letterDotToParen } from "@modules/scan/domain/profiles/estat-layout";
+import { letterDotToParen, withoutStrayNumber } from "@modules/scan/domain/profiles/estat-layout";
 import { buildProposal } from "@modules/scan/domain/structure";
 
 /**
@@ -119,5 +119,14 @@ describe("as letras \"a.\" do Gujarati viram \"a)\", que o divisor de subquestõ
     const table = "\\begin{tabular}{ll}\na. $Y$ & x \\\\\nb. $Z$ & y\n\\end{tabular}";
     expect(letterDotToParen(table)).toBe(table);
     expect(letterDotToParen("Veja o exemplo, i.e. a. Só uma letra.")).toBe("Veja o exemplo, i.e. a. Só uma letra.");
+  });
+});
+
+describe("o rótulo lido pela metade", () => {
+  it("\"30. Voltemos…\" do exercício 8.30 perde o \"30.\"; o enunciado que já começa certo fica", () => {
+    expect(withoutStrayNumber("30. Voltemos ao Exemplo 8.3.", "8.30")).toBe("Voltemos ao Exemplo 8.3.");
+    expect(withoutStrayNumber("Voltemos ao Exemplo 8.3.", "8.30")).toBe("Voltemos ao Exemplo 8.3.");
+    expect(withoutStrayNumber("30. Voltemos", "R1.1")).toBe("30. Voltemos");
+    expect(withoutStrayNumber("30. Voltemos", null)).toBe("30. Voltemos");
   });
 });

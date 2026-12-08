@@ -23,7 +23,7 @@ import type { ScanItem } from "./scan-item";
  */
 
 const EXERCISE_LABEL =
-  /^\s*(?:(?:exerc[ií]cio|problema|exercise|problem)\s+\d+(?:\.\d+)*\s*[.:)]?|(?:\d ?\d{3}|\d{1,3})\s*[.)])\s*/i;
+  /^\s*(?:(?:exerc[ií]cio|problema|exercise|problem)\s+\d+(?:\.\d+)*\s*[.:)]?|(?:\d ?\d{3}|\d{1,3}(?:\.\d{1,3})*)\s*[.)])\s*/i;
 const QUESTION_HEADER = /^\s*QUEST[AÃ]O\s+\d{1,3}\s*$/i;
 const ITEM_LABEL = /^\s*\(?([a-z]|[ivx]{1,5})\)\s*/i;
 /**

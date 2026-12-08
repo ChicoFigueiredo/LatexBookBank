@@ -42,7 +42,7 @@ import { PrismaFigureAssets } from "@modules/scan/infrastructure/prisma-figure-a
 import { PrismaScanApproval } from "@modules/scan/infrastructure/prisma-scan-approval";
 import { PrismaScanSources, PrismaScanStore, storageKeyOfAsset } from "@modules/scan/infrastructure/prisma-scan-store";
 import { repairLatex } from "@modules/scan/domain/latex-repair";
-import { letterDotToParen } from "@modules/scan/domain/profiles/estat-layout";
+import { letterDotToParen, withoutStrayNumber } from "@modules/scan/domain/profiles/estat-layout";
 import { MathRecognitionError, type MathRecognitionProvider } from "@shared/ports/math-recognition";
 
 // ─── Os dois livros ─────────────────────────────────────────────────────────
@@ -149,7 +149,9 @@ function kindOfRequest(prompt: string | undefined): string {
 /** O conserto determinístico do que a visão leu (tabular com mais células que colunas, `\\left` sem `\\right`, `&` solto): o cache guarda a leitura crua. */
 const repaired = <T extends { readonly latex: string }>(result: T, prompt: string | undefined): T => {
   const fixed = repairLatex(result.latex);
-  return { ...result, latex: kindOfRequest(prompt) === "questao" ? letterDotToParen(fixed) : fixed };
+  if (kindOfRequest(prompt) !== "questao") return { ...result, latex: fixed };
+  const number = /exercício de número (\S+?)(?:,|\s|$)/.exec(prompt ?? "")?.[1] ?? null;
+  return { ...result, latex: letterDotToParen(withoutStrayNumber(fixed, number)) };
 };
 
 /** O reconhecedor com cache: a chave é o conteúdo da imagem, o modo e o prompt. */
