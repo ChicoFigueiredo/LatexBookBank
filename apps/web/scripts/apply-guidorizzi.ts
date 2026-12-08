@@ -3,7 +3,7 @@
  *
  *   DATABASE_URL=file:<banco> STORAGE_ROOT=<pasta> CALIBRE_LIBRARY_ROOT=<biblioteca> AI_BASE_URL=… AI_VISION_MODEL=… \
  *   bun --conditions=react-server run scripts/apply-guidorizzi.ts --vol 1|2|3|4|all [--etapa preparar|capturar|aprovar|tudo]
- *     [--respostas] [--paginas A-B] [--ia] [--aplicar] [--cache <pasta>] [--saida <json>]
+ *     [--respostas] [--paginas A-B] [--ia | --contar] [--aplicar] [--cache <pasta>] [--saida <json>]
  *
  * As etapas, por volume (cada uma é idempotente):
  *   preparar  o livro no acervo, com o PDF do Calibre: o vol. 3 já tem cadastro no acervo (recebe o PDF); os outros
@@ -92,6 +92,8 @@ const option = (name: string): string | undefined => {
 const VOL = option("vol") ?? "all";
 const STAGE = option("etapa") ?? "tudo";
 const ALLOW_AI = flag("ia");
+/** `--contar`: só conta as leituras que o cache não tem com o código de agora (use com `--etapa capturar`; não aprove). */
+const COUNT_ONLY = flag("contar");
 const APPLY = flag("aplicar");
 const CACHE_DIR = option("cache") ?? "/mnt/bak/LatexBookBank/ensaios/guidorizzi-cache";
 const OUT = option("saida");
@@ -164,6 +166,10 @@ function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitio
         return JSON.parse(readFileSync(file, "utf8")).result;
       }
       stats.misses++;
+      if (COUNT_ONLY) {
+        // Ensaio do cache: conta o que não casa com o código de agora, sem IA e sem aprovar leitura inventada.
+        return { latex: "", confidence: null, alternatives: [], providerId: "cache", model: "contagem", durationMs: 0 };
+      }
       if (!ALLOW_AI || inner === null) {
         throw new Error(`leitura fora do cache (${key.slice(0, 12)}) e a IA não foi liberada (--ia): nada foi aprovado`);
       }
@@ -293,7 +299,7 @@ async function capture(publicationId: string, label: string, volumeKey: string):
   );
   const done = await store.findRun(run.id);
   if (done?.state !== "READY_FOR_REVIEW") throw new Error(`a varredura ${run.id} terminou em ${done?.state}: ${done?.error ?? ""}`);
-  log(`${label}: varredura ${run.id.slice(0, 8)} pronta em ${Math.round((Date.now() - started) / 1000)} s (leituras: ${stats.hits} do cache, ${stats.calls} da IA, ${Math.round(stats.ms / 60000)} min de placa)`);
+  log(`${label}: varredura ${run.id.slice(0, 8)} pronta em ${Math.round((Date.now() - started) / 1000)} s (leituras: ${stats.hits} do cache, ${stats.misses} fora do cache, ${stats.calls} da IA, ${Math.round(stats.ms / 60000)} min de placa)`);
   return run.id;
 }
 
