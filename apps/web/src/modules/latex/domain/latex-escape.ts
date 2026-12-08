@@ -146,6 +146,7 @@ export const UNICODE_MATH: Readonly<Record<string, string>> = {
   Σ: "\\Sigma",
   τ: "\\tau",
   φ: "\\varphi",
+  ϕ: "\\phi",
   ω: "\\omega",
   Ω: "\\Omega",
   "◊": "\\lozenge",
