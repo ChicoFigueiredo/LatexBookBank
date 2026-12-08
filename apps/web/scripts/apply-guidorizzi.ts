@@ -161,7 +161,7 @@ function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitio
       if (!ALLOW_AI || inner === null) {
         throw new Error(`leitura fora do cache (${key.slice(0, 12)}) e a IA não foi liberada (--ia): nada foi aprovado`);
       }
-      await waitCool();
+      if (process.env["AI_NO_THERMAL"] !== "1") await waitCool();
       const started = Date.now();
       let result;
       try {
@@ -169,7 +169,7 @@ function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitio
       } catch {
         // Falha da IA não vira "sem leitura" em silêncio: tenta mais uma vez, e depois deixa o erro subir.
         await sleep(5000);
-        await waitCool();
+        if (process.env["AI_NO_THERMAL"] !== "1") await waitCool();
         try {
           result = await inner.recognize(request);
         } catch (second) {
@@ -181,7 +181,7 @@ function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitio
       stats.ms += ms;
       writeFileSync(file, JSON.stringify({ key, mode: request.mode, prompt: request.prompt ?? null, bytes: request.image.length, at: new Date().toISOString(), ms, result }));
       appendFileSync(callLog, `${JSON.stringify({ key, ms, at: new Date().toISOString() })}\n`);
-      await sleep(700);
+      await sleep(Number(process.env["AI_AFTER_CALL_MS"] ?? 700));
       return result;
     },
   };
