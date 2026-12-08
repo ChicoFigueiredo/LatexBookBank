@@ -146,6 +146,12 @@ export function findTables(input: FindTablesInput): DigitalTable[] {
     }).length;
     if (ticks >= 3) continue;
     const dividers = dividersOf(rect, input.pieces ?? []);
+    // Sem fios verticais, a grade se apoia nas linhas horizontais: o desenho cujas peças são só polígonos largos, sem nenhuma linha
+    // fina (a figura com as medidas escritas ao redor, a peça cotada), não é tabela. Sem peças na página não há como saber.
+    if (dividers.length === 0) {
+      const pieces = (input.pieces ?? []).filter((g) => g.kind === "drawing" && g.x0 >= rect.x0 - 1 && g.x1 <= rect.x1 + 1 && g.y0 >= rect.y0 - 1 && g.y1 <= rect.y1 + 1);
+      if (pieces.length > 0 && !pieces.some((g) => Math.min(g.x1 - g.x0, g.y1 - g.y0) <= 1.8 && Math.max(g.x1 - g.x0, g.y1 - g.y0) >= 12)) continue;
+    }
     const size = Math.max(...spans.map((s) => s.size));
     const bounds = dividers.length > 0 ? dividers : gutterBounds(rect, spans, size);
     if (bounds.length < 1) continue;
