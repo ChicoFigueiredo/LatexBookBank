@@ -13,6 +13,7 @@ import { alglinEnItemPrompt, alglinEnRespostaPrompt, alglinEnTeoriaPrompt } from
 import { schaumFormulaPrompt, schaumItemPrompt } from "./profiles/schaum-prompts";
 import { alglinExemploPrompt as alglinTeoExemploPrompt, alglinItemPrompt as alglinTeoItemPrompt, alglinRespostaPrompt as alglinTeoRespostaPrompt, alglinTeoriaPrompt as alglinTeoTeoriaPrompt } from "./profiles/alglin-teo-prompts";
 import { alglinAnswersPrompt as alglinTxAnswersPrompt, alglinExamplePrompt as alglinTxExamplePrompt, alglinItemPrompt as alglinTxItemPrompt, alglinTextPrompt as alglinTxTextPrompt } from "./profiles/alglin-tx-prompts";
+import { youngResolucaoPrompt } from "./profiles/young-solutions-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
 import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
@@ -23,6 +24,8 @@ import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
  * texto do prompt pode melhorar sem regravar a varredura.
  */
 const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
+  // O manual de soluções de Young e Freedman (física, inglês): a resolução de um exercício, com unidades e vetores.
+  "young-resolucao": youngResolucaoPrompt,
   "aritmetica-item": aritmeticaItemPrompt,
   // A recaptura aditiva da Aritmética: um pedaço da caixa de exercícios, com vários itens separados pelo número.
   "aritmetica-caja": aritmeticaCajaPrompt,

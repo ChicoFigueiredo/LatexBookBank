@@ -12,6 +12,7 @@ import { bookBaldorAlgebraRespuestasV1 } from "./book-baldor-algebra-respuestas-
 import { bookBaldorAritmeticaV1 } from "./book-baldor-aritmetica-v1";
 import { bookBaldorGeometriaV1 } from "./book-baldor-geometria-v1";
 import { bookLarsonSolucionarioV1 } from "./book-larson-solucionario-v1";
+import { bookYoungSolutionsV1 } from "./book-young-solutions-v1";
 import { bookLarsonCalculoV1 } from "./book-larson-calculo-v1";
 import { bookLarsonAlglinV1 } from "./book-larson-alglin-v1";
 import { bookLarsonAlglinRespuestasV1 } from "./book-larson-alglin-respuestas-v1";
@@ -66,6 +67,7 @@ registerCaptureProfile(bookFmeV1);
 registerCaptureProfile(bookFmeResolucoesV1);
 registerCaptureProfile(bookBaldorSolucionarioV1);
 registerCaptureProfile(bookLarsonSolucionarioV1);
+registerCaptureProfile(bookYoungSolutionsV1);
 registerCaptureProfile(bookBaldorAritmeticaV1);
 registerCaptureProfile(bookBaldorAlgebraV1);
 registerCaptureProfile(bookBaldorAlgebraRespuestasV1);
