@@ -133,7 +133,7 @@ export const bookEdoMottaRespostasV1 = alglinAnswersProfile({
   id: "book-edo-motta-respostas-v1",
   label: "Motta — respostas dos exercícios",
   description: 'As "Respostas dos Exercícios" do fim da apostila de Alexandre Motta: uma lista por "Exercícios N.M", uma resposta por número, lida pela visão e repartida pela aprovação (ADR 0017).',
-  visionPrompt: "edo-resposta-motta",
+  visionPrompt: "apostilas-resposta-motta",
   topMargin: 55,
   bottomMargin: 45,
   columns: 1,

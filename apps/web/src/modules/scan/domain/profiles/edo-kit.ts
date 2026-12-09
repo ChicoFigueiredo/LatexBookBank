@@ -69,7 +69,7 @@ export interface EdoConfig {
   readonly theoryOnly?: boolean;
 }
 
-export const DEFAULT_PROMPTS = { item: "edo-item", teoria: "edo-texto", exemplo: "edo-exemplo" } as const;
+export const DEFAULT_PROMPTS = { item: "apostilas-item", teoria: "apostilas-texto", exemplo: "apostilas-exemplo" } as const;
 
 export const textOf = (line: TextLine): string => line.text.normalize("NFC").replace(/\s+/g, " ").trim();
 

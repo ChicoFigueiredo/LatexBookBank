@@ -127,7 +127,7 @@ export const bookEdoPatriciaRespostasV1 = alglinAnswersProfile({
   id: "book-edo-patricia-respostas-v1",
   label: "Patrícia — respostas dos exercícios",
   description: 'O capítulo 10 ("Respostas") da apostila de Patrícia Nunes da Silva: uma lista por "Exercícios N.M", uma resposta por número, lida pela visão e repartida pela aprovação (ADR 0017).',
-  visionPrompt: "edo-resposta-patricia",
+  visionPrompt: "apostilas-resposta-patricia",
   topMargin: 75,
   bottomMargin: 60,
   columns: 1,
