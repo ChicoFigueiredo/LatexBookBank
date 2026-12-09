@@ -288,11 +288,22 @@ async function recognizeWhole(
   dpi: number,
 ): Promise<MathResult> {
   const parts: MathResult[] = [];
+  let blank: BlankRegionError | null = null;
   for (const region of item.regions) {
-    const image = await pdf.renderRegion(region.pageNumber, region.box, dpi);
+    // A continuação que o perfil estica por uma sobra em branco (uma tira de 10 pt no alto da página seguinte)
+    // não derruba o item: a região anterior já o leu. Só quando todas saem em branco o item cai.
+    let image: Uint8Array;
+    try {
+      image = await pdf.renderRegion(region.pageNumber, region.box, dpi);
+    } catch (error) {
+      if (!(error instanceof BlankRegionError)) throw error;
+      blank = error;
+      continue;
+    }
     const result = await recognizer.recognize({ image, mimeType: "image/png", mode: "mixed", prompt });
     parts.push({ ...result, latex: result.latex.trim(), recognizedAt: now().toISOString() });
   }
+  if (parts.length === 0 && blank !== null) throw blank;
   const confidences = parts.map((part) => part.confidence).filter((c): c is number => c !== null);
   const first = parts[0];
   return {
