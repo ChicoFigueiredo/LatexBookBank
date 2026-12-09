@@ -7,7 +7,7 @@
  */
 
 const UNITS =
-  "As unidades vão em `\\mathrm{}` (`12\\,\\mathrm{m/s}`, `3.0\\times10^{5}\\,\\mathrm{N}`, `\\mathrm{kg\\cdot m/s^2}`, `45^\\circ`), com um espaço fino entre o número e a unidade. O ponto decimal fica como está impresso (`1.61`), nunca vírgula.";
+  "Resposta com unidade (formato combinado com o Math Derive): o número vem primeiro e a unidade em letra reta logo depois, `12\\,\\mathrm{m/s}`, `3.0\\times10^{5}\\,\\mathrm{N}`, `\\mathrm{kg\\cdot m/s^2}`, `45^\\circ`, com um espaço fino entre os dois. Escreva o número e a unidade EXATAMENTE como no livro, com os mesmos algarismos: não converta unidade, não arredonde, não complete casa decimal. O ponto decimal fica como está impresso (`1.61`), nunca vírgula. Grandeza que é variável (`m`, `v`, `t`) fica em itálico normal, fora de `\\mathrm{}`: `\\frac{1}{2} m v^2`; só a unidade é letra reta. Constante física fica como símbolo (`c`, `G`, `g`, `\\hbar`, `k_B`, `N_A`), sem trocar pelo valor.";
 
 const VECTORS =
   "Vetor: `\\vec{A}`, `\\vec{F}`; vetor unitário: `\\hat{\\imath}`, `\\hat{\\jmath}`, `\\hat{k}`; a seta de vetor desenhada sobre a letra é do vetor, não um `G` solto.";
