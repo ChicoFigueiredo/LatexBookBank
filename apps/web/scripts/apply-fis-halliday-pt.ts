@@ -7,11 +7,13 @@ import { ocrDeps } from "../src/modules/ocr/infrastructure/ocr-deps.ts";
 import { approveScan } from "../src/modules/scan/application/approve-scan.ts";
 import { reviewScan } from "../src/modules/scan/application/review-scan.ts";
 import { startScan } from "../src/modules/scan/application/start-scan.ts";
+import { converterRespostas } from "../src/modules/scan/domain/profiles/book-halliday-fundamentos-respostas-v1.ts";
 import { carryRecognition } from "../src/modules/scan/domain/carry-recognition.ts";
 import { isInProgress } from "../src/modules/scan/domain/scan-run.ts";
 import type { ScanItem } from "../src/modules/scan/domain/scan-item.ts";
 import { PrismaScanApproval } from "../src/modules/scan/infrastructure/prisma-scan-approval.ts";
 import { scanDeps } from "../src/modules/scan/infrastructure/scan-deps.ts";
+import { prisma } from "../src/infrastructure/database/sqlite/client.ts";
 import { asStorageKey } from "../src/shared/ports/storage-provider.ts";
 
 /**
@@ -25,7 +27,7 @@ import { asStorageKey } from "../src/shared/ports/storage-provider.ts";
  *               são estáveis e levam o número do livro: `QUESTION:<capítulo>:<número>` (problemas), `QUESTION:<capítulo>.P:<número>`
  *               (perguntas), `QUESTION:<capítulo>.T:<número>` (testes) — a numeração do capítulo continua de um volume para o outro;
  *   respostas   as "Respostas dos Testes e das Perguntas e Problemas Ímpares" do fim (`book-halliday-fundamentos-respostas-v1`):
- *               grava a Resposta da questão (ADR 0017). O vol. 3 deste PDF não traz a seção de respostas.
+ *               grava a Resposta da questão (ADR 0017). Os vol. 2 e 3 deste PDF não trazem a seção de respostas (o vol. 2 termina no capítulo 20).
  *
  * Uso (de `apps/web`, com `mise exec -- bun --conditions=react-server run`; a IA é a da nuvem:
  * `FILA=fis-halliday-pt source …/ferramentas-sessao/nuvem/env.sh`):
@@ -70,7 +72,6 @@ export const BOOKS: Readonly<Record<string, Book>> = {
     publicationId: "feadec31-5837-4c28-b0b8-2688735acf57",
     stages: [
       { id: "principal", profile: "book-halliday-fundamentos-v1", from: 1, to: 290 },
-      { id: "respostas", profile: "book-halliday-fundamentos-respostas-v1", from: 1, to: 290 },
     ],
   },
   vol3: {
@@ -167,18 +168,31 @@ async function approve(runId: string) {
   }
   const approval = await approveScan({ store: deps.store, writer: new PrismaScanApproval() }, { runId, destinationId: null, includeSuggested: true });
   const reasons: Record<string, number> = {};
-  for (const skipped of approval.skipped) reasons[skipped.reason.slice(0, 90)] = (reasons[skipped.reason.slice(0, 90)] ?? 0) + 1;
-  log("aprovação", JSON.stringify(approval.summary), "de fora:", approval.skipped.length, JSON.stringify(reasons).slice(0, 900), "marcadas:", approval.flagged.length);
+  for (const skipped of approval.skipped) reasons[skipped.reason.slice(0, 140)] = (reasons[skipped.reason.slice(0, 140)] ?? 0) + 1;
+  log("aprovação", JSON.stringify(approval.summary), "de fora:", approval.skipped.length, JSON.stringify(reasons).slice(0, 6000), "marcadas:", approval.flagged.length);
   return approval;
 }
 
-async function runStage(stage: Stage, vision: boolean, cached: readonly ScanItem[] | null, approveToo: boolean) {
+async function runStage(stage: Stage, vision: boolean, cachedIn: readonly ScanItem[] | null, approveToo: boolean) {
+  let cached = cachedIn;
+  // --nova: uma execução nova (o perfil mudou), que herda as leituras da visão da execução com mais leituras, pelo par chave+texto.
+  // A visão só roda depois, no que ficou sem leitura: a nova começa sem visão, recebe as leituras e retoma com ela.
+  const fresh = flag("nova");
+  if (fresh && cached === null) {
+    let best: readonly ScanItem[] = [];
+    for (const entry of (await deps.store.listRuns(book!.publicationId)).filter((e) => e.profileId === stage.profile)) {
+      const read = (await deps.store.listItems(entry.id)).filter((item) => item.mathResult !== null);
+      if (read.length > best.length) best = read;
+    }
+    cached = best;
+  }
   const { run, reused } = await startScan(deps, {
+    forceNew: fresh,
     publicationId: book!.publicationId,
     profileId: stage.profile,
     pageFrom: Number(option("de") ?? stage.from),
     pageTo: Number(option("ate") ?? stage.to),
-    recognizeMath: vision ? "auto" : "never",
+    recognizeMath: vision && !fresh ? "auto" : "never",
   });
   log(`${stage.id}: execução ${run.id.slice(0, 8)}${reused ? " (reaproveitada)" : ""}`);
   await waitFor(run.id);
@@ -194,11 +208,38 @@ async function runStage(stage: Stage, vision: boolean, cached: readonly ScanItem
     items = await deps.store.listItems(run.id);
     log(`${stage.id}: leituras devolvidas ${carry.carried}, sem item que as receba ${carry.dropped}`);
   }
+  if (fresh && vision && items.some((item) => item.needsMath && item.mathResult === null && item.reviewState !== "REJECTED")) {
+    log(`${stage.id}: a visão lê só o que ficou sem leitura`);
+    await prisma.scanRun.update({ where: { id: run.id }, data: { settingsJson: JSON.stringify({ ...run.settings, recognizeMath: "auto" }), state: "QUEUED", cancelRequested: false, error: null, finishedAt: null } });
+    deps.runner.ensure(run.id);
+    await waitFor(run.id);
+    items = await deps.store.listItems(run.id);
+  }
   const needing = items.filter((item) => item.needsMath);
   const stillNeed = needing.filter((item) => item.mathResult === null).length;
   log(`${stage.id}: ${items.length} itens`, JSON.stringify(count(items)), `needsMath ${needing.length}, sem leitura ${stillNeed}`);
   if (approveToo) await approve(run.id);
   return run.id;
+}
+
+/**
+ * As respostas lidas em recortes de coluna trazem `Capítulo N` e `Lista T|P|PR`; troca-as pelo código da lista (`Exercícios 5.T`,
+ * `5.P`, `5`), na ordem de leitura. Não faz nada nas outras etapas; repetir não muda nada.
+ */
+async function convertAnswers(stage: Stage): Promise<void> {
+  if (stage.id !== "respostas") return;
+  const run = (await deps.store.listRuns(book!.publicationId)).filter((entry) => entry.profileId === stage.profile).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+  if (!run) return;
+  let chapter: string | null = null;
+  const changed: ScanItem[] = [];
+  for (const item of [...(await deps.store.listItems(run.id))].sort((a, b) => a.sortOrder - b.sortOrder)) {
+    if (item.mathResult?.latex === undefined || item.mathResult === null) continue;
+    const converted = converterRespostas(item.mathResult.latex, chapter);
+    chapter = converted.chapter;
+    if (converted.text !== item.mathResult.latex) changed.push({ ...item, mathResult: { ...item.mathResult, latex: converted.text } });
+  }
+  if (changed.length > 0) await deps.store.saveItemChanges(run.id, { upserts: changed, deletedIds: [] });
+  log(`${stage.id}: ${changed.length} recortes com o código da lista (Exercícios N.T, N.P, N)`);
 }
 
 if (mode === "ocr") {
@@ -215,6 +256,8 @@ if (mode === "ocr") {
   log(`PDF pesquisável guardado em ${dir}/${bookName}-ocr.pdf`);
 } else if (mode === "rodar") {
   for (const stage of stages) await runStage(stage, flag("visao"), null, flag("aprovar"));
+} else if (mode === "converter") {
+  for (const stage of stages) await convertAnswers(stage);
 } else if (mode === "limpar") {
   // Tira da leitura da visão o comentário sobre a imagem ("A imagem fornecida não contém…"), que não é texto do livro.
   const META = /^\s*(A imagem|O recorte|Esta imagem|Na imagem|Não há (nenhum )?(texto|item)|Nenhum item)\b.*$|imagem fornecida|recorte fornecido|não contém (o )?(número|item|enunciado)|transcrevo o conteúdo/i;
@@ -242,6 +285,7 @@ if (mode === "ocr") {
     const runs = (await deps.store.listRuns(book.publicationId)).filter((run) => run.profileId === stage.profile && run.state === "READY_FOR_REVIEW");
     const run = runs.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
     if (!run) throw new Error(`nenhuma execução pronta de ${stage.profile}`);
+    await convertAnswers(stage);
     log(`${stage.id}: aprovando a execução ${run.id.slice(0, 8)}`);
     await approve(run.id);
   }
@@ -252,6 +296,7 @@ if (mode === "ocr") {
   const runs = (await deps.store.listRuns(book.publicationId)).filter((run) => run.profileId === stage.profile);
   const run = runs.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
   if (!run) throw new Error(`nenhuma execução de ${stage.profile}`);
+  await convertAnswers(stage);
   const items = (await deps.store.listItems(run.id)).filter((item) => item.mathResult !== null || Object.keys(item.metadata).some((key) => key.startsWith("structure")));
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, JSON.stringify(items));
@@ -268,6 +313,6 @@ if (mode === "ocr") {
     if (!confirm) log("ensaio: nada aprovado. Para aprovar, rode de novo com CONFIRM=yes.");
   }
 } else {
-  throw new Error("modo: ocr | rodar | limpar | aprovar | exportar | aplicar");
+  throw new Error("modo: ocr | rodar | converter | limpar | aprovar | exportar | exportar-ocr | aplicar");
 }
 process.exit(0);

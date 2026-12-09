@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { groupKeyOf, splitAnswerBlock } from "@modules/scan/domain/answer-approval-plan";
 import { buildLines, type RawPage } from "@modules/scan/domain/page";
 import { captureProfile } from "@modules/scan/domain/profiles";
-import { answerPagesOfVolume } from "@modules/scan/domain/profiles/book-halliday-fundamentos-respostas-v1";
+import { answerPagesOfVolume, converterRespostas } from "@modules/scan/domain/profiles/book-halliday-fundamentos-respostas-v1";
 import { lettersOf } from "@modules/scan/domain/profiles/book-halliday-fundamentos-v1";
 import { buildProposal } from "@modules/scan/domain/structure";
 import { visionPromptFor } from "@modules/scan/domain/vision-prompts";
@@ -106,14 +106,33 @@ describe("Fundamentos de Física: as respostas do fim do volume", () => {
     expect([...answerPagesOfVolume(pages)].sort((a, b) => a - b)).toEqual([349, 350, 351, 352]);
   });
 
-  it("cada página é um bloco lido pela visão, com o prompt das respostas", () => {
-    expect(items.map((item) => item.key)).toEqual(["ANSWERS:349", "ANSWERS:350", "ANSWERS:351", "ANSWERS:352"]);
+  it("cada página vira recortes de coluna (de cima para baixo, esquerda e depois direita), lidos pela visão com o prompt das respostas", () => {
+    const keys = items.map((item) => item.key);
+    expect(keys.length).toBeGreaterThan(20);
+    expect(keys[0]).toBe("ANSWERS:349:1.1");
+    expect(keys.filter((key) => key.startsWith("ANSWERS:349:1.")).length).toBeGreaterThan(1);
+    expect(keys.some((key) => key.startsWith("ANSWERS:353"))).toBe(false);
+    // Na página, a coluna 1 vem inteira antes da 2.
+    const page349 = keys.filter((key) => key.startsWith("ANSWERS:349:"));
+    expect(page349.findIndex((key) => key.startsWith("ANSWERS:349:2."))).toBeGreaterThan(page349.map((key) => key.startsWith("ANSWERS:349:1.")).lastIndexOf(true));
     for (const item of items) {
       expect(item.kind).toBe("ANSWER");
       expect(item.metadata["answerBlock"]).toBe(1);
       expect(item.metadata["visionPrompt"]).toBe("halliday-pt-resposta");
     }
-    expect(visionPromptFor("halliday-pt-resposta", null)).toMatch(/Exercícios N\.T/);
+    expect(visionPromptFor("halliday-pt-resposta", null)).toMatch(/Lista T/);
+  });
+
+  it("Capítulo N e Lista T|P|PR viram o código da lista, e o capítulo passa de um recorte ao seguinte", () => {
+    const first = converterRespostas("Capítulo 5\nLista T\n1. $b$\nLista P\n1. (a) 2\nLista PR\n1. $2{,}9\\,\\mathrm{m/s^2}$", null);
+    expect(first.text).toBe("1. $b$\n".replace(/^/, "Exercícios 5.T\n") + "Exercícios 5.P\n1. (a) 2\nExercícios 5\n1. $2{,}9\\,\\mathrm{m/s^2}$");
+    expect(first.chapter).toBe("5");
+    // O recorte seguinte abre no meio do capítulo 5 e muda para o 6 no fim.
+    const next = converterRespostas("21. $3\\,\\mathrm{N}$\nCapítulo 6\nLista T 1. c", first.chapter);
+    expect(next.text).toBe("21. $3\\,\\mathrm{N}$\nExercícios 6.T\n1. c");
+    expect(next.chapter).toBe("6");
+    // Repetir não muda nada.
+    expect(converterRespostas(next.text, "6").text).toBe(next.text);
   });
 
   it("a leitura da visão se reparte pela lista (testes, perguntas, problemas) e pelo número, e a lista continua na página seguinte", () => {

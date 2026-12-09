@@ -2,6 +2,7 @@ import type { AnchorMatch, CaptureProfile, DocumentZone, DraftItem, WalkContext 
 import type { PageModel, TextLine } from "../page";
 import type { ScanKind } from "../proposal";
 import { fillGaps, mergeDangling, trimHeadRegions } from "./alglin-en-kit";
+import { withoutLines } from "./estat-kit-larson-devore";
 import { rekey } from "./estat-kit-morgado-ross";
 import { semanticPrompt } from "./semantic-prompt";
 import { fisItem } from "./halliday-pt-kit";
@@ -92,9 +93,9 @@ const norm = (text: string): string => text.normalize("NFC").replace(/\s+/g, " "
 /** "2-3 Posição e Deslocamento", "1 -5 Comprimento", "2-1O Integração…" (o zero lido como O). */
 const SECTION = /^(\d{1,2})\s?[-–—]\s?(\d{1,2}|1[Oo])\s*(?:[.:]\s*)?(\p{L}.*)?$/u;
 /** O número do problema: pontos de dificuldade (ou o que o OCR faz deles) e o número, seguido de texto. */
-const NUMBERED = /^[•·.*"“'‘~:°]{0,3}\s?(\d{1,3})\s+(?=[\p{L}(“"'‘\d−-])/u;
+const NUMBERED = /^[•·.*"“'‘~:°«»]{0,3}[oO]?\s?(\d{1,3})\s+(?=[\p{L}(“"'‘\d−-])/u;
 /** Os pontinhos de dificuldade (o OCR os lê como `•`, `·`, `.`) e o número, às vezes partido ("1 8", "1 O" é o 10). */
-const BULLET_NUMBER = /^([•·]{1,3}|[.]{2})\s?(\d{1,3})?(?:\s?([\dOoIl]))?(?=\s|$)\s*/u;
+const BULLET_NUMBER = /^([•·]{1,3}|[.]{2}|[*«»]{1,2}[oO]?)\s?(\d{1,3})?(?:\s?([\dOoIl]))?(?=\s|$)\s*/u;
 const EXAMPLE_HEAD = /^Exemplo\b\s*(\d{1,2}\s?[-–.]\s?\d{1,2})?\s*(.*)$/;
 const TEST_HEAD = /^[^\p{L}\d]{0,3}TESTE\s*(\d{1,2})\b\s*(.*)$/u;
 const ADDITIONAL = /^Problemas\s+Adic/i;
@@ -136,6 +137,24 @@ function titleLines(context: WalkContext, line: TextLine, max: number): number {
   return consumed;
 }
 
+/** Uma entrada do sumário: "13-2 A Lei da Gravitação de Newton 28", a seção e o número da página no fim da linha. */
+const TOC_ENTRY = /^\d{1,2}\s?[-–—]\s?\d{1,2}\s+\S.*\s\d{1,3}$/;
+const TOC_CACHE = new WeakMap<readonly PageModel[], number>();
+
+/** A última página do sumário (com seis entradas ou mais, nas primeiras páginas): o primeiro capítulo só abre depois dela. */
+function lastTocPage(pages: readonly PageModel[]): number {
+  const known = TOC_CACHE.get(pages);
+  if (known !== undefined) return known;
+  const limit = Math.max(...pages.map((page) => page.pageNumber), 0) * 0.25;
+  let last = 0;
+  for (const page of pages) {
+    if (page.pageNumber > limit) continue;
+    if (page.lines.filter((line) => TOC_ENTRY.test(norm(line.text))).length >= 6) last = Math.max(last, page.pageNumber);
+  }
+  TOC_CACHE.set(pages, last);
+  return last;
+}
+
 /** O primeiro capítulo do volume só vale se uma seção (N-M) ou o cabeçalho "CAPÍTULO N" do mesmo número aparece logo adiante: a capa também tem "FÍSICA". */
 function confirmsChapter(context: WalkContext, n: number): boolean {
   const section = new RegExp(`^[^\\p{L}\\d]{0,3}${n}\\s?[-–—]\\s?[\\dOl]`, "u");
@@ -158,7 +177,9 @@ function chapterOpening(context: WalkContext, line: TextLine, text: string): Anc
   // O primeiro capítulo do volume: qualquer um, pelas quatro primeiras letras ("M E D I _AQ" é "MEDIÇÃO"); os seguintes, o próximo da sequência.
   const found =
     current === 0
-      ? Object.keys(HALLIDAY_CHAPTERS).map(Number).find((chapter) => joined.startsWith(headOf(chapter, 4)) && confirmsChapter(context, chapter))
+      ? line.pageNumber <= lastTocPage(context.doc.pages)
+        ? undefined
+        : Object.keys(HALLIDAY_CHAPTERS).map(Number).find((chapter) => joined.startsWith(headOf(chapter, 4)) && confirmsChapter(context, chapter))
       : current < 44 && (joined.startsWith(headOf(current + 1, 5)) || (TAIL[current + 1] !== undefined && joined.startsWith(TAIL[current + 1]!)))
         ? current + 1
         : undefined;
@@ -207,7 +228,7 @@ function classify(context: WalkContext): AnchorMatch | null {
     // O volume cujo primeiro título não saiu na camada: a primeira seção numerada (N-2, N-1) abre o capítulo N.
     const first = SECTION.exec(text);
     const n = first ? Number.parseInt(first[1]!, 10) : 0;
-    if (first && n >= 1 && n <= 44 && bigger(line, context, 1.18) && Number.parseInt(first[2]!, 10) <= 2 && HALLIDAY_CHAPTERS[n]) {
+    if (first && line.pageNumber > lastTocPage(context.doc.pages) && n >= 1 && n <= 44 && bigger(line, context, 1.18) && Number.parseInt(first[2]!, 10) <= 2 && HALLIDAY_CHAPTERS[n]) {
       return {
         kind: "CHAPTER",
         label: `Capítulo ${n}`,
@@ -285,7 +306,7 @@ function classify(context: WalkContext): AnchorMatch | null {
 
   // Revisão e resumo, perguntas e problemas: títulos em corpo grande (o OCR espaça as letras: "P E R G U N T A S").
   if (bigger(line, context, 1.3) && letters.length <= 24) {
-    if (letters.startsWith("REVISAOERESUMO")) {
+    if ((letters.startsWith("REVISAOERESUMO") || closeTo(letters, "REVISAOERESUMO"))) {
       return {
         kind: "SUBSECTION",
         label: "Revisão e Resumo",
@@ -420,7 +441,7 @@ function numberOf(text: string, before: number, plain: RegExpExecArray | null, p
   const candidates: number[] = [];
   if (plain) candidates.push(Number.parseInt(plain[1]!, 10));
   // "1 3 (a) …" e "1O Uma bola" são o 13 e o 10 que o OCR partiu ou leu com o zero como letra.
-  const split = /^[•·.*"“'‘~:°]{0,3}\s?(\d)\s?([\dOoIl])(?=\s)/u.exec(text);
+  const split = /^[•·.*"“'‘~:°«»]{0,3}[oO]?\s?(\d)\s?([\dOoIl])(?=\s)/u.exec(text);
   if (split) candidates.push(Number.parseInt(`${split[1]}${split[2]!.replace(/[Oo]/, "0").replace(/[Il]/, "1")}`, 10));
   if (bullet?.[2]) {
     candidates.push(Number.parseInt(bullet[2], 10));
@@ -428,9 +449,11 @@ function numberOf(text: string, before: number, plain: RegExpExecArray | null, p
   }
   const next = candidates.find((candidate) => candidate === before + 1);
   if (next !== undefined) return { n: next, jumped: false };
-  const reach = bullet ? 12 : 3;
+  // Com a marca de dificuldade na frente (\"*\", \"**\", \"•\"), o número lido é o do livro: vale mesmo que a camada tenha perdido os do meio.
+  const marked = /^[•·.*«»]/u.test(text) && plain !== null;
+  const reach = before === 0 ? 12 : marked ? 40 : 3;
   // O primeiro número lido da lista (os anteriores, ilegíveis): com os pontinhos na frente, vale um número pequeno.
-  const ahead = candidates.find((candidate) => (before > 0 ? candidate > before && candidate <= before + reach : bullet !== null && candidate <= 12));
+  const ahead = candidates.find((candidate) => (before > 0 ? candidate > before && candidate <= before + reach : (bullet !== null || problems) && candidate <= 12));
   if (ahead !== undefined) return { n: ahead, jumped: true };
   // O vol. 3 perde o número e deixa um rabisco no lugar ("~ Qual deve ser…", "e ~ Na descarga…", "(.i)Uma partícula…"): nos problemas, é o seguinte.
   if (problems && GARBLED_NUMBER.test(text) && text.length >= 20 && !/Informa[çc]/i.test(text)) return { n: before + 1, jumped: true };
@@ -458,13 +481,16 @@ function exerciseMatch(n: number, list: string, chapter: number, jumped: boolean
  */
 export function zonesOf(pages: readonly PageModel[]): DocumentZone[] {
   const sorted = [...pages].sort((a, b) => a.pageNumber - b.pageNumber);
-  const big = (page: PageModel) => Math.max(0, ...page.lines.map((line) => line.size));
+  // O OCR deixa riscos de corpo enorme, fora da página ("|" a 168 de corpo): não são título.
+  const big = (page: PageModel) => Math.max(0, ...page.lines.filter((line) => line.size <= page.height * 0.07 && line.y0 >= 0).map((line) => line.size));
+  const toc = lastTocPage(pages);
   const opens = sorted.find((page) => {
-    const top = page.lines.filter((line) => line.y0 <= page.height * 0.45 && line.size >= big(page) * 0.9 && big(page) > 30);
+    if (page.pageNumber <= toc) return false;
+    const top = page.lines.filter((line) => line.y0 <= page.height * 0.45 && line.size >= big(page) * 0.9 && big(page) > 30 * (page.height / 1605));
     const joined = top.map((line) => lettersOf(line.text)).join("");
     return top.length > 0 && Object.keys(HALLIDAY_CHAPTERS).some((chapter) => joined.startsWith(headOf(Number(chapter), 4)));
   });
-  const appendix = sorted.find((page) => (opens ? page.pageNumber > opens.pageNumber + 20 : false) && page.lines.some((line) => /^AP.{1,2}NDICE\s*[A-Z]\b/i.test(norm(line.text)) && line.y0 <= page.height * 0.2 && line.size >= 18));
+  const appendix = sorted.find((page) => (opens ? page.pageNumber > opens.pageNumber + 20 : false) && page.lines.some((line) => /^AP.{1,2}NDICE\s*[A-Z]\b/i.test(norm(line.text)) && line.y0 <= page.height * 0.2 && line.size >= 18 * (page.height / 1605)));
   const zones: DocumentZone[] = [];
   const start = sorted[0]?.pageNumber ?? 1;
   if (opens && opens.pageNumber > start) zones.push({ label: "Abertura (capa, sumário, prefácio)", from: start, skip: true });
@@ -494,7 +520,7 @@ export function bandsOf(lines: readonly TextLine[], page: PageModel): readonly n
     const big = line.size >= body * 1.3;
     const heading =
       (big && SECTION.test(text) && line.size >= body * 1.18) ||
-      (big && letters.length <= 24 && (letters.startsWith("REVISAOERESUMO") || closeTo(letters, "PERGUNTAS") || closeTo(letters, "PROBLEMAS") || letters.startsWith("PROBLEMAS"))) ||
+      (big && letters.length <= 24 && ((letters.startsWith("REVISAOERESUMO") || closeTo(letters, "REVISAOERESUMO")) || closeTo(letters, "PERGUNTAS") || closeTo(letters, "PROBLEMAS") || letters.startsWith("PROBLEMAS"))) ||
       (line.size >= body * 1.18 && letters.length <= 16 && /^(?:OQ?U|UE)/.test(letters) && letters.endsWith("FISICA")) ||
       (line.size >= body * 2.2 && line.y0 <= page.height * 0.45 && letters.length >= 3 && cuts.length === 0 && lines.every((other) => other === line || other.y0 >= line.y0 - 2 || other.size < body * 1.5)) ||
       (/^Exemplo(?:\s*[\d.-]+)?$/.test(text) && line.size >= body * 0.9) ||
@@ -622,6 +648,8 @@ export const bookHallidayFundamentosV1: CaptureProfile = {
   kinds: ["CHAPTER", "SECTION", "SUBSECTION", "CONTENT", "EXAMPLE", "EXERCISE_GROUP", "EXERCISE", "ITEM", "FIGURE"],
   settings: { defaultQuestionType: "DISCURSIVE", emitContent: true, autoAcceptThreshold: 0.8 },
 
+  // A marca d'água do PDF do vol. 2 ("freebiblioteca.blogspot.com", em corpo grande) está em todas as páginas e não é texto do livro.
+  prepare: (pages) => withoutLines(pages, (line) => /freebiblioteca|blogspot\.com/i.test(line.text)),
   zones: zonesOf,
   pageBands: bandsOf,
 

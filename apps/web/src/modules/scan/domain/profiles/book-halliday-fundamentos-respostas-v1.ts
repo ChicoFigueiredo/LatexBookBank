@@ -1,6 +1,7 @@
 import type { CaptureProfile, DraftItem } from "../capture-profile";
-import type { PageModel } from "../page";
+import type { PageModel, TextLine } from "../page";
 import { answerBlockItem } from "./alglin-kit";
+import { bodyLinesOf } from "./estat-kit-morgado-ross";
 import { semanticPrompt } from "./semantic-prompt";
 
 /**
@@ -39,13 +40,62 @@ export function answerPagesOfVolume(pages: readonly PageModel[]): ReadonlySet<nu
   return inside;
 }
 
+/** Quantas linhas de impressão cada recorte lê: a página inteira (duas colunas de letra miúda) a visão inventa; um terço de coluna, não. */
+const LINES_PER_BAND = 14;
+
+/** Os recortes de uma página de respostas: a coluna da esquerda de cima para baixo, e depois a da direita, em faixas de poucas linhas. */
+export function answerBands(page: PageModel): DraftItem[] {
+  const lines = bodyLinesOf(page);
+  const middle = page.width / 2;
+  const columns: TextLine[][] = [lines.filter((line) => (line.x0 + line.x1) / 2 < middle), lines.filter((line) => (line.x0 + line.x1) / 2 >= middle)];
+  const items: DraftItem[] = [];
+  columns.forEach((column, columnIndex) => {
+    const sorted = [...column].sort((a, b) => a.y0 - b.y0);
+    for (let at = 0, band = 1; at < sorted.length; at += LINES_PER_BAND, band++) {
+      const chunk = sorted.slice(at, at + LINES_PER_BAND);
+      const item = answerBlockItem({ ...page, lines: chunk }, "halliday-pt-resposta");
+      if (item) items.push({ ...item, key: `ANSWERS:${page.pageNumber}:${columnIndex + 1}.${band}` });
+    }
+  });
+  return items;
+}
+
+const CHAPTER_LINE = /^\s*(?:\\textbf\{)?\s*Cap[íi]tulo\s+(\d{1,2})\b[^\n]*$/i;
+const LIST_LINE = /^\s*(?:\\textbf\{)?\s*Lista\s+(PR|T|P)\b\}?[:.]?\s*(.*)$/i;
+
+/**
+ * Troca as linhas `Capítulo N` e `Lista T|P|PR` que a visão escreve pelo código da lista que a aprovação entende: `Exercícios N.T`
+ * (testes), `Exercícios N.P` (perguntas) e `Exercícios N` (problemas). O capítulo vem do recorte anterior quando o recorte abre no
+ * meio dele; `chapter` entra e sai para o encadeamento dos recortes, em ordem de leitura.
+ */
+export function converterRespostas(reading: string, chapter: string | null): { readonly text: string; readonly chapter: string | null } {
+  const out: string[] = [];
+  let current = chapter;
+  for (const line of reading.split("\n")) {
+    const heading = CHAPTER_LINE.exec(line);
+    if (heading) {
+      current = String(Number.parseInt(heading[1]!, 10));
+      continue;
+    }
+    const list = LIST_LINE.exec(line);
+    if (list && current !== null) {
+      const kind = list[1]!.toUpperCase();
+      out.push(kind === "T" ? `Exercícios ${current}.T` : kind === "P" ? `Exercícios ${current}.P` : `Exercícios ${current}`);
+      if ((list[2] ?? "").trim() !== "") out.push(list[2]!.trim());
+      continue;
+    }
+    out.push(line);
+  }
+  // O LaTeX do app não tem \imath e \jmath (o vetor unitário sai como \hat{\imath}): o i e o j comuns dizem o mesmo.
+  return { text: out.join("\n").replace(/\\imath\b/g, "i").replace(/\\jmath\b/g, "j"), chapter: current };
+}
+
 function buildItems(pages: readonly PageModel[]): DraftItem[] {
   const inside = answerPagesOfVolume(pages);
   const items: DraftItem[] = [];
   for (const page of [...pages].sort((a, b) => a.pageNumber - b.pageNumber)) {
     if (!inside.has(page.pageNumber)) continue;
-    const item = answerBlockItem(page, "halliday-pt-resposta");
-    if (item) items.push(item);
+    items.push(...answerBands(page));
   }
   return items;
 }
