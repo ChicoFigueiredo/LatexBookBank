@@ -15,6 +15,7 @@ import { edoItemPrompt, edoRespostaPrompt, edoResolvidoPrompt, edoTextoPrompt } 
 import { alglinExemploPrompt as alglinTeoExemploPrompt, alglinItemPrompt as alglinTeoItemPrompt, alglinRespostaPrompt as alglinTeoRespostaPrompt, alglinTeoriaPrompt as alglinTeoTeoriaPrompt } from "./profiles/alglin-teo-prompts";
 import { edoAnswersPrompt as boyceAnswersPrompt, edoExamplePrompt as boyceExamplePrompt, edoItemPrompt as boyceItemPrompt, edoTextPrompt as boyceTextPrompt } from "./profiles/boyce-prompts";
 import { alglinAnswersPrompt as alglinTxAnswersPrompt, alglinExamplePrompt as alglinTxExamplePrompt, alglinItemPrompt as alglinTxItemPrompt, alglinTextPrompt as alglinTxTextPrompt } from "./profiles/alglin-tx-prompts";
+import { hallidayEnExemploPrompt, hallidayEnItemPrompt, hallidayEnRespostaPrompt, hallidayEnTeoriaPrompt } from "./profiles/halliday-en-prompts";
 import { nagregAnswersPrompt, nagregExamplePrompt, nagregItemPrompt, nagregResolutionPrompt, nagregTextPrompt } from "./profiles/nagreg-prompts";
 import { youngResolucaoPrompt } from "./profiles/young-solutions-prompts";
 import { edoescItemPrompt, edoescRespostaPrompt, edoescTeoriaPrompt } from "./profiles/edoesc-prompts";
@@ -121,6 +122,11 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "alglin-teo-teoria": () => alglinTeoTeoriaPrompt(),
   "alglin-teo-exemplo": () => alglinTeoExemploPrompt(),
   "alglin-teo-resposta": alglinTeoRespostaPrompt,
+  // Física em inglês (Halliday, Resnick e Walker): o problema, o parágrafo de teoria, o Sample Problem e a resposta do fim do livro.
+  "halliday-en-item": hallidayEnItemPrompt,
+  "halliday-en-teoria": () => hallidayEnTeoriaPrompt(),
+  "halliday-en-exemplo": () => hallidayEnExemploPrompt(),
+  "halliday-en-resposta": hallidayEnRespostaPrompt,
   // Os livros-texto de álgebra linear (Anton, Poole em português; Lay em inglês): o exercício, o trecho de teoria ou exemplo e as respostas dos ímpares.
   "alglin-tx-item": (number) => alglinTxItemPrompt("pt", number),
   "alglin-tx-item-en": (number) => alglinTxItemPrompt("en", number),
