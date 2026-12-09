@@ -54,7 +54,16 @@ interface Marker {
 
 const MARKER = /^(\d{1,3})(?:\s*[–-]\s*(\d{1,3}))?\.(?=\s|$)\s*(.*)$/s;
 
-export function readLarsonAnswers(pages: readonly PageModel[]): AnswerCell[] {
+export interface AnswerOptions {
+  /**
+   * A *Álgebra Lineal* (Larson, 7ª ed.): o título do conjunto ("Sección 1.1 (página 10)") é Univers comum de 12 pt, o
+   * número da resposta nem sempre é negrito (a prosa "1. Lineal" vem inteira em TimesLTStd) e o capítulo tem o título "Capítulo N".
+   */
+  readonly algebra?: boolean;
+}
+
+export function readLarsonAnswers(pages: readonly PageModel[], options: AnswerOptions = {}): AnswerCell[] {
+  const algebra = options.algebra === true;
   const cells: AnswerCell[] = [];
   let chapter = "";
   let group: string | null = null;
@@ -86,9 +95,17 @@ export function readLarsonAnswers(pages: readonly PageModel[]): AnswerCell[] {
     // Os títulos dos conjuntos.
     const headings: Heading[] = [];
     const headSpans = new Set<TextSpan>();
-    const headLines = linesOf(read.body.filter((s) => isUniversBold(s) && s.size >= 10.4 && s.size <= 12));
+    const headLines = linesOf(
+      read.body.filter((s) => (algebra ? /^Univers/i.test(s.fontName) && s.size >= 10.4 && s.size <= 14.5 : isUniversBold(s) && s.size >= 10.4 && s.size <= 12)),
+    );
     for (const line of headLines) {
       const text = line.text.replace(/\s+/g, " ").trim();
+      const chapterHead = algebra ? /^Cap[ií]tulo\s+(\d{1,2})$/.exec(text) : null;
+      if (chapterHead) {
+        chapter = chapterHead[1]!;
+        for (const s of line.spans) headSpans.add(s);
+        continue;
+      }
       const section = /^(?:Secci[oó]n|Section)\s*(P|\d{1,2})\s*\.\s*(\d{1,2})/.exec(text);
       const review = /^Ejercicios de repaso/i.test(text);
       const problems = /^Soluci[oó]n de problemas/i.test(text);
@@ -114,7 +131,7 @@ export function readLarsonAnswers(pages: readonly PageModel[]): AnswerCell[] {
     const spans = read.body.filter((s) => !headSpans.has(s) && !inFigure(s) && !/^(?:\(página|\(pagina)/.test(s.text.trim()));
     const raw: Marker[] = [];
     for (const s of [...spans].sort((a, b) => a.baseline - b.baseline || a.x0 - b.x0)) {
-      if (!isBold(s) || s.size < 8.4 || s.size > 10.2) continue;
+      if ((!isBold(s) && !(algebra && /Times/i.test(s.fontName))) || s.size < 8.4 || s.size > 10.2) continue;
       const m = MARKER.exec(s.text.trim());
       if (!m) continue;
       const col = colOf(s.x0);
