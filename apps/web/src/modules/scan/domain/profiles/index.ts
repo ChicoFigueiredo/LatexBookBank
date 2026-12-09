@@ -53,6 +53,8 @@ import { bookAntonAlglinV1 } from "./book-anton-alglin-v1";
 import { bookAntonAlglinRespostasV1, bookLayAlglinRespostasV1, bookPooleAlglinRespostasV1 } from "./alglin-answers";
 import { bookLayAlglinV1 } from "./book-lay-alglin-v1";
 import { bookPooleAlglinV1 } from "./book-poole-alglin-v1";
+import { bookHallidayFundamentosEnV1 } from "./book-halliday-fundamentos-en-v1";
+import { bookHallidayFundamentosEnRespostasV1 } from "./book-halliday-fundamentos-en-respostas-v1";
 import { bookV1 } from "./book-v1";
 import { examEnemV1 } from "./exam-enem-v1";
 import { examV1 } from "./exam-v1";
@@ -121,6 +123,8 @@ registerCaptureProfile(bookAlglinFriedbergV1);
 registerCaptureProfile(bookAlglinMeyerV1);
 registerCaptureProfile(bookAlglinFriedbergRespostasV1);
 registerCaptureProfile(bookAlglinAxlerV1);
+registerCaptureProfile(bookHallidayFundamentosEnV1);
+registerCaptureProfile(bookHallidayFundamentosEnRespostasV1);
 registerCaptureProfile(examV1);
 registerCaptureProfile(examEnemV1);
 

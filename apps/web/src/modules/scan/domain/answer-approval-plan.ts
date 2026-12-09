@@ -80,6 +80,11 @@ export function groupKeyOf(value: string | null | undefined): string | null {
   const dotted = /^([A-Za-z0-9]{1,3}\.[A-Za-z0-9]{1,3})$/.exec(text)?.[1];
   if (dotted !== undefined) return dotted.toUpperCase();
   const chapter = /(\d+)/.exec(text)?.[1];
+  // Física (Halliday): "Checkpoints 2", "Questions 2" e "Problems 2" são três listas do mesmo capítulo, cada uma com a numeração dela.
+  if (chapter !== undefined && /^(?:checkpoints?|questions?|problems?)\s+\d+$/i.test(text)) {
+    const list = /^checkpoint/i.test(text) ? "CP" : /^question/i.test(text) ? "Q" : "P";
+    return `${Number.parseInt(chapter, 10)}.${list}`;
+  }
   if (chapter !== undefined && /verdadeiro/i.test(text)) return `${Number.parseInt(chapter, 10)}.VF`;
   if (chapter !== undefined && /verifica/i.test(text)) return `${Number.parseInt(chapter, 10)}.VC`;
   if (chapter !== undefined && /revis[ãa]o/i.test(text) && /exerc/i.test(text)) return `${Number.parseInt(chapter, 10)}.RE`;

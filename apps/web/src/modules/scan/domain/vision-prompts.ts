@@ -13,6 +13,7 @@ import { alglinEnItemPrompt, alglinEnRespostaPrompt, alglinEnTeoriaPrompt } from
 import { schaumFormulaPrompt, schaumItemPrompt } from "./profiles/schaum-prompts";
 import { alglinExemploPrompt as alglinTeoExemploPrompt, alglinItemPrompt as alglinTeoItemPrompt, alglinRespostaPrompt as alglinTeoRespostaPrompt, alglinTeoriaPrompt as alglinTeoTeoriaPrompt } from "./profiles/alglin-teo-prompts";
 import { alglinAnswersPrompt as alglinTxAnswersPrompt, alglinExamplePrompt as alglinTxExamplePrompt, alglinItemPrompt as alglinTxItemPrompt, alglinTextPrompt as alglinTxTextPrompt } from "./profiles/alglin-tx-prompts";
+import { hallidayEnExemploPrompt, hallidayEnItemPrompt, hallidayEnRespostaPrompt, hallidayEnTeoriaPrompt } from "./profiles/halliday-en-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
 import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
@@ -99,6 +100,11 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "alglin-en-teoria": () => alglinEnTeoriaPrompt(),
   "alglin-en-resposta": () => alglinEnRespostaPrompt(),
   // A Álgebra Linear em inglês (Friedberg, Meyer, Axler): o exercício, o trecho de teoria, o exemplo e a resposta do fim do livro.
+  // Física em inglês (Halliday, Resnick e Walker): o problema, o parágrafo de teoria, o Sample Problem e a resposta do fim do livro.
+  "halliday-en-item": hallidayEnItemPrompt,
+  "halliday-en-teoria": () => hallidayEnTeoriaPrompt(),
+  "halliday-en-exemplo": () => hallidayEnExemploPrompt(),
+  "halliday-en-resposta": hallidayEnRespostaPrompt,
   "alglin-teo-item": alglinTeoItemPrompt,
   "alglin-teo-teoria": () => alglinTeoTeoriaPrompt(),
   "alglin-teo-exemplo": () => alglinTeoExemploPrompt(),
