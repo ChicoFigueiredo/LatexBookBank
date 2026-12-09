@@ -196,15 +196,28 @@ export async function recognizeItem(
     const chunks = chunkBoxes(region.box, lines, { maxHeight: MAX_CHUNK_HEIGHT, minGap: minGapOf(lines) });
     const latex: string[] = [];
     let last: Awaited<ReturnType<MathRecognitionProvider["recognize"]>> | null = null;
-    const recognizeChunk = async (chunk: NormalizedBox) => {
-      const image = await pdf.renderRegion(region.pageNumber, chunk, dpi, masks);
+    /*
+      `null`: o pedaço saiu em branco **e** a camada de texto não tem nada dentro dele. É vazio de verdade (a caixa de
+      continuação que o perfil estica por uma margem em branco), e não defeito da renderização: o item não cai por causa
+      dele. Pedaço em branco com texto da camada por baixo continua sendo erro (BlankRegionError), como sempre.
+    */
+    const recognizeChunk = async (chunk: NormalizedBox): Promise<string | null> => {
+      let image: Uint8Array;
+      try {
+        image = await pdf.renderRegion(region.pageNumber, chunk, dpi, masks);
+      } catch (error) {
+        if (error instanceof BlankRegionError && textInside(chunk, lines, masks).trim() === "") return null;
+        throw error;
+      }
       last = await recognizer.recognize({ image, mimeType: "image/png", mode: "mixed" });
       return last.latex.trim();
     };
     for (const chunk of chunks) {
       const expected = textInside(chunk, lines, masks);
       // O modelo às vezes resolve o exercício em vez de transcrevê-lo: a resolução sai antes da conferência.
-      let piece = withoutInventedTail(expected, await recognizeChunk(chunk));
+      const read = await recognizeChunk(chunk);
+      if (read === null) continue;
+      let piece = withoutInventedTail(expected, read);
       /*
         O pedaço que não concorda com a camada de texto é invenção: uma tabela-verdade que o livro
         não tem (p. 18 do vol. 1), uma página inteira sobre outro assunto (p. 46), a pergunta do
@@ -218,13 +231,17 @@ export async function recognizeItem(
         const retried: string[] = [];
         for (const half of halves.length > 1 ? halves : [chunk]) {
           const own = textInside(half, lines, masks);
-          const part = withoutInventedTail(own, await recognizeChunk(half));
+          const readHalf = await recognizeChunk(half);
+          if (readHalf === null) continue;
+          const part = withoutInventedTail(own, readHalf);
           retried.push(!hasLayer(half, lines) || keepsModel(own, part) ? part : layerLatex(own));
         }
         piece = retried.filter((part) => part !== "").join("\n\n");
       }
       latex.push(piece);
     }
+    // Todos os pedaços da região em branco: nada a ler, e o item não pode sair como "lido".
+    if (last === null) throw new BlankRegionError(region.pageNumber, region.box);
     const result = { ...last!, latex: latex.filter((piece) => piece !== "").join("\n\n") };
     parts.push({
       latex: result.latex,
