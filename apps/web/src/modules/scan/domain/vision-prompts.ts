@@ -8,6 +8,7 @@ import { estatPgExemploPrompt, estatPgItemPrompt, estatPgTextoPrompt } from "./p
 import { larsonItemPrompt, larsonRespuestaPrompt, larsonTeoriaPrompt } from "./profiles/larson-prompts";
 import { estatMrItemPrompt, estatMrRespostaPrompt, estatMrRespostaRossPrompt, estatMrResolucaoPrompt, estatMrTeoriaPrompt } from "./profiles/estat-prompts-morgado-ross";
 import { schaumFormulaPrompt, schaumItemPrompt } from "./profiles/schaum-prompts";
+import { alglinExemploPrompt, alglinItemPrompt, alglinRespostaPrompt, alglinTeoriaPrompt } from "./profiles/alglin-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
 import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
@@ -72,6 +73,11 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   // Os Schaum's Outline de probabilidade e estatística (inglês, ponto decimal): a faixa de fórmula e o item inteiro.
   "schaum-formula": () => schaumFormulaPrompt(),
   "schaum-item": schaumItemPrompt,
+  // A Álgebra Linear em inglês (Friedberg, Meyer, Axler): o exercício, o trecho de teoria, o exemplo e a resposta do fim do livro.
+  "alglin-item": alglinItemPrompt,
+  "alglin-teoria": () => alglinTeoriaPrompt(),
+  "alglin-exemplo": () => alglinExemploPrompt(),
+  "alglin-resposta": alglinRespostaPrompt,
 };
 
 export function visionPromptFor(key: unknown, number: string | null): string | undefined {
