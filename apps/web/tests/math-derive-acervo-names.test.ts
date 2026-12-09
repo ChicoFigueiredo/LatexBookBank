@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { areaOf, bookName, notebookOf, parsePublicationMap } from "@modules/math-derive/domain/acervo";
+import { areaOf, areaOfBook, bookName, notebookOf, parsePublicationMap } from "@modules/math-derive/domain/acervo";
 
 describe("os nomes do acervo (os mesmos do migrar.py do Math Derive)", () => {
   const map = parsePublicationMap(
@@ -76,5 +76,9 @@ describe("a área de uma coleção (a mesma do acervo e da Conferência)", () =>
 
   it("coleção sem área dá undefined", () => {
     expect(areaOf("livro-novo")).toBeUndefined();
+    // Livro com área própria (só com o grupo): o FME v11 é de matemática financeira; os outros volumes seguem a coleção.
+    expect(areaOfBook("fme", "v11")).toBe("financeira");
+    expect(areaOfBook("fme", "v10")).toBe("ensino-medio");
+    expect(areaOf("fme")).toBe("ensino-medio");
   });
 });
