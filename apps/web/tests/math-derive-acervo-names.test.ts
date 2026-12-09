@@ -47,4 +47,19 @@ describe("os nomes do acervo (os mesmos do migrar.py do Math Derive)", () => {
     expect(notebookOf(map.get("d") as never, 1, null)).toMatchObject({ area: "estatistica", grupo_nome: "Larson e Farber", titulo: "Larson e Farber — Cap. 1" });
     expect(notebookOf(map.get("h") as never, 1, null)).not.toHaveProperty("area");
   });
+
+  it("álgebra linear: coleção de um livro só, com a área nova (os nomes do migrar.py)", () => {
+    expect(notebookOf({ colecao: "boldrini", grupo: "v01" } as never, 2, "Matrizes")).toMatchObject({
+      colecao: "boldrini",
+      colecao_nome: "Álgebra Linear — Boldrini",
+      grupo_nome: "Boldrini",
+      titulo: "Boldrini — Matrizes",
+      area: "algebra-linear",
+      area_nome: "Álgebra Linear",
+    });
+    expect(notebookOf({ colecao: "friedberg-insel-spence", grupo: "v01" } as never, 1, null)).toMatchObject({
+      grupo_nome: "Friedberg, Insel e Spence",
+      area: "algebra-linear",
+    });
+  });
 });

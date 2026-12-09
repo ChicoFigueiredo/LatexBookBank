@@ -237,6 +237,25 @@ const STATISTICS: Readonly<Record<string, readonly [string, string]>> = {
   "schaum-probabilidade-estatistica": ["Schaum's Outline of Probability and Statistics — Spiegel (3/E)", "Schaum Spiegel"],
   "schaum-probabilidade": ["Schaum's Outline of Probability — Lipschutz (3rd ed.)", "Schaum Lipschutz"],
 };
+/** Álgebra Linear: um livro por coleção (pasta `v01`), como a Estatística; os nomes são os de `ALGEBRA_LINEAR` no `migrar.py`. */
+const LINEAR_ALGEBRA: Readonly<Record<string, readonly [string, string]>> = {
+  "elon-algebra-linear": ["Álgebra Linear — Elon Lages Lima", "Elon Álgebra Linear"],
+  "elon-geometria-analitica-algebra-linear": ["Geometria Analítica e Álgebra Linear — Elon Lages Lima", "Elon Geometria Analítica e Álgebra Linear"],
+  "steinbruch-winterle": ["Introdução à Álgebra Linear — Steinbruch e Winterle", "Steinbruch e Winterle"],
+  boldrini: ["Álgebra Linear — Boldrini", "Boldrini"],
+  "schaum-algebra-linear": ["Álgebra Linear (Coleção Schaum, 4ª ed.) — Lipschutz e Lipson", "Schaum Lipschutz e Lipson"],
+  "anton-rorres": ["Álgebra Linear com Aplicações — Anton e Rorres", "Anton e Rorres"],
+  poole: ["Álgebra Linear — Poole", "Poole"],
+  "larson-algebra-lineal": ["Fundamentos de Álgebra Lineal — Larson", "Larson Álgebra Lineal"],
+  lang: ["Linear Algebra (3rd ed.) — Lang", "Lang"],
+  strang: ["Linear Algebra and Its Applications — Strang", "Strang"],
+  axler: ["Linear Algebra Done Right — Axler", "Axler"],
+  "friedberg-insel-spence": ["Linear Algebra (4th ed.) — Friedberg, Insel e Spence", "Friedberg, Insel e Spence"],
+  meyer: ["Matrix Analysis and Applied Linear Algebra — Meyer", "Meyer"],
+  lay: ["Linear Algebra and Its Applications — Lay", "Lay"],
+};
+/** As coleções de um livro só (Estatística e Álgebra Linear): nome da coleção e nome curto do livro. */
+const SINGLE_BOOK: Readonly<Record<string, readonly [string, string]>> = { ...STATISTICS, ...LINEAR_ALGEBRA };
 const BOOK_NAMES: Readonly<Record<string, string>> = { algebra: "Álgebra", aritmetica: "Aritmética" };
 /** Livro numerado (pasta `vNN`) → nome mostrado. */
 const VOLUME_NAMES: Readonly<Record<string, string>> = {
@@ -257,6 +276,7 @@ const AREAS: Readonly<Record<string, string>> = {
   "elon-analise-real": "analise",
   "elon-curso-analise": "analise",
   ...Object.fromEntries(Object.keys(STATISTICS).map((slug) => [slug, "estatistica"])),
+  ...Object.fromEntries(Object.keys(LINEAR_ALGEBRA).map((slug) => [slug, "algebra-linear"])),
 };
 const AREA_NAMES: Readonly<Record<string, string>> = {
   "ensino-basico": "Ensino Básico",
@@ -264,14 +284,15 @@ const AREA_NAMES: Readonly<Record<string, string>> = {
   calculo: "Cálculo",
   analise: "Análise",
   estatistica: "Estatística",
+  "algebra-linear": "Álgebra Linear",
 };
 
-export const collectionName = (colecao: string): string => COLLECTION_NAMES[colecao] ?? STATISTICS[colecao]?.[0] ?? colecao;
+export const collectionName = (colecao: string): string => COLLECTION_NAMES[colecao] ?? SINGLE_BOOK[colecao]?.[0] ?? colecao;
 
 /** Os nomes que o `migrar.py` do Math Derive usa: o acervo cria a coleção e o livro com eles. */
 export function bookName(mapping: PublicationMapping): string {
-  const statistics = STATISTICS[mapping.colecao];
-  if (statistics !== undefined && /^v\d+$/.test(mapping.grupo)) return statistics[1];
+  const single = SINGLE_BOOK[mapping.colecao];
+  if (single !== undefined && /^v\d+$/.test(mapping.grupo)) return single[1];
   const volume = VOLUME_NAMES[mapping.colecao];
   if (volume !== undefined && /^v\d+$/.test(mapping.grupo)) return volume.replace("{}", String(Number(mapping.grupo.slice(1))));
   return BOOK_NAMES[mapping.grupo] ?? mapping.grupo;
