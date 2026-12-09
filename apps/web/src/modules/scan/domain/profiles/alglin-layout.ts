@@ -123,7 +123,7 @@ export function splitItemMarkers(
   return { ...page, lines };
 }
 
-function lineOf(base: TextLine, spans: readonly TextSpan[], id: string): TextLine {
+export function lineOf(base: TextLine, spans: readonly TextSpan[], id: string): TextLine {
   let text = "";
   let previous: TextSpan | null = null;
   for (const span of spans) {
@@ -330,10 +330,10 @@ export function withoutEmptyGroups(drafts: readonly DraftItem[]): DraftItem[] {
 }
 
 /** Por que o item precisa da visão — vazio quando é prosa que a camada traz inteira. */
-export function alglinReasons(draft: DraftItem, pages: ReadonlyMap<number, PageModel>, body: number): string[] {
+export function alglinReasons(draft: DraftItem, pages: ReadonlyMap<number, PageModel>, body: number, mathFont: RegExp = ALGLIN_MATH_FONT): string[] {
   const reasons = new Set<string>(itemMath(draft.lines, body).reasons);
   const lines = draft.lines as readonly DocLine[];
-  if (lines.some((line) => line.spans.some((span) => ALGLIN_MATH_FONT.test(span.fontName) || span.math))) reasons.add("fonte de matemática");
+  if (lines.some((line) => line.spans.some((span) => mathFont.test(span.fontName) || span.math))) reasons.add("fonte de matemática");
   // O operador que a camada perdeu: dois espaços (ou mais) entre pedaços de conta.
   if (lines.some((line) => /\S {2,}\S/.test(line.text) && /[\p{L}\d]\s{2,}[\p{L}\d]/u.test(line.text) && !/\p{L}{4,}\s{2,}\p{L}{4,}/u.test(line.text))) reasons.add("operador perdido");
   // O enunciado vazio: o número do item, sozinho na linha, e a conta desenhada embaixo.
@@ -367,12 +367,12 @@ export interface AlglinPrompts {
 }
 
 /** Marca com `needsMath` e o prompt os itens que a camada não explica. */
-export function visionPass(drafts: readonly DraftItem[], pages: readonly PageModel[], prompts: AlglinPrompts): DraftItem[] {
+export function visionPass(drafts: readonly DraftItem[], pages: readonly PageModel[], prompts: AlglinPrompts, mathFont: RegExp = ALGLIN_MATH_FONT): DraftItem[] {
   const map = mergedPages(pages);
   const body = bodySizeOf(drafts.flatMap((draft) => draft.lines as readonly DocLine[]));
   return drafts.map((draft) => {
     if (draft.kind !== "QUESTION" && draft.kind !== "CONTENT" && draft.kind !== "EXAMPLE" && draft.kind !== "NOTE") return draft;
-    const reasons = alglinReasons(draft, map, body);
+    const reasons = alglinReasons(draft, map, body, mathFont);
     const needsMath = draft.needsMath || reasons.length > 0;
     if (!needsMath) return draft;
     return {
@@ -468,6 +468,8 @@ export interface AlglinSpec {
   readonly extend: ExtendOptions;
   readonly contains: Readonly<Record<string, readonly ScanKind[]>>;
   readonly singleColumn?: boolean;
+  /** A fonte de matemática do livro, quando não é a de `ALGLIN_MATH_FONT` (a Times de símbolos do Nagle, a Computer Modern do Reginaldo). */
+  readonly mathFont?: RegExp;
   readonly score: CaptureProfile["score"];
   readonly classify: (context: WalkContext) => AnchorMatch | null;
   readonly isProtected: (line: TextLine) => boolean;
@@ -497,7 +499,7 @@ export function alglinProfile(spec: AlglinSpec): CaptureProfile {
     refineDrafts(drafts, context) {
       const tidy = withoutEmptyGroups(withoutDrawnMath(spec.tidy ? spec.tidy(drafts, context.pages) : drafts, context.pages));
       const extended = extendRegions(tidy, context.pages, spec.extend);
-      const seen = visionPass(extended, context.pages, spec.prompts);
+      const seen = visionPass(extended, context.pages, spec.prompts, spec.mathFont);
       return restampAlglin(seen);
     },
     buildSemanticPrompt: (input) => semanticPrompt(input, spec.bookPrompt),
