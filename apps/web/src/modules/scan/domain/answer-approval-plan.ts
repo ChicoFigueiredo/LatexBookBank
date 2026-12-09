@@ -75,7 +75,8 @@ const integerOf = (value: string | null | undefined): string | null => {
 export function groupKeyOf(value: string | null | undefined): string | null {
   if (value === null || value === undefined) return null;
   const text = value.trim();
-  if (/^\d+\.(?:\d+|VC|VF|RE|PS|PQ)$/.test(text)) return text;
+  // "1.2VF" (verdadeiro/falso da seção 1.2), "1.2T" (tecnologia), "1.2P" (problemas práticos) e "1.S" (suplementares): álgebra linear.
+  if (/^\d+\.(?:\d+(?:VF|T|P)?|VC|VF|RE|PS|PQ|S)$/.test(text)) return text;
   const dotted = /^([A-Za-z0-9]{1,3}\.[A-Za-z0-9]{1,3})$/.exec(text)?.[1];
   if (dotted !== undefined) return dotted.toUpperCase();
   const chapter = /(\d+)/.exec(text)?.[1];
@@ -103,8 +104,19 @@ export interface BlockAnswer {
 
 const SECTION_START = /^\s*\$?\s*(\d{1,2}\.\d{1,2})\s*\$?\s+(?=\$?\s*\d{1,3}\s*\.\s)/;
 /** A seção sozinha numa linha: o "Exercícios 10.5" que o vol. 4 imprime onde a seção das respostas começa. */
-const SECTION_ALONE = /^\s*(?:Exerc[íi]cios\s+)?\$?\s*(\d{1,2}\.\d{1,2})\s*\$?\s*$/;
+const SECTION_ALONE = /^\s*(?:Exerc[íi]cios\s+)?\$?\s*(\d{1,2}\.(?:\d{1,2}(?:VF|T|P)?|S|RE))\s*\$?\s*$/;
 const EXERCISE_START = /^\s*(\$?)\s*(\d{1,3})\s*\.\s*(.*)$/;
+
+/**
+ * A lista de fim de capítulo ("1.RE" de revisão, "1.S" de exercícios suplementares) vem logo depois das seções do capítulo a que
+ * pertence, e o título que a visão lê dela (`Exercícios 1.RE`) não traz o capítulo quando o recorte abre nele: vale o capítulo
+ * da última lista vista.
+ */
+function chapterOfEndList(key: string | null, previous: string | null): string | null {
+  const end = /^\d+\.(RE|S)$/.exec(key ?? "");
+  const chapter = /^(\d+)\./.exec(previous ?? "")?.[1];
+  return end !== null && chapter !== undefined ? `${chapter}.${end[1]}` : key;
+}
 
 /**
  * Reparte a leitura de um bloco de respostas pelo número da seção ("1.2 1. a) …") e pelo número do exercício
@@ -118,7 +130,7 @@ export function splitAnswerBlock(reading: string, section: string | null): { rea
     let line = raw;
     const alone = SECTION_ALONE.exec(line);
     if (alone && /Exerc[íi]cios/i.test(line)) {
-      current = groupKeyOf(alone[1]!);
+      current = chapterOfEndList(groupKeyOf(alone[1]!), current);
       continue;
     }
     const head = SECTION_START.exec(line);

@@ -8,6 +8,7 @@ import { estatPgExemploPrompt, estatPgItemPrompt, estatPgTextoPrompt } from "./p
 import { larsonItemPrompt, larsonRespuestaPrompt, larsonTeoriaPrompt } from "./profiles/larson-prompts";
 import { estatMrItemPrompt, estatMrRespostaPrompt, estatMrRespostaRossPrompt, estatMrResolucaoPrompt, estatMrTeoriaPrompt } from "./profiles/estat-prompts-morgado-ross";
 import { schaumFormulaPrompt, schaumItemPrompt } from "./profiles/schaum-prompts";
+import { alglinAnswersPrompt, alglinExamplePrompt, alglinItemPrompt, alglinTextPrompt } from "./profiles/alglin-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
 import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
@@ -72,6 +73,16 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   // Os Schaum's Outline de probabilidade e estatística (inglês, ponto decimal): a faixa de fórmula e o item inteiro.
   "schaum-formula": () => schaumFormulaPrompt(),
   "schaum-item": schaumItemPrompt,
+  // Os livros-texto de álgebra linear (Anton, Poole em português; Lay em inglês): o exercício, o trecho de teoria ou exemplo e as respostas dos ímpares.
+  "alglin-item": (number) => alglinItemPrompt("pt", number),
+  "alglin-item-en": (number) => alglinItemPrompt("en", number),
+  "alglin-texto": () => alglinTextPrompt("pt"),
+  "alglin-texto-en": () => alglinTextPrompt("en"),
+  "alglin-exemplo": () => alglinExamplePrompt("pt"),
+  "alglin-exemplo-en": () => alglinExamplePrompt("en"),
+  "alglin-resposta-anton": () => alglinAnswersPrompt("pt", "A página corre em linhas, com várias respostas na mesma linha; o recorte abre com o título `Conjunto de exercícios N.M (página K)` (vire `Exercícios N.M`), com `Capítulo N Exercícios suplementares (página K)` (vire `Exercícios N.S`) ou com a continuação de uma lista. Depois das respostas da lista pode vir `Verdadeiro/falso N.M`: vire `Exercícios N.MVF` e escreva as letras numa linha só, precedidas de `1.` (`1. (a) Verdadeira (b) Falsa …`). Cada resposta começa pelo número do exercício; as partes `(a)`, `(b)` ficam na mesma linha. Gráficos e figuras não entram."),
+  "alglin-resposta-poole": () => alglinAnswersPrompt("pt", "Uma coluna da página: a lista de cada seção abre com `Exercícios N.M`; o fim do capítulo traz `Questões de Revisão` (vire `Exercícios N.RE`, com o N do capítulo) e cada capítulo abre com `Capítulo N`, que NÃO é título de lista: ignore-o. Gráficos e figuras não entram. As respostas dos exercícios são curtas, em várias linhas."),
+  "alglin-resposta-lay": () => alglinAnswersPrompt("en", "A column of the page: each list opens with `Section N.M, page K` (write `Exercícios N.M`) or `Chapter N Supplementary Exercises, page K` (write `Exercícios N.S`); a crop that starts without a heading continues the previous list. Graphs and figures are not text: skip them."),
 };
 
 export function visionPromptFor(key: unknown, number: string | null): string | undefined {
