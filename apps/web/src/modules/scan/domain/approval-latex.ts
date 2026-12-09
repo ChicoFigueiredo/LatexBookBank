@@ -977,7 +977,16 @@ export function figureLatex(item: ScanItem): string {
     return `% figura da página ${item.pageNumber} sem arquivo — recorte não gravado${caption === "" ? "" : `: ${caption}`}`;
   }
 
-  const fraction = Number(item.metadata["widthFraction"]);
+  return figureEnvironment(name, item.metadata["widthFraction"], captionLine);
+}
+
+/**
+ * O ambiente `figure` que cita o arquivo do recorte: o mesmo texto das figuras do corpo e das questões do
+ * livro (`figureLatex`), e das figuras que entram depois nas resoluções do livro de resoluções.
+ * `widthFraction` é a fração da `\textwidth` que o desenho ocupava na página; fora de 0,15 a 1, ou ausente, vale 0,60.
+ */
+export function figureEnvironment(name: string, widthFraction: unknown, captionLine = ""): string {
+  const fraction = Number(widthFraction);
   const width =
     Number.isFinite(fraction) && fraction > 0 ? Math.min(1, Math.max(0.15, fraction)) : 0.6;
 

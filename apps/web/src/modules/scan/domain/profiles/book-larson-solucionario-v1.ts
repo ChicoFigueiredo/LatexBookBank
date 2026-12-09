@@ -57,7 +57,7 @@ const WATERMARK = /jamarana|t\.me\/universitarios/i;
 /** A marca d'água é corpo 36; o texto do livro nunca passa de 18. */
 const WATERMARK_SIZE = 20;
 /** O cabeçalho corrente e o rodapé: a faixa de cima e a de baixo da página (corpo 9). */
-const TOP_FURNITURE = 52;
+export const TOP_FURNITURE = 52;
 const BOTTOM_FURNITURE = 738;
 
 const fold = (line: TextLine): string => stripAccents(line.text).replace(/\s+/g, " ").trim();
@@ -111,7 +111,8 @@ function withoutWatermark(line: TextLine): TextLine[] {
   }));
 }
 
-function cleanPage(page: PageModel): PageModel {
+/** A página sem a marca d'água e sem o cabeçalho e o rodapé: o que o perfil e a detecção das figuras leem. */
+export function cleanPage(page: PageModel): PageModel {
   const lines = page.lines
     .flatMap(withoutWatermark)
     .filter((line) => line.y0 >= TOP_FURNITURE && line.y0 <= BOTTOM_FURNITURE);
@@ -143,7 +144,7 @@ function headingOf(line: TextLine): Heading | null {
 }
 
 /** O número do exercício: o primeiro trecho da linha, em negrito, só dígitos e o ponto. */
-function numberOf(line: TextLine): number | null {
+export function numberOf(line: TextLine): number | null {
   const first = line.spans[0];
   if (!first || !first.bold || first.size > 12) return null;
   const match = NUMBER_SPAN.exec(first.text.trim());
