@@ -168,7 +168,7 @@ function kindOfRequest(prompt: string | undefined): string {
 
 /** O conserto determinístico do que a visão leu (tabular com mais células que colunas, `\\left` sem `\\right`, `&` solto): o cache guarda a leitura crua. */
 const REFUSAL_CUES = /n[ãa]o (?:cont[ée]m|traz|mostra|apresenta|h[áa]|foi poss[ií]vel|consigo|forneceu|foi fornecida|est[áa] (?:presente|vis[ií]vel))|cont[ée]m apenas|contains only|apenas (?:o|os|a|as|fragmentos)|only (?:contains|shows)|does not (?:contain|show|include)|cannot|can't|could not|unable|[Pp]or favor|[Pp]lease (?:provide|forward|send)|sorry|desculp/i;
-const REFUSAL_START = /^\s*\(?(?:A (?:imagem|figura)|O (?:texto|recorte|trecho|exerc[ií]cio)|Sinto muito|N[ãa]o foi fornecida|Como (?:a imagem|você|não)|Por favor|N[ãa]o (?:foi poss[ií]vel|h[áa]|consigo|encontrei)|Você não|The (?:provided |given |current )?(?:image|crop|input|text)|I(?: am|'m)? (?:sorry|cannot|can't|could not)|I cannot|Please (?:provide|forward|send)|Sorry|There is no)/i;
+const REFUSAL_START = /^\s*\(?(?:A (?:imagem|figura)|O (?:texto|recorte|trecho|exerc[ií]cio|item solicitado)|Sinto muito|N[ãa]o foi fornecida|Como (?:a imagem|você|não)|Por favor|N[ãa]o (?:foi poss[ií]vel|h[áa]|consigo|encontrei)|Você não|The (?:provided |given |current )?(?:image|crop|input|text)|I(?: am|'m)? (?:sorry|cannot|can't|could not)|I cannot|Please (?:provide|forward|send)|Sorry|There is no)/i;
 const REFUSAL = { test: (text: string): boolean => REFUSAL_START.test(text) && REFUSAL_CUES.test(text.slice(0, 400)) };
 
 const repaired = <T extends { readonly latex: string }>(result: T, prompt: string | undefined): T => {
