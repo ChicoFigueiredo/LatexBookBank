@@ -13,7 +13,7 @@
  *
  * `--sem-visao` captura com `recognizeMath: "never"` (o ensaio de contagem). A visão (nuvem, compatível com OpenAI: AI_BASE_URL,
  * AI_MODEL, AI_VISION_MODEL) só é chamada com `--ia`, e cada leitura fica no cache (`--cache`), chaveada pelo conteúdo da
- * imagem, do modo e do prompt. Sem `--ia`, o script só lê o cache e PARA na primeira leitura que faltar. Chave do limite (402,
+ * imagem, do modo e do prompt. Sem `--ia`, o script só lê o cache: a leitura que falta fica vazia e o item sai da aprovação (o relatório conta os itens sem leitura). Chave do limite (402,
  * "limit", FREIO) interrompe a passada inteira.
  *
  * Sem `--aplicar` o script só roda numa cópia do banco (o nome precisa ter "copia"). No banco real, com o app parado e depois de
