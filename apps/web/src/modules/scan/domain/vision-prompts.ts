@@ -13,6 +13,7 @@ import { alglinEnItemPrompt, alglinEnRespostaPrompt, alglinEnTeoriaPrompt } from
 import { schaumFormulaPrompt, schaumItemPrompt } from "./profiles/schaum-prompts";
 import { alglinExemploPrompt as alglinTeoExemploPrompt, alglinItemPrompt as alglinTeoItemPrompt, alglinRespostaPrompt as alglinTeoRespostaPrompt, alglinTeoriaPrompt as alglinTeoTeoriaPrompt } from "./profiles/alglin-teo-prompts";
 import { alglinAnswersPrompt as alglinTxAnswersPrompt, alglinExamplePrompt as alglinTxExamplePrompt, alglinItemPrompt as alglinTxItemPrompt, alglinTextPrompt as alglinTxTextPrompt } from "./profiles/alglin-tx-prompts";
+import { edoescItemPrompt, edoescRespostaPrompt, edoescTeoriaPrompt } from "./profiles/edoesc-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
 import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
@@ -83,6 +84,10 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "alglin-escan-teoria": () => alglinEscanTeoriaPrompt(),
   "alglin-resposta-boldrini": (group) => alglinRespostaBoldriniPrompt(group),
   "alglin-resposta-steinbruch": (group) => alglinRespostaSteinbruchPrompt(group),
+  // As Equações Diferenciais escaneadas (Zill e Cullen, Figueiredo e Neves): o exercício, o trecho de teoria/exemplo e as respostas do fim.
+  "edoesc-item": edoescItemPrompt,
+  "edoesc-teoria": () => edoescTeoriaPrompt(),
+  "edoesc-resposta": (group) => edoescRespostaPrompt(group),
   // Os Schaum's Outline de probabilidade e estatística (inglês, ponto decimal): a faixa de fórmula e o item inteiro.
   "schaum-formula": () => schaumFormulaPrompt(),
   "schaum-item": schaumItemPrompt,
