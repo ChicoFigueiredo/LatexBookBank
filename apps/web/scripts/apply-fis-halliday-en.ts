@@ -140,6 +140,8 @@ async function waitCool(): Promise<void> {
 
 const callLog = path.join(CACHE_DIR, "chamadas.jsonl");
 const stats = { hits: 0, calls: 0, misses: 0, ms: 0 };
+const budgetStopped = new Set<string>();
+const THEORY_RESERVE = Number(process.env["AI_THEORY_RESERVE_USD"] ?? "0.18");
 
 /** O teto de gasto da nuvem (US$): o custo medido pelo registro da fila (`AI_COST_LOG`) para a passada quando o teto chega. */
 const BUDGET_USD = Number(process.env["AI_BUDGET_USD"] ?? "1.05");
@@ -173,6 +175,8 @@ function physicsClean(latex: string): string {
     .join("\n\n")
     .replace(/^[ \t]*\\(?:rule\{[^}]*\}\{[^}]*\}|hrule|hline)[ \t]*$/gm, "")
     .replace(/(\d|\})\s*\\[ ;:]\s*(\\(?:mathrm|text|si|unit)\b)/g, "$1\\,$2")
+    .replace(/[●•]/g, "\\textbullet{}")
+    .replace(/\\mathscr\b/g, "\\mathcal")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
@@ -205,7 +209,16 @@ function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitio
         // aprovação deixa esse item de fora (e o conta no relatório), em vez de derrubar a varredura ou aprovar a camada quebrada.
         return { latex: "", confidence: null, alternatives: [], providerId: "cache", model: "sem-cache", durationMs: 0 };
       }
-      if (spentUsd() >= BUDGET_USD) throw new Error(`FREIO: o teto de gasto de US$ ${BUDGET_USD} foi atingido (${spentUsd().toFixed(4)})`);
+      // O teto de gasto: o resto da passada fica SEM leitura (a aprovação o deixa de fora e o relatório o conta), em vez de derrubar a varredura.
+      // A teoria é a última da fila: para antes, e deixa a folga (THEORY_RESERVE) para as questões, as respostas e os exemplos que ainda vêm.
+      const cap = kind === "teoria" ? BUDGET_USD - THEORY_RESERVE : BUDGET_USD;
+      if (spentUsd() >= cap) {
+        if (!budgetStopped.has(kind)) {
+          budgetStopped.add(kind);
+          log(`FREIO (${kind}): o teto de gasto de US$ ${cap.toFixed(2)} foi atingido (${spentUsd().toFixed(4)}); o que falta fica sem leitura`);
+        }
+        return { latex: "", confidence: null, alternatives: [], providerId: "cache", model: "teto-de-gasto", durationMs: 0 };
+      }
       if (process.env["AI_NO_THERMAL"] !== "1") await waitCool();
       const started = Date.now();
       let result;

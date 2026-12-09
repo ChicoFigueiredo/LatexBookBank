@@ -225,7 +225,7 @@ export function buildHalliday(source: readonly PageModel[]): DraftItem[] {
       pageNumber: entries[0]?.pageNumber ?? 0,
       regions: regionsOf(entries, byNumber, byColumn),
       text: lead === null ? plain : `${lead} ${plain}`.trim(),
-      latex: needsMath ? null : escapeLatexText(prose),
+      latex: needsMath ? null : escapeLatexText(prose).replace(/[●•]/g, "\\textbullet{}"),
       needsMath,
       confidenceParts: { pattern: 0.92, layout: needsMath ? 0.62 : 0.92, continuity: 0.9 },
       ...extra,
