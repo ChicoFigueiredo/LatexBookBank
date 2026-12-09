@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { areaOf, areaOfBook, bookName, notebookOf, parsePublicationMap } from "@modules/math-derive/domain/acervo";
+import { areaOf, areaOfBook, bookName, collectionName, notebookOf, parsePublicationMap } from "@modules/math-derive/domain/acervo";
 
 describe("os nomes do acervo (os mesmos do migrar.py do Math Derive)", () => {
   const map = parsePublicationMap(
@@ -72,6 +72,11 @@ describe("a área de uma coleção (a mesma do acervo e da Conferência)", () =>
     expect(["strang", "lay", "elon-algebra-linear"].map(areaOf)).toEqual(["algebra-linear", "algebra-linear", "algebra-linear"]);
     expect(areaOf("fme")).toBe("ensino-medio");
     expect(areaOf("baldor")).toBe("ensino-basico");
+    // Equações Diferenciais: `calculo` até a área própria (#208), com os nomes do `migrar.py`.
+    expect(["boyce-diprima", "schaum-equacoes-diferenciais", "apostila-kroton-cdi"].map((c) => areaOf(c))).toEqual(["calculo", "calculo", "calculo"]);
+    expect(bookName({ colecao: "boyce-diprima", grupo: "v01" })).toBe("Boyce e DiPrima");
+    expect(bookName({ colecao: "apostila-kroton-cdi", grupo: "v03" })).toBe("Kroton CDI vol. 3");
+    expect(collectionName("apostila-kroton-cdi")).toBe("Cálculo Diferencial e Integral — Kroton");
   });
 
   it("coleção sem área dá undefined", () => {

@@ -230,6 +230,7 @@ const COLLECTION_NAMES: Readonly<Record<string, string>> = {
   guidorizzi: "Um Curso de Cálculo — Guidorizzi (6ª ed.)",
   "elon-analise-real": "Análise Real — Elon Lages Lima",
   "elon-curso-analise": "Curso de Análise — Elon Lages Lima",
+  "apostila-kroton-cdi": "Cálculo Diferencial e Integral — Kroton",
 };
 /** Estatística: um livro por coleção (pasta `v01`): nome da coleção e nome curto do livro. */
 const STATISTICS: Readonly<Record<string, readonly [string, string]>> = {
@@ -262,8 +263,21 @@ const LINEAR_ALGEBRA: Readonly<Record<string, readonly [string, string]>> = {
   meyer: ["Matrix Analysis and Applied Linear Algebra — Meyer", "Meyer"],
   lay: ["Linear Algebra and Its Applications — Lay", "Lay"],
 };
-/** As coleções de um livro só (Estatística e Álgebra Linear): nome da coleção e nome curto do livro. */
-const SINGLE_BOOK: Readonly<Record<string, readonly [string, string]>> = { ...STATISTICS, ...LINEAR_ALGEBRA };
+/** Equações Diferenciais: um livro por coleção (pasta `v01`); os nomes são os de `EQUACOES_DIFERENCIAIS` no `migrar.py`. */
+const DIFFERENTIAL_EQUATIONS: Readonly<Record<string, readonly [string, string]>> = {
+  "boyce-diprima": ["Equações Diferenciais Elementares e PVC — Boyce e DiPrima (11ª ed.)", "Boyce e DiPrima"],
+  "schaum-equacoes-diferenciais": ["Schaum's Outline of Differential Equations — Bronson e Costa (5/E)", "Schaum Bronson e Costa"],
+  "nagle-saff-snider": ["Equações Diferenciais — Nagle, Saff e Snider", "Nagle, Saff e Snider"],
+  "reginaldo-santos-edo": ["Introdução às EDO — Reginaldo Santos", "Reginaldo Santos"],
+  "zill-cullen": ["Equações Diferenciais — Zill e Cullen (3ª ed.)", "Zill e Cullen"],
+  "djairo-neves": ["Equações Diferenciais Aplicadas — Djairo e Neves", "Djairo e Neves"],
+  "apostila-patricia-edo": ["EDO — Patrícia Nunes", "Patrícia Nunes"],
+  "apostila-medeiros-edo": ["EDO — Medeiros", "Medeiros"],
+  "apostila-yartey-edo": ["Equações Diferenciais — Yartey", "Yartey"],
+  "apostila-motta-edo": ["Equações Diferenciais: Introdução — Motta", "Motta"],
+};
+/** As coleções de um livro só (Estatística, Álgebra Linear e Equações Diferenciais): nome da coleção e nome curto do livro. */
+const SINGLE_BOOK: Readonly<Record<string, readonly [string, string]>> = { ...STATISTICS, ...LINEAR_ALGEBRA, ...DIFFERENTIAL_EQUATIONS };
 const BOOK_NAMES: Readonly<Record<string, string>> = { algebra: "Álgebra", aritmetica: "Aritmética" };
 /** Livro numerado (pasta `vNN`) → nome mostrado. */
 const VOLUME_NAMES: Readonly<Record<string, string>> = {
@@ -273,6 +287,7 @@ const VOLUME_NAMES: Readonly<Record<string, string>> = {
   guidorizzi: "Guidorizzi vol. {}",
   "elon-analise-real": "Análise Real vol. {}",
   "elon-curso-analise": "Curso de Análise vol. {}",
+  "apostila-kroton-cdi": "Kroton CDI vol. {}",
 };
 /** A área de cada coleção na lateral do acervo; só uma sugestão para coleção que ainda não tem área. */
 const AREAS: Readonly<Record<string, string>> = {
@@ -285,6 +300,9 @@ const AREAS: Readonly<Record<string, string>> = {
   "elon-curso-analise": "analise",
   ...Object.fromEntries(Object.keys(STATISTICS).map((slug) => [slug, "estatistica"])),
   ...Object.fromEntries(Object.keys(LINEAR_ALGEBRA).map((slug) => [slug, "algebra-linear"])),
+  // Equações Diferenciais: `calculo` até o Math Derive ter a área própria (#208).
+  ...Object.fromEntries(Object.keys(DIFFERENTIAL_EQUATIONS).map((slug) => [slug, "calculo"])),
+  "apostila-kroton-cdi": "calculo",
 };
 /** Livro com área própria dentro da coleção: só para a Conferência (a lateral do acervo segue a área da coleção). */
 const BOOK_AREAS: Readonly<Record<string, string>> = {
