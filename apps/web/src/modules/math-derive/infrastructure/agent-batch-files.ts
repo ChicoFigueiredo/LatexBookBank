@@ -15,6 +15,7 @@ import {
   type RetranscribeItem,
 } from "../application/agent-batches";
 import type { ConferenceStore } from "../application/ports";
+import type { PublicationMap } from "../domain/acervo";
 import { OUTPUT_FORMAT } from "./structured-output";
 import { readCache, writeCache } from "./transcription-cache";
 
@@ -60,7 +61,7 @@ export interface ExportOrdersReport {
 }
 
 export async function exportAgentOrders(
-  deps: { store: Pick<ConferenceStore, "loadPublication">; preparer: OrderPreparer; instructions: string; cacheDir: string },
+  deps: { store: Pick<ConferenceStore, "loadPublication">; preparer: OrderPreparer; instructions: string; cacheDir: string; publications?: PublicationMap },
   options: PlanAgentOptions & { readonly dir: string },
 ): Promise<ExportOrdersReport> {
   const cacheDir = resolve(deps.cacheDir);
@@ -69,6 +70,7 @@ export async function exportAgentOrders(
     {
       store: deps.store,
       preparer: deps.preparer,
+      ...(deps.publications === undefined ? {} : { publications: deps.publications }),
       instructions: deps.instructions,
       outputSchema: OUTPUT_FORMAT.schema,
       cachePathOf,

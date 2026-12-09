@@ -6,7 +6,9 @@ import type { MathItem } from "../domain/item";
 import type { NumericConvention } from "../domain/numeric-convention";
 import { CacheMissError } from "../application/agent-batches";
 import type { AiUsage, CellTranscriber, TranscribeOutcome } from "../application/ports";
+import type { TranscriptionTopic } from "../domain/acervo";
 import { conventionAddendum } from "./ollama-cell-transcriber";
+import { topicAddendum, topicKeyPart } from "./topic-addendum";
 import { OUTPUT_FORMAT, SCHEMA_VERSION, unwrapItems } from "./structured-output";
 import { readCache, writeCache } from "./transcription-cache";
 
@@ -86,10 +88,10 @@ export class OpenRouterCellTranscriber implements CellTranscriber {
   }
 
   /** O pedido e a chave dele no cache (inclui o modelo e o hash das instruções). */
-  prepare(items: readonly MathItem[], convention: NumericConvention): OpenRouterRequest {
+  prepare(items: readonly MathItem[], convention: NumericConvention, topics?: readonly TranscriptionTopic[]): OpenRouterRequest {
     const ids = items.map((item) => item.id);
     const userMessage = JSON.stringify(items.map(({ hash: _hash, ...rest }) => rest));
-    const system = this.options.instructions + conventionAddendum(convention, "itens");
+    const system = this.options.instructions + conventionAddendum(convention, "itens") + topicAddendum(topics);
     const key = createHash("sha256")
       .update(JSON.stringify([
           "openrouter",
@@ -99,6 +101,7 @@ export class OpenRouterCellTranscriber implements CellTranscriber {
           this.instructionsDigest,
           convention,
           userMessage,
+          ...topicKeyPart(topics),
         ]))
       .digest("hex");
     const systemContent = !this.options.openaiCompatible && /^anthropic\//.test(this.model)
@@ -124,8 +127,8 @@ export class OpenRouterCellTranscriber implements CellTranscriber {
     };
   }
 
-  async transcribe(items: readonly MathItem[], convention: NumericConvention): Promise<TranscribeOutcome> {
-    const request = this.prepare(items, convention);
+  async transcribe(items: readonly MathItem[], convention: NumericConvention, topics?: readonly TranscriptionTopic[]): Promise<TranscribeOutcome> {
+    const request = this.prepare(items, convention, topics);
     const cachePath = this.options.cacheDir === null ? null : join(this.options.cacheDir, `${request.key}.json`);
     if (cachePath !== null) {
       const hit = await readCache(cachePath);

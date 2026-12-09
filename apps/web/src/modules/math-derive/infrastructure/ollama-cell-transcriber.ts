@@ -2,10 +2,12 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import type { TranscriptionTopic } from "../domain/acervo";
 import { parseItemCells } from "../domain/cell";
 import type { MathItem } from "../domain/item";
 import type { NumericConvention } from "../domain/numeric-convention";
 import type { CellTranscriber, TranscribeOutcome } from "../application/ports";
+import { topicAddendum, topicKeyPart } from "./topic-addendum";
 import { readCache } from "./transcription-cache";
 
 /**
@@ -115,10 +117,10 @@ export class OllamaCellTranscriber implements CellTranscriber {
     this.doFetch = options.fetch ?? fetch;
   }
 
-  async transcribe(items: readonly MathItem[], convention: NumericConvention): Promise<TranscribeOutcome> {
+  async transcribe(items: readonly MathItem[], convention: NumericConvention, topics?: readonly TranscriptionTopic[]): Promise<TranscribeOutcome> {
     const ids = items.map((item) => item.id);
     const userMessage = JSON.stringify(items.map(({ hash: _hash, ...rest }) => rest));
-    const system = this.options.instructions + conventionAddendum(convention);
+    const system = this.options.instructions + conventionAddendum(convention) + topicAddendum(topics);
     const key = createHash("sha256")
       .update(
         JSON.stringify([
@@ -128,6 +130,7 @@ export class OllamaCellTranscriber implements CellTranscriber {
           this.options.format ?? "schema",
           convention,
           userMessage,
+          ...topicKeyPart(topics),
         ]),
       )
       .digest("hex");

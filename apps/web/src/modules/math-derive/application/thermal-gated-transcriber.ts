@@ -1,5 +1,6 @@
 import type { ThermalGate } from "@modules/thermal/application/thermal-guard";
 
+import type { TranscriptionTopic } from "../domain/acervo";
 import type { MathItem } from "../domain/item";
 import type { NumericConvention } from "../domain/numeric-convention";
 import type { CellTranscriber, TranscribeOutcome } from "./ports";
@@ -22,7 +23,7 @@ export class ThermalGatedTranscriber implements CellTranscriber {
     this.instructionsDigest = inner.instructionsDigest;
   }
 
-  async transcribe(items: readonly MathItem[], convention: NumericConvention): Promise<TranscribeOutcome> {
+  async transcribe(items: readonly MathItem[], convention: NumericConvention, topics?: readonly TranscriptionTopic[]): Promise<TranscribeOutcome> {
     await this.gate.waitUntilCool({
       who: this.who,
       cancelled: () => false,
@@ -30,6 +31,6 @@ export class ThermalGatedTranscriber implements CellTranscriber {
         if (status.paused) this.log(`autopausa térmica: esperando a máquina esfriar (${status.reason ?? "quente"})`);
       },
     });
-    return this.inner.transcribe(items, convention);
+    return this.inner.transcribe(items, convention, topics);
   }
 }

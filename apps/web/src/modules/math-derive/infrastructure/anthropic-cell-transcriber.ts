@@ -3,12 +3,14 @@ import { join } from "node:path";
 
 import type Anthropic from "@anthropic-ai/sdk";
 
+import type { TranscriptionTopic } from "../domain/acervo";
 import { parseItemCells } from "../domain/cell";
 import type { MathItem } from "../domain/item";
 import type { NumericConvention } from "../domain/numeric-convention";
 import type { AiUsage, CellTranscriber, TranscribeOutcome } from "../application/ports";
 import { conventionAddendum } from "./ollama-cell-transcriber";
 import { OUTPUT_FORMAT, SCHEMA_VERSION, unwrapItems } from "./structured-output";
+import { topicAddendum, topicKeyPart } from "./topic-addendum";
 import { readCache, writeCache } from "./transcription-cache";
 
 /**
@@ -62,12 +64,12 @@ export class AnthropicCellTranscriber implements CellTranscriber {
   }
 
   /** O pedido à API e a chave dele: é o mesmo para a chamada direta e para o lote. */
-  prepare(items: readonly MathItem[], convention: NumericConvention): PreparedRequest {
+  prepare(items: readonly MathItem[], convention: NumericConvention, topics?: readonly TranscriptionTopic[]): PreparedRequest {
     const ids = items.map((item) => item.id);
     const userMessage = JSON.stringify(items.map(({ hash: _hash, ...rest }) => rest));
-    const system = this.options.instructions + conventionAddendum(convention, "itens");
+    const system = this.options.instructions + conventionAddendum(convention, "itens") + topicAddendum(topics);
     const key = createHash("sha256")
-      .update(JSON.stringify(["anthropic", SCHEMA_VERSION, this.model, this.options.effort, this.instructionsDigest, convention, userMessage]))
+      .update(JSON.stringify(["anthropic", SCHEMA_VERSION, this.model, this.options.effort, this.instructionsDigest, convention, userMessage, ...topicKeyPart(topics)]))
       .digest("hex");
     return {
       key,
@@ -86,8 +88,8 @@ export class AnthropicCellTranscriber implements CellTranscriber {
     return this.options.cacheDir === null ? null : join(this.options.cacheDir, `${key}.json`);
   }
 
-  async transcribe(items: readonly MathItem[], convention: NumericConvention): Promise<TranscribeOutcome> {
-    const request = this.prepare(items, convention);
+  async transcribe(items: readonly MathItem[], convention: NumericConvention, topics?: readonly TranscriptionTopic[]): Promise<TranscribeOutcome> {
+    const request = this.prepare(items, convention, topics);
     const cachePath = this.cachePathOf(request.key);
     if (cachePath !== null) {
       const hit = await readCache(cachePath);

@@ -1,3 +1,4 @@
+import { topicsOfPublication, type PublicationMap, type TranscriptionTopic } from "../domain/acervo";
 import { parseItemCells } from "../domain/cell";
 import type { MathItem } from "../domain/item";
 import type { NumericConvention } from "../domain/numeric-convention";
@@ -36,7 +37,7 @@ export interface PreparedOrder {
 
 export interface OrderPreparer {
   readonly model: string;
-  prepare(items: readonly MathItem[], convention: NumericConvention): PreparedOrder;
+  prepare(items: readonly MathItem[], convention: NumericConvention, topics?: readonly TranscriptionTopic[]): PreparedOrder;
 }
 
 /** Um pedido do lote: o que uma chamada à API receberia, menos o que vale para o lote inteiro. */
@@ -178,6 +179,8 @@ export const RETRANSCRIBE_ADDENDUM = [
 export interface AgentPlanDeps {
   readonly store: Pick<ConferenceStore, "loadPublication">;
   readonly preparer: OrderPreparer;
+  /** O mapa publicação → coleção/livro: dele vêm os assuntos (Física, EDO) do prompt. Sem ele, o prompt é o comum. */
+  readonly publications?: PublicationMap;
   readonly instructions: string;
   readonly outputSchema: unknown;
   /** O caminho do arquivo de cache da chave, e se ele já tem resposta. */
@@ -206,6 +209,7 @@ export interface AgentPlan {
 export async function planAgentLots(deps: AgentPlanDeps, options: PlanAgentOptions): Promise<AgentPlan> {
   const { publication, batches } = await planTranscription(deps.store, options);
   const size = options.lotItems ?? AGENT_LOT_ITEMS;
+  const topics = topicsOfPublication(deps.publications, publication.id);
   const seen = new Set<string>();
   let calls = 0;
   let alreadyCached = 0;
@@ -220,6 +224,7 @@ export async function planAgentLots(deps: AgentPlanDeps, options: PlanAgentOptio
     const request = deps.preparer.prepare(
       batch.map((b) => b.item),
       publication.convention,
+      topics,
     );
     if (seen.has(request.key)) continue;
     seen.add(request.key);
@@ -243,7 +248,7 @@ export async function planAgentLots(deps: AgentPlanDeps, options: PlanAgentOptio
       await read(request.key, request.ids);
       for (const { item } of batch) {
         if (found.has(item.id) || batch.length === 1) continue;
-        await read(deps.preparer.prepare([item], publication.convention).key, [item.id]);
+        await read(deps.preparer.prepare([item], publication.convention, topics).key, [item.id]);
       }
       if (!cited.some((id) => found.has(id))) {
         for (const id of cited) uncached.add(id);
@@ -477,9 +482,9 @@ export class CacheOnlyTranscriber implements CellTranscriber {
     this.instructionsDigest = inner.instructionsDigest;
   }
 
-  async transcribe(items: readonly MathItem[], convention: NumericConvention): Promise<TranscribeOutcome> {
+  async transcribe(items: readonly MathItem[], convention: NumericConvention, topics?: readonly TranscriptionTopic[]): Promise<TranscribeOutcome> {
     try {
-      return await this.inner.transcribe(items, convention);
+      return await this.inner.transcribe(items, convention, topics);
     } catch (error) {
       if (!(error instanceof CacheMissError)) throw error;
       this.misses.push({ itemIds: error.itemIds, key: error.key });

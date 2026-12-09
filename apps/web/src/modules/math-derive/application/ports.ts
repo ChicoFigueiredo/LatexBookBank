@@ -2,6 +2,7 @@ import type { MathCell, ParsedCells } from "../domain/cell";
 import type { Cause, CellLevel } from "../domain/cause";
 import type { Verdict } from "../domain/engine";
 import type { MathItem, TreeRow } from "../domain/item";
+import type { TranscriptionTopic } from "../domain/acervo";
 import type { NumericConvention } from "../domain/numeric-convention";
 
 /** A IA que monta as células. Hoje o Ollama local; o `model` e o `instructionsDigest` vão para o banco. */
@@ -9,7 +10,8 @@ export interface CellTranscriber {
   readonly model: string;
   /** Identifica as instruções que ela recebe: mudou o texto, mudou o digest, o cache não vale. */
   readonly instructionsDigest: string;
-  transcribe(items: readonly MathItem[], convention: NumericConvention): Promise<TranscribeOutcome>;
+  /** `topics`: os assuntos do livro (Física, EDO) que acrescentam regras ao prompt; sem eles o prompt é o de sempre. */
+  transcribe(items: readonly MathItem[], convention: NumericConvention, topics?: readonly TranscriptionTopic[]): Promise<TranscribeOutcome>;
 }
 
 /** O que uma chamada à IA na nuvem gastou, em tokens (o `usage` da resposta). */

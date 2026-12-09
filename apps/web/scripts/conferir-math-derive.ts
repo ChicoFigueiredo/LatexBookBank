@@ -36,7 +36,7 @@ import { ThermalGatedTranscriber } from "../src/modules/math-derive/application/
 import { thermalGuard } from "../src/modules/thermal/infrastructure/thermal-deps.ts";
 import { PrismaConferenceStore } from "../src/modules/math-derive/infrastructure/prisma-conference-store.ts";
 import { sendQueued, type SendReport } from "../src/modules/math-derive/application/send-to-acervo.ts";
-import type { PublicationMap } from "../src/modules/math-derive/domain/acervo.ts";
+import { topicsOfPublication, type PublicationMap } from "../src/modules/math-derive/domain/acervo.ts";
 import { AcervoHttpClient } from "../src/modules/math-derive/infrastructure/acervo-http-client.ts";
 import { loadPublicationMap, readAcervoKey } from "../src/modules/math-derive/infrastructure/acervo-config.ts";
 import { PrismaAcervoStore } from "../src/modules/math-derive/infrastructure/prisma-acervo-store.ts";
@@ -368,7 +368,7 @@ async function main(): Promise<void> {
   if (ordersDir !== undefined) {
     const retranscribe = redoFile === undefined ? undefined : await readRetranscribeItems(redoFile);
     const r = await exportAgentOrders(
-      { store: new PrismaConferenceStore(), preparer: transcriber as OpenRouterCellTranscriber, instructions, cacheDir: cacheDir as string },
+      { store: new PrismaConferenceStore(), preparer: transcriber as OpenRouterCellTranscriber, instructions, cacheDir: cacheDir as string, ...(publications ? { publications } : {}) },
       { ...planOptions, dir: ordersDir, ...(retranscribe === undefined ? {} : { retranscribe }) },
     );
     if (r.retranscribe !== undefined) {
@@ -395,7 +395,7 @@ async function main(): Promise<void> {
       console.log(`${onlyItems.size} itens com célula falhou ou gabarito suspeito`);
     }
     const exported = await exportReview(
-      { store: new PrismaConferenceStore(), transcriber },
+      { store: new PrismaConferenceStore(), transcriber, ...(publications ? { publications } : {}) },
       { ...planOptions, ...(onlyItems ? { onlyItems } : {}), onProgress: (message) => console.log(message) },
     );
     await writeReviewLots(exportDir, exported.lots);
@@ -418,7 +418,7 @@ async function main(): Promise<void> {
     if (anthropicTranscriber === null || client === null) throw new Error("Os lotes são da API da Anthropic (--ia anthropic).");
     const plan = await planTranscription(new PrismaConferenceStore(), planOptions);
     const requests: PreparedRequest[] = plan.batches.map((group) =>
-      (anthropicTranscriber as AnthropicCellTranscriber).prepare(group.map((b) => b.item), plan.publication.convention),
+      (anthropicTranscriber as AnthropicCellTranscriber).prepare(group.map((b) => b.item), plan.publication.convention, topicsOfPublication(publications, plan.publication.id)),
     );
     const pathOf = (key: string): string | null => (anthropicTranscriber as AnthropicCellTranscriber).cachePathOf(key);
     if (collect === undefined) {

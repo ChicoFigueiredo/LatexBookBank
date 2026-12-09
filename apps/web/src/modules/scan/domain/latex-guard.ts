@@ -31,7 +31,7 @@ const MATH_ONLY = words(`
   angle measuredangle triangle blacktriangle lozenge square parallel nparallel perp
   alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi pi varpi rho varrho sigma
   varsigma tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega
-  mathbb mathcal mathrm mathbf mathit mathsf mathscr operatorname overline overrightarrow overleftarrow overleftrightarrow widehat widetilde hat bar vec tilde dot ddot
+  mathbb mathcal mathrm mathbf mathit mathsf mathscr operatorname overline overrightarrow overleftarrow overleftrightarrow widehat widetilde hat bar vec tilde dot ddot imath jmath
   left right big Big bigg Bigg binom stackrel overset underset displaystyle textstyle scriptstyle limits nolimits substack
   sin cos tan cot sec csc log ln exp max min sup inf det gcd deg arg lg Pr mod bmod pmod sinh cosh tanh coth iint iiint dim ker hom
   sen tg cotg cossec cosec arcsen arctg arccotg arcsin arccos arctan senh tgh cotgh mdc mmc
@@ -257,8 +257,8 @@ export function segmentProblem(latex: string, expectedPlain: string | null): str
         return `o símbolo ${symbol} da página não está no reconhecimento`;
       }
     }
-    // A letra acentuada que a página tem e o reconhecimento perdeu: o "é" do "p é V" que virou "∨".
-    const accents = (value: string) => (value.match(/[\u00C0-\u00FF]/g) ?? []).length;
+    // A letra acentuada que a página tem e o reconhecimento perdeu: o "é" do "p é V" que virou "∨". O "×" e o "÷" (U+00D7, U+00F7) não são letras: a visão os escreve \times e \div.
+    const accents = (value: string) => (value.match(/[\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF]/g) ?? []).length;
     if (accents(latex) < accents(expectedPlain)) return "o reconhecimento perdeu letras acentuadas que a página tem";
     const strip = (value: string) => value.replace(/\\[A-Za-z]+|[\s{}$\\^_]/g, "");
     const got = strip(latex).length;

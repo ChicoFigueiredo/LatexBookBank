@@ -80,6 +80,11 @@ export function groupKeyOf(value: string | null | undefined): string | null {
   const dotted = /^([A-Za-z0-9]{1,3}\.[A-Za-z0-9]{1,3})$/.exec(text)?.[1];
   if (dotted !== undefined) return dotted.toUpperCase();
   const chapter = /(\d+)/.exec(text)?.[1];
+  // Física (Halliday): "Checkpoints 2", "Questions 2" e "Problems 2" são três listas do mesmo capítulo, cada uma com a numeração dela.
+  if (chapter !== undefined && /^(?:checkpoints?|questions?|problems?)\s+\d+$/i.test(text)) {
+    const list = /^checkpoint/i.test(text) ? "CP" : /^question/i.test(text) ? "Q" : "P";
+    return `${Number.parseInt(chapter, 10)}.${list}`;
+  }
   if (chapter !== undefined && /verdadeiro/i.test(text)) return `${Number.parseInt(chapter, 10)}.VF`;
   if (chapter !== undefined && /verifica/i.test(text)) return `${Number.parseInt(chapter, 10)}.VC`;
   if (chapter !== undefined && /revis[ãa]o/i.test(text) && /exerc/i.test(text)) return `${Number.parseInt(chapter, 10)}.RE`;
@@ -142,7 +147,11 @@ export function splitAnswerBlock(reading: string, section: string | null): { rea
     if (start) {
       // "$1.$ texto": o cifrão que abre o número fecha logo depois dele, e não faz parte da resposta.
       const rest = start[1] === "" ? (start[3] ?? "") : (start[3] ?? "").replace(/^\$\s*/, "");
-      answers.push({ group: current, number: String(Number.parseInt(start[2]!, 10)), lines: [rest] });
+      const number = String(Number.parseInt(start[2]!, 10));
+      const previous = answers.at(-1);
+      // O mesmo número de novo, logo em seguida ("3. (a) …" e depois "3. (c) …"): a visão partiu a resposta em linhas, e é a mesma resposta.
+      if (previous !== undefined && previous.group === current && previous.number === number && /^\(?[a-z]\)/.test(rest.trim())) previous.lines.push(rest);
+      else answers.push({ group: current, number, lines: [rest] });
     } else if (answers.length > 0 && line.trim() !== "") {
       answers.at(-1)!.lines.push(line.trim());
     }

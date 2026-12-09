@@ -136,9 +136,14 @@ export function resolutionGroupOf(item: Pick<ScanItem, "metadata">): string | nu
   return digits === undefined ? null : String(Number.parseInt(digits, 10));
 }
 
-/** O número de um rótulo do livro resolvido em dois níveis: "12", "Ejercicio 12" e "-3." dão 12 e 3. */
+/**
+ * O número de um rótulo do livro resolvido em dois níveis: "12", "Ejercicio 12" e "-3." dão 12 e 3. O rótulo
+ * impresso "capítulo.número" ("2.15", o exercício 15 do capítulo 2, como no Young e Freedman) dá o número, 15:
+ * o capítulo já é o grupo.
+ */
 const integerOf = (label: string | null): string | null => {
-  const digits = label === null ? undefined : /\d+/.exec(label)?.[0];
+  const dotted = label === null ? undefined : /^\s*\d{1,3}\.(\d{1,4})\.?\s*$/.exec(label)?.[1];
+  const digits = dotted ?? (label === null ? undefined : /\d+/.exec(label)?.[0]);
   return digits === undefined ? null : String(Number.parseInt(digits, 10));
 };
 
@@ -160,8 +165,23 @@ const shownOf = (item: Pick<ScanItem, "metadata">, number: string): string => {
   return group === null ? number : `${group}-${number}`;
 };
 
-const sameChapter = (a: string | null, b: string | null): boolean =>
-  a !== null && b !== null && foldText(a).replace(/\s+/g, "") === foldText(b).replace(/\s+/g, "");
+/** O primeiro número arábico de um rótulo de capítulo: "Capítulo 5", "5" e "5 Energia" dão 5. */
+const chapterNumberOf = (label: string): string | null => {
+  const digits = /(?<!\d)(\d{1,2})(?!\d)/.exec(label)?.[1];
+  return digits === undefined ? null : String(Number.parseInt(digits, 10));
+};
+
+/**
+ * Os dois rótulos são do mesmo capítulo: iguais sem acento nem espaço ("II") ou, quando os dois trazem um
+ * número arábico, o mesmo número — o livro de resoluções escreve "5" e o livro resolvido, "Capítulo 5"
+ * (o Halliday: a chave é `<capítulo>:<número>`).
+ */
+const sameChapter = (a: string | null, b: string | null): boolean => {
+  if (a === null || b === null) return false;
+  if (foldText(a).replace(/\s+/g, "") === foldText(b).replace(/\s+/g, "")) return true;
+  const numberA = chapterNumberOf(a);
+  return numberA !== null && numberA === chapterNumberOf(b);
+};
 
 /**
  * O plano da aprovação cruzada, com o que sobra: toda figura que nenhuma resolução escrita leva
