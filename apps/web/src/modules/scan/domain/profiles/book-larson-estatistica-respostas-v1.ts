@@ -28,7 +28,8 @@ import { semanticPrompt } from "./semantic-prompt";
 const PAD_X = 2;
 const PAD_Y = 1.5;
 const COLUMN_SPLIT = 0.5;
-const NUMBER = /^(\d{1,3})\.?$/;
+// "27.", "25" (com o "a." na peça seguinte) ou "1ab." (as partes juntas na mesma peça do número).
+const NUMBER = /^(\d{1,3})(?:[a-h]{1,3}\.)?\.?$/;
 
 const isUniversHead = (line: TextLine): boolean => /^UniversLTStd-BoldC?/.test(stripPrefix(line.spans[0]?.fontName ?? "")) && line.size >= 11.5;
 const isNumberSpan = (text: string, bold: boolean): boolean => bold && NUMBER.test(text.trim());
@@ -76,6 +77,21 @@ function splitLine(line: TextLine): TextLine[] {
 /** Linhas curtas e empilhadas (a tabela de frequências, os rótulos de um gráfico): o texto da camada não as entrega em ordem. */
 const looksTabular = (lines: readonly TextLine[]): boolean => lines.filter((line) => line.text.trim().length <= 9).length >= 6;
 
+/**
+ * As colunas na ordem em que se lê. Quase sempre é a esquerda e depois a direita, mas na página em que o "Capítulo N" abre no
+ * meio, na coluna da esquerda, com o fim do capítulo anterior ainda na direita acima dele, a leitura é a esquerda de cima, a direita
+ * de cima, e só então o título e as duas colunas do capítulo novo (sem isso as respostas da direita de cima eram lidas como do capítulo novo).
+ */
+export function readingColumns(body: readonly TextLine[], mid: number): TextLine[][] {
+  const left = body.filter((line) => line.x0 < mid);
+  const right = body.filter((line) => line.x0 >= mid);
+  const chapter = left.find((line) => isUniversHead(line) && /^Cap[ií]tulo\s+\d{1,2}$/.test(line.text.trim()) && right.some((other) => other.y0 < line.y0 - 2));
+  if (!chapter) return [left, right];
+  const above = (lines: readonly TextLine[]) => lines.filter((line) => line.y0 < chapter.y0 - 2);
+  const below = (lines: readonly TextLine[]) => lines.filter((line) => line.y0 >= chapter.y0 - 2);
+  return [above(left), above(right), below(left), below(right)];
+}
+
 interface Open {
   readonly group: string;
   readonly number: string;
@@ -104,6 +120,7 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
   let current: Open | null = null;
   let stopped = false;
   const leadSpans = new WeakSet<object>();
+  const lastNumber = new Map<string, number>();
 
   const flush = (): void => {
     if (!current) return;
@@ -158,7 +175,7 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
     if (stopped) break;
     const mid = page.width * COLUMN_SPLIT;
     const body = page.lines.filter((line) => line.y0 >= 46 && !/^https?:/.test(line.text.trim()));
-    for (const column of [body.filter((line) => line.x0 < mid), body.filter((line) => line.x0 >= mid)]) {
+    for (const column of readingColumns(body, mid)) {
       const ordered = column.flatMap(splitLine).sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
       for (const line of ordered) {
         const text = line.text.trim();
@@ -187,7 +204,12 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
           lead !== undefined && isNumberSpan(lead.text, lead.bold) && (/\.$/.test(lead.text.trim()) || (second !== undefined && second.bold && /^[a-h]\.$/.test(second.text.trim())));
         if (starts && lead !== undefined) {
           flush();
-          const number = String(Number.parseInt(lead.text.trim(), 10));
+          let value = Number.parseInt(lead.text.trim(), 10);
+          // O número com o último algarismo perdido na impressão ("1." no lugar de "13.", depois do "11."): as respostas vêm em ordem crescente.
+          const lastOfGroup = lastNumber.get(group);
+          if (lastOfGroup !== undefined && value <= lastOfGroup && used.has(`ANSWER:${group}:${value}`)) value = lastOfGroup + 2;
+          lastNumber.set(group, value);
+          const number = String(value);
           leadSpans.add(lead);
           current = { group, number, lines: [line], pieces: [{ pageNumber: page.pageNumber, x0: line.x0, y0: line.y0, x1: line.x1, y1: line.y1 }], pageNumber: page.pageNumber };
           continue;

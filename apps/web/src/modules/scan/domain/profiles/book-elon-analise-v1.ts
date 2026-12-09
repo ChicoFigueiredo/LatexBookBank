@@ -31,7 +31,7 @@ const ANSWERS_LABEL = "Sugestões e respostas";
 
 const CHAPTER_FONT = /^CMSSBX/;
 export const isChapterFont = (s: TextSpan): boolean => CHAPTER_FONT.test(s.fontName);
-const isBoldFace = (s: TextSpan): boolean => /^CMBX|^CMSSBX/.test(s.fontName);
+const isBoldFace = (s: TextSpan): boolean => s.bold;
 export const live = (spans: readonly TextSpan[]): TextSpan[] => spans.filter((s) => s.text.trim() !== "");
 export const leftmost = (band: Band): TextSpan | undefined => [...live(band.spans)].sort((a, b) => a.x0 - b.x0)[0];
 
@@ -53,7 +53,7 @@ export const rectOf = (spans: readonly TextSpan[]): Rect => ({
 export function titleOf(spans: readonly TextSpan[]): string {
   const rows: TextSpan[][] = [];
   for (const s of [...live(spans)].sort((a, b) => a.baseline - b.baseline || a.x0 - b.x0)) {
-    const row = rows.find((r) => Math.abs(r[0]!.baseline - s.baseline) < 3);
+    const row = rows.find((r) => Math.abs(r[0]!.baseline - s.baseline) < 10);
     if (row) row.push(s);
     else rows.push([s]);
   }
@@ -125,7 +125,7 @@ export function grow(target: Map<number, Extent>, pageNumber: number, rect: Rect
 }
 
 /** As figuras da página: desenho ou imagem de verdade (não o filete da tabela nem a borda), de cima para baixo. */
-export function figuresOf(page: PageModel): Rect[] {
+export function figuresOf(page: PageModel, labels?: readonly TextSpan[]): Rect[] {
   const found: Rect[] = page.graphics
     .filter((g) => (g.kind === "drawing" || g.kind === "image") && g.x1 - g.x0 >= 30 && g.y1 - g.y0 >= 25 && g.x1 - g.x0 < page.width - 40 && g.y0 > 50)
     .map((g) => ({ x0: g.x0, y0: g.y0, x1: g.x1, y1: g.y1 }));
@@ -144,11 +144,69 @@ export function figuresOf(page: PageModel): Rect[] {
     }
     merged.push(current);
   }
+  // Os rótulos soltos em volta do desenho (o "O" da origem, o "P" de um ponto): curtos, sozinhos na linha, a até 14 pt da borda.
+  // Sem eles o recorte perde a letra, e a letra vira um parágrafo de uma palavra no texto.
+  if (labels) {
+    const REACH = 14;
+    const ink = labels.filter((s) => s.text.trim() !== "");
+    for (const rect of merged) {
+      const reach = { x0: rect.x0 - REACH, x1: rect.x1 + REACH, y0: rect.y0 - REACH, y1: rect.y1 + REACH };
+      const around = (s: TextSpan) => s.x0 >= reach.x0 && s.x1 <= reach.x1 && s.y0 >= reach.y0 && s.y1 <= reach.y1;
+      for (const s of ink) {
+        if (s.text.trim().length > 3 || around(s) === false) continue;
+        const inside = s.x0 >= rect.x0 && s.x1 <= rect.x1 && s.y0 >= rect.y0 && s.y1 <= rect.y1;
+        if (inside) continue;
+        const lonely = !ink.some((t) => t !== s && t.text.trim().length > 3 && Math.abs(t.baseline - s.baseline) <= 3 && !around(t) && Math.max(t.x0, s.x0) - Math.min(t.x1, s.x1) <= 25);
+        if (!lonely) continue;
+        (rect as { x0: number; y0: number; x1: number; y1: number }).x0 = Math.min(rect.x0, s.x0);
+        (rect as { x0: number; y0: number; x1: number; y1: number }).x1 = Math.max(rect.x1, s.x1);
+        (rect as { x0: number; y0: number; x1: number; y1: number }).y0 = Math.min(rect.y0, s.y0);
+        (rect as { x0: number; y0: number; x1: number; y1: number }).y1 = Math.max(rect.y1, s.y1);
+      }
+    }
+  }
   return merged.sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
 }
 
 /** O trecho que a camada deixou ilegível: o decodificador o marca na área privada (U+F8FF), ou o U+FFFD. */
 export const hasUnreadable = (text: string): boolean => /[\uE000-\uF8FF\uFFFD]/u.test(text);
+
+/**
+ * Os delimitadores altos (colchete, parêntese, chave e barra de matriz ou de sistema, das fontes de extensão CMEX/EUEX): as regiões
+ * que eles cercam. A conta dentro de uma delas é matriz, e a geometria de uma linha só não a explica — as entradas de uma
+ * coluna viram "1 −1 2" e o item sairia errado em silêncio. O que cai na região vai à visão.
+ */
+export function delimiterRegions(spans: readonly TextSpan[]): Rect[] {
+  const DELIMITER = /^[[\](){}|\u2016\u2308-\u230b\u2329\u232a\u3008\u3009\uE000-\uF8FF]+$/u;
+  const found = spans.filter((s) => /^CMEX|^EUEX/.test(s.fontName) && s.text.trim() !== "" && DELIMITER.test(s.text.trim())).sort((a, b) => a.y0 - b.y0);
+  const columns: { x0: number; x1: number; y0: number; y1: number }[] = [];
+  for (const s of found) {
+    const column = columns.find((c) => Math.abs(c.x0 - s.x0) <= 10 && s.y0 <= c.y1 + 3 && s.y1 >= c.y0 - 3);
+    if (column) {
+      column.y0 = Math.min(column.y0, s.y0);
+      column.y1 = Math.max(column.y1, s.y1);
+      column.x1 = Math.max(column.x1, s.x1);
+    } else columns.push({ x0: s.x0, x1: s.x1, y0: s.y0, y1: s.y1 });
+  }
+  const regions: Rect[] = [];
+  const paired = new Set<object>();
+  for (const a of columns) {
+    const b = columns.find((c) => c !== a && !paired.has(c) && c.x0 > a.x1 && c.x0 - a.x1 < 350 && Math.abs(c.y0 - a.y0) <= 6 && Math.abs(c.y1 - a.y1) <= 6);
+    if (b && !paired.has(a)) {
+      paired.add(a);
+      paired.add(b);
+      regions.push({ x0: a.x0, x1: b.x1, y0: Math.min(a.y0, b.y0), y1: Math.max(a.y1, b.y1) });
+    }
+  }
+  for (const column of columns) if (!paired.has(column)) regions.push({ ...column, x1: column.x1 + 320 });
+  return regions;
+}
+
+const overlapsRegion = (band: Rect, region: Rect): boolean => {
+  const y = Math.min(band.y1, region.y1) - Math.max(band.y0, region.y0);
+  const x = Math.min(band.x1, region.x1) - Math.max(band.x0, region.x0);
+  return x > 0 && y >= 0.4 * (band.y1 - band.y0);
+};
 
 /** A caixa do texto (453×652 pt): a margem esquerda e a direita do corpo. */
 const BODY_LEFT = 51;
@@ -192,11 +250,29 @@ export interface ElonDialect {
   /** O título de um bloco de exercícios dentro do bloco geral ("Seção 2: …", "§2."): o código dentro do capítulo e o título. */
   readonly groupHeading?: (first: TextSpan, plain: string) => { readonly code: string; readonly title: string } | null;
   /** O número do exercício que começa neste trecho ("12." ou "2.12."), ou null. */
-  readonly itemNumber: (text: string) => number | null;
+  readonly itemNumber: (text: string, chapter?: number) => number | null;
   /** O que tirar do começo do enunciado: o número do exercício. */
   readonly itemPrefix: RegExp;
   readonly openingEvidence: string;
   readonly sectionEvidence: string;
+  /** Os rótulos soltos em volta do desenho (letra de ponto, origem) entram no recorte da figura. */
+  readonly figureLabels?: boolean;
+  /** O item que atravessa a página (mais de um recorte) pede o prompt `<chave>-item-cont`, que lê o pedaço sem o número. */
+  readonly continuationPrompt?: boolean;
+  /** As travas de geometria dos livros de Álgebra Linear: seta de vetor solta e dígito de índice perdido mandam a faixa à visão. */
+  readonly strictGeometry?: boolean;
+  /** A matriz (delimitador alto de CMEX/EUEX) é lida pela visão: as faixas dentro dela não passam pela geometria. */
+  readonly matrices?: boolean;
+  /** O prefixo dos prompts de visão (`<prefixo>-item`, `<prefixo>-teoria`); o padrão é "elon". */
+  readonly promptKey?: string;
+  /** O título de seção (número e título, nos grupos 1 e 2); o padrão é "N Título". */
+  readonly sectionHeading?: RegExp;
+  /** As margens do corpo desta página, quando mudam de página para página (livro com margem de encadernação). */
+  readonly margins?: (read: ElonPage) => { readonly left: number; readonly right: number };
+  /** O rótulo impresso do exercício, quando traz a seção ("1.1."); o padrão é "N.". */
+  readonly labelOf?: (chapter: number, item: number) => string;
+  /** Onde o número do exercício começa, em pontos a partir da margem esquerda (padrão: de 4 a 28). */
+  readonly itemX?: readonly [number, number];
   /** A página em que o corpo acaba (bibliografia, índice). */
   readonly tail?: (read: ElonPage) => boolean;
 }
@@ -265,6 +341,9 @@ export function buildElonItems(source: readonly PageModel[], dialect: ElonDialec
   const barsOf = (pageNumber: number): readonly Graphic[] => barsByPage.get(pageNumber) ?? [];
   const bandPage = new Map<Band, number>();
   const pageOfBand = (band: Band): number => bandPage.get(band) ?? 0;
+  const matrixBands = new Set<Band>();
+  const bandMargins = new Map<number, { left: number; right: number }>();
+  const marginsOfBand = (band: Band): { left: number; right: number } => bandMargins.get(pageOfBand(band)) ?? { left: dialect.left, right: dialect.right };
 
   let chapter = null as { key: string; number: number } | null;
   let section = null as { key: string; number: string; exercises: boolean } | null;
@@ -304,8 +383,48 @@ export function buildElonItems(source: readonly PageModel[], dialect: ElonDialec
     return { plain: fixHyphens(plainLines.join("\n")), latex: fixHyphens(tidyLatex(latexLines.join("\n"))) };
   }
 
+  /**
+   * O que a geometria deixa cair sem avisar (livros de Álgebra Linear): a seta do vetor (o "−→" solto no lugar do
+   * `\\overrightarrow{AB}`) e o índice miúdo de uma letra no meio da prosa ("a₁ e a₂" saía "a e a"). A faixa vai à visão.
+   */
+  const geometryLoss = (band: Band, view: Rendered): string | null => {
+    const shown = `${view.plain} ${view.latex ?? ""}`;
+    if (/[−–-]{1,2}→/.test(shown)) return "seta de vetor solta no texto";
+    const digits = (text: string) => (text.match(/\d/g) ?? []).length;
+    const layer = digits(band.spans.map((span) => span.text).join(""));
+    // O número do exercício ("11.17.") sai da faixa antes de a conta ser lida: não conta como perdido.
+    const lead = band.spans.find((span) => span.text.trim() !== "");
+    const numbered = lead !== undefined && /^\s*\d{1,2}(?:\.\d{1,3})?\.?\s*$/.test(lead.text) ? digits(lead.text) : 0;
+    if (layer > digits(view.plain) + numbered) return "dígito (índice ou expoente) da camada que a conta não escreveu";
+    // O índice de letra ("a_{ii}", "u_n") que a conta deixou cair: o trecho miúdo da camada precisa aparecer no que foi escrito.
+    const sizes = band.spans.filter((span) => span.text.trim() !== "").map((span) => span.size).sort((a, b) => a - b);
+    const body = sizes[Math.floor(sizes.length / 2)] ?? 0;
+    const flat = view.plain.replace(/[_{}^\s\\]/g, "");
+    for (const span of band.spans) {
+      const small = span.text.replace(/\s/g, "");
+      if (small === "" || span.size >= body * 0.85 || !/^[A-Za-z0-9]{1,3}$/.test(small)) continue;
+      if (!flat.includes(small)) return `índice (${small}) da camada que a conta não escreveu`;
+    }
+    return null;
+  };
+
   const renderBands = (bands: readonly Band[]): Rendered[] => {
-    const rendered = bands.map((band) => ({ band, view: renderStewart(band, barsOf(pageOfBand(band))) }));
+    const rendered = bands.map((band) => {
+      const view = renderStewart(band, barsOf(pageOfBand(band)));
+      if (matrixBands.has(band)) return { band, view: { ...view, latex: null, failed: true, reason: "matriz (delimitador alto)", bare: undefined, onlyMath: false } };
+      const lost = dialect.strictGeometry && !view.failed ? geometryLoss(band, view) : null;
+      return { band, view: lost !== null ? { ...view, latex: null, failed: true, reason: lost, bare: undefined, onlyMath: false } : view };
+    });
+    // O sistema de equações em destaque (duas linhas ou mais, só conta): a geometria escreve cada linha à parte e o enunciado as
+    // junta numa frase só ("x + 2y = 0 5x + 6y = 0"). A visão lê o bloco com o `cases` ou o `aligned`.
+    if (dialect.strictGeometry) {
+      for (let k = 0; k < rendered.length; k++) {
+        const here = rendered[k]!.view;
+        const next = rendered[k + 1]?.view;
+        if (!here.onlyMath || here.failed || next === undefined || !next.onlyMath) continue;
+        for (const index of [k, k + 1]) rendered[index] = { band: rendered[index]!.band, view: { ...rendered[index]!.view, latex: null, failed: true, reason: "conta em destaque em várias linhas (sistema)", bare: undefined, onlyMath: false } };
+      }
+    }
     // A palavra partida no fim da linha: a outra metade, no começo da seguinte, também é texto.
     for (let k = 1; k < rendered.length; k++) {
       if (!rendered[k - 1]!.view.plain.endsWith("-")) continue;
@@ -330,10 +449,15 @@ export function buildElonItems(source: readonly PageModel[], dialect: ElonDialec
     if (rendered.some(failedOf)) {
       // A janela não corta uma conta em destaque no meio ("lim … =" numa linha e o resto na outra): a visão leria a segunda
       // metade sem a abertura do `\\[` e devolveria um `\\]` sobrando.
-      const isDisplay = (entry: { band: Band }) => entry.band.x0 >= dialect.left + 28 && entry.band.x1 <= dialect.right - 30;
+      const isDisplay = (entry: { band: Band }) => {
+        const m = marginsOfBand(entry.band);
+        return entry.band.x0 >= m.left + 28 && entry.band.x1 <= m.right - 30;
+      };
       for (let start = 0; start < rendered.length; ) {
         let end = Math.min(rendered.length, start + WINDOW);
         while (end < rendered.length && end < start + WINDOW + 6 && isDisplay(rendered[end - 1]!) && isDisplay(rendered[end]!)) end++;
+        // Uma matriz grande (a de blocos 2×2 de uma página inteira) é lida inteira: cortada no meio, a visão devolve duas matrizes sem fechar.
+        while (end < rendered.length && matrixBands.has(rendered[end - 1]!.band) && matrixBands.has(rendered[end]!.band)) end++;
         const items = rendered.slice(start, end);
         windows.push({ items, failed: items.some(failedOf) });
         start = end;
@@ -369,7 +493,7 @@ export function buildElonItems(source: readonly PageModel[], dialect: ElonDialec
             needsMath ? "prosa e conta lidas do recorte (a camada traz os trechos, mas não a ordem da conta)" : "texto da camada e conta refeita pela geometria dos glifos",
             ...reasons.map((reason) => `visão: ${reason}`),
           ],
-          metadata: { visionPrompt: "elon-teoria", digitalGuard: 1 },
+          metadata: { visionPrompt: `${dialect.promptKey ?? "elon"}-teoria`, digitalGuard: 1 },
         }),
       );
     }
@@ -476,12 +600,25 @@ export function buildElonItems(source: readonly PageModel[], dialect: ElonDialec
   /** Tira o "N." do começo da faixa do item: o número vai no rótulo, não no enunciado. */
   function withoutNumber(band: Band): Band {
     let removed = false;
+    let dotPending = false;
     const spans = [...band.spans].sort((a, b) => a.x0 - b.x0).map((s) => {
-      if (removed || s.text.trim() === "") return s;
-      removed = true;
-      return { ...s, text: s.text.replace(dialect.itemPrefix, "$1") };
+      if (s.text.trim() === "") return s;
+      if (!removed) {
+        removed = true;
+        const text = s.text.replace(dialect.itemPrefix, "$1");
+        // O número sem o ponto ("11.2" e, no trecho seguinte, ". Use o…"): o ponto sobra no começo do próximo trecho.
+        dotPending = text.trim() === "";
+        return { ...s, text };
+      }
+      if (dotPending) {
+        dotPending = false;
+        return { ...s, text: s.text.replace(/^(\s*)\.\s*/, "$1") };
+      }
+      return s;
     });
-    return { ...band, spans };
+    const copy = { ...band, spans };
+    if (matrixBands.has(band)) matrixBands.add(copy);
+    return copy;
   }
 
   function questionOf(owner: GroupAcc, entry: ItemAcc): DraftItem {
@@ -491,13 +628,13 @@ export function buildElonItems(source: readonly PageModel[], dialect: ElonDialec
     const empty = views.every((v) => v.plain.trim() === "");
     const text = renderText(views, false);
     const failed = !empty && views.some((v) => v.failed || hasUnreadable(v.plain));
-    const label = `${entry.number}.`;
+    const label = dialect.labelOf && chapter ? dialect.labelOf(chapter.number, entry.number) : `${entry.number}.`;
     return base({
       key: entry.key,
       parentKey: owner.key,
       kind: "QUESTION",
       originalLabel: label,
-      number: String(entry.number),
+      number: label.replace(/\.$/, ""),
       pageNumber: entry.pageNumber,
       regions: regionsOf(entry.slices, geometry),
       text: `${label} ${text.plain}`.trim(),
@@ -514,10 +651,11 @@ export function buildElonItems(source: readonly PageModel[], dialect: ElonDialec
       ],
       metadata: {
         exercise: owner.code,
-        visionPrompt: "elon-item",
+        visionPrompt: `${dialect.promptKey ?? "elon"}-item${dialect.continuationPrompt && regionsOf(entry.slices, geometry).length > 1 ? "-cont" : ""}`,
         digitalGuard: 1,
         // O livro não imprime a resposta no item: as sugestões vão ao capítulo final.
         answerless: 1,
+        ...(dialect.continuationPrompt ? { strictCoverage: 1 } : {}),
         ...(failed ? { captureNeedsVision: 1 } : {}),
       },
     });
@@ -531,7 +669,7 @@ export function buildElonItems(source: readonly PageModel[], dialect: ElonDialec
     if (chapter === null) continue;
     const taken = new Set<TextSpan>(opening?.spans ?? []);
     // As figuras (desenho ou imagem de verdade, não o filete): o que está dentro delas é da figura, não do texto (ADR 0005).
-    const figures = figuresOf(page);
+    const figures = figuresOf(page, dialect.figureLabels ? read.spans : undefined);
     const inFigure = (s: TextSpan): boolean => {
       const cx = (s.x0 + s.x1) / 2;
       const cy = s.baseline - s.size * 0.3;
@@ -541,6 +679,10 @@ export function buildElonItems(source: readonly PageModel[], dialect: ElonDialec
     const bars = barsOf(page.pageNumber);
     const bands = stewartBands(body, bars);
     for (const band of bands) bandPage.set(band, page.pageNumber);
+    if (dialect.matrices) {
+      const regions = delimiterRegions(read.spans);
+      for (const band of bands) if (regions.some((region) => overlapsRegion(band, region))) matrixBands.add(band);
+    }
     let nextFigure = 0;
     const placeFigures = (before: number) => {
       while (nextFigure < figures.length && figures[nextFigure]!.y0 <= before) {
@@ -565,8 +707,11 @@ export function buildElonItems(source: readonly PageModel[], dialect: ElonDialec
       }
     };
     // A margem esquerda e a direita do corpo: as linhas longas dizem onde ele está.
-    const L = dialect.left;
-    const R = dialect.right;
+    const margins = dialect.margins?.(read) ?? { left: dialect.left, right: dialect.right };
+    bandMargins.set(page.pageNumber, margins);
+    const L = margins.left;
+    const R = margins.right;
+    const headingRe = dialect.sectionHeading ?? SECTION_HEADING;
 
     for (let index = 0; index < bands.length; index++) {
       const band = bands[index]!;
@@ -583,21 +728,22 @@ export function buildElonItems(source: readonly PageModel[], dialect: ElonDialec
         openGroup(page.pageNumber, `${chapter.number}`, "Exercícios", band);
         continue;
       }
-      if (dialect.isSectionFont(first) && SECTION_HEADING.test(plain)) {
-        const m = SECTION_HEADING.exec(plain)!;
+      if (dialect.isSectionFont(first) && headingRe.test(plain)) {
+        const m = headingRe.exec(plain)!;
         const rect = { x0: band.x0, y0: band.y0, x1: band.x1, y1: band.y1 };
         const parts: TextSpan[] = [...band.spans];
         for (let k = index + 1; k < bands.length; k++) {
           const next = bands[k]!;
           const f = leftmost(next);
-          if (!f || !dialect.isSectionFont(f) || /^\d/.test(plainOf(next.spans).trim())) break;
+          if (!f || !dialect.isSectionFont(f) || headingRe.test(plainOf(next.spans).trim()) || /^\d/.test(plainOf(next.spans).trim())) break;
           parts.push(...next.spans);
           rect.y1 = next.y1;
           rect.x1 = Math.max(rect.x1, next.x1);
           index = k;
         }
         const whole = titleOf(parts);
-        openSection(page.pageNumber, m[1]!, whole.replace(/^\d{1,2}\s*/, ""), rect);
+        const title = dialect.sectionHeading ? (dialect.sectionHeading.exec(whole)?.[2] ?? whole) : whole.replace(/^\d{1,2}\s*/, "");
+        openSection(page.pageNumber, m[1]!, title, rect);
         continue;
       }
 
@@ -607,8 +753,9 @@ export function buildElonItems(source: readonly PageModel[], dialect: ElonDialec
           openGroup(page.pageNumber, `${chapter.number}.${heading.code}`, heading.title, band);
           continue;
         }
-        const start = dialect.itemNumber(first.text.trim());
-        if (start !== null && first.x0 < L + 28 && first.x0 > L + 4) {
+        const start = dialect.itemNumber(first.text.trim(), chapter.number);
+        const [itemLo, itemHi] = dialect.itemX ?? [4, 28];
+        if (start !== null && first.x0 < L + itemHi && (dialect.itemX ? first.x0 >= L + itemLo : first.x0 > L + itemLo)) {
           if (group === null) openGroup(page.pageNumber, `${chapter.number}`, "", band);
           const number = start;
           item = { key: uniqueKey(`QUESTION:${group!.code}:${number}`), number, figures: [], pageNumber: page.pageNumber, bands: [band], bandPages: [page.pageNumber], slices: new Map(), continued: false };
@@ -635,7 +782,9 @@ export function buildElonItems(source: readonly PageModel[], dialect: ElonDialec
       const prevShort = previous !== null && previous.x1 < R - 22;
       const prevDisplay = previous !== null && previous.x0 >= L + 28 && previous.x1 <= R - 30;
       const indented = band.x0 >= L + 8;
-      const fresh = paragraph === null || labelled || (!display && (prevDisplay ? indented : prevShort && (indented || band.x0 <= L + 3)));
+      // As linhas de uma matriz alta são do mesmo parágrafo: cada uma, sozinha, virava um item e a visão lia "uma linha vertical preta".
+      const insideMatrix = previous !== null && matrixBands.has(band) && matrixBands.has(previous);
+      const fresh = paragraph === null || labelled || (!display && !insideMatrix && (prevDisplay ? indented : prevShort && (indented || band.x0 <= L + 3)));
       if (fresh) startParagraph(labelled && /^Exemplos?\b/.test(first.text.trim()) ? "example" : "text");
       paragraph!.bands.push(band);
       paragraph!.pages.push(page.pageNumber);

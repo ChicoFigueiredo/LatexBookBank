@@ -126,6 +126,8 @@ export interface LarsonPage {
   readonly sectionOpening: SectionOpening | null;
   /** O cabeçalho "Ejercicios" (faixa vermelha) ou o do cabeçalho corrente "Ejercicios de repaso" / "Solución de problemas". */
   readonly setStart: { readonly kind: SetKind; readonly y: number } | null;
+  /** A faixa "Proyectos" (Álgebra Lineal): fecha o conjunto de exercícios; o que vem depois é texto. */
+  readonly projectsStart: number | null;
   /** Os trechos do corpo: fora o cabeçalho, o crédito e o número de rodapé. */
   readonly body: readonly TextSpan[];
   /** Imagens e desenhos grandes (gráficos de figura). */
@@ -157,7 +159,16 @@ const PROBLEMS_HEAD = /^Soluci[oó]n de problemas$/i;
  */
 export function glueNumbers(spans: readonly TextSpan[]): TextSpan[] {
   const candidate = (s: TextSpan) => isBold(s) && s.size >= 8.4 && s.size <= 10.2 && /^(?:\d{1,3}|\.)$/.test(s.text.trim());
-  const pool = spans.filter(candidate).sort((a, b) => a.baseline - b.baseline || a.x0 - b.x0);
+  // As linhas de base de um mesmo número variam centésimos de ponto de um dígito ao outro, e a ordem (linha de base, x)
+  // intercalaria dois números lado a lado ("23." e "24."): agrupa as linhas de base próximas e ordena cada grupo pelo x.
+  const byBaseline = spans.filter(candidate).sort((a, b) => a.baseline - b.baseline || a.x0 - b.x0);
+  const pool: TextSpan[] = [];
+  for (let start = 0; start < byBaseline.length; ) {
+    let end = start + 1;
+    while (end < byBaseline.length && byBaseline[end]!.baseline - byBaseline[start]!.baseline < 1.5) end++;
+    pool.push(...byBaseline.slice(start, end).sort((a, b) => a.x0 - b.x0));
+    start = end;
+  }
   const glued = new Map<TextSpan, TextSpan>();
   const drop = new Set<TextSpan>();
   let run: TextSpan[] = [];
@@ -227,7 +238,7 @@ export function readLarsonPage(page: PageModel): LarsonPage {
 
   // A abertura do capítulo: o número em 70 pt e o título em 28 pt.
   const big = spans.find((s) => s.size >= 60 && /^(?:P|\d{1,2})$/.test(s.text.trim()));
-  const chapterTitle = spans.filter((s) => s.size >= 26 && s.size <= 30 && s.baseline < 400);
+  const chapterTitle = spans.filter((s) => s.size >= 26 && s.size <= 37 && s.baseline < 400);
   const chapterOpening: ChapterOpening | null =
     big && chapterTitle.length > 0 ? { label: big.text.trim(), title: textOf(chapterTitle), rect: rectOf([big, ...chapterTitle]) } : null;
 
@@ -243,6 +254,8 @@ export function readLarsonPage(page: PageModel): LarsonPage {
     num && sectionTitle.length > 0 ? { label: numLabel, title: textOf(sectionTitle), rect: rectOf([...numParts, ...sectionTitle]) } : null;
 
   let setStart: LarsonPage["setStart"] = null;
+  const projects = spans.find((s) => /Univers/i.test(s.fontName) && isBold(s) && s.size >= 17 && s.size <= 19 && s.baseline < 140 && /^Proyectos$/i.test(s.text.trim()));
+  const projectsStart = projects ? projects.y0 - 6 : null;
   const banner = spans.find((s) => /BoldCn/i.test(s.fontName) && s.size >= 16 && /^(?:Ejercicios(?: de repaso)?|Soluci[oó]n de problemas)$/i.test(s.text.trim()));
   if (banner) {
     const said = banner.text.trim();
@@ -250,6 +263,11 @@ export function readLarsonPage(page: PageModel): LarsonPage {
   }
   else if (REVIEW_HEAD.test(running)) setStart = { kind: "review", y: BODY_TOP };
   else if (PROBLEMS_HEAD.test(running)) setStart = { kind: "problems", y: BODY_TOP };
+  else {
+    // A Álgebra Lineal: o "N Ejercicios de repaso" é uma faixa em Univers negrito de 18 pt (o cabeçalho corrente é "Capítulo N").
+    const stripe = spans.find((s) => /Univers/i.test(s.fontName) && isBold(s) && s.size >= 17 && s.size <= 19 && s.baseline < 140 && /^Ejercicios de repaso$/i.test(s.text.trim()));
+    if (stripe) setStart = { kind: "review", y: stripe.y0 - 6 };
+  }
 
   // As tabelas desenhadas: a grade é o que diz a linha e a coluna de cada célula, e o texto delas não é do enunciado.
   const isNumber = (s: TextSpan): boolean => isBold(s) && /^\d{1,3}\.?$/.test(s.text.trim());
@@ -258,7 +276,8 @@ export function readLarsonPage(page: PageModel): LarsonPage {
   const reader = bandCellReader((band) => renderLarsonBand(band, page.pieces ?? []), page.pieces ?? []);
   const readTables = found.map((table) => ({ table, tabular: tabularOf(table, reader) }));
   const body = spans.filter((s) => {
-    if (insideTables(s, found)) return false;
+    // O número do exercício ("23.") que cai na caixa de uma grade desenhada continua sendo o número do exercício.
+    if (!isNumber(s) && insideTables(s, found)) return false;
     if (s.baseline < BODY_TOP && /Univers/i.test(s.fontName)) return false;
     if (s.baseline < 40) return false;
     if (/Univers/i.test(s.fontName) && s.size <= 6.5) return false;
@@ -300,6 +319,7 @@ export function readLarsonPage(page: PageModel): LarsonPage {
     chapterOpening,
     sectionOpening,
     setStart,
+    projectsStart,
     body,
     figures,
     plots,

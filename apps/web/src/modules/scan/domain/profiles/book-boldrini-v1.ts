@@ -273,7 +273,7 @@ export const bookBoldriniV1: CaptureProfile = {
       },
     );
     return stretchRegions(keyed, context.pages).map((draft) => {
-      const prompt = draft.kind === "EXERCISE" ? "alglin-item" : "alglin-teoria";
+      const prompt = draft.kind === "EXERCISE" ? "alglin-escan-item" : "alglin-escan-teoria";
       const withCriterion = draft.kind === "EXERCISE_GROUP" ? { ...draft, needsMath: false } : withVisionAlways(draft, prompt);
       return draft.kind === "EXERCISE_GROUP" && draft.number !== null ? { ...withCriterion, metadata: { ...withCriterion.metadata, exercise: draft.number } } : withCriterion;
     });

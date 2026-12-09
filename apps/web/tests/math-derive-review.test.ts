@@ -132,6 +132,30 @@ describe("a exportação dos lotes", () => {
     expect(first?.celulas.map((c) => [c.indice, c.papel])).toEqual([[0, "texto"], [1, "calculo"]]);
   });
 
+  it("--so-divergentes: só os itens pedidos vão para os lotes", async () => {
+    const exported = await exportReview(
+      { store: new FakeStore(rows), transcriber: new FakeTranscriber(cells) },
+      { publicationId: "p1", onlyItems: new Set(["cap01-s01.e2"]) },
+    );
+    expect(exported.items).toBe(1);
+    expect(exported.lots[0]?.pairs.map((p) => p.item.id)).toEqual(["cap01-s01.e2"]);
+  });
+
+  it("item sem resposta no cache fica fora dos lotes, sem derrubar a exportação", async () => {
+    const inner = new FakeTranscriber(cells);
+    const transcriber = {
+      model: inner.model,
+      instructionsDigest: inner.instructionsDigest,
+      transcribe: async (items: readonly MathItem[]) => {
+        if (items.some((i) => i.id === "cap01-s01.e3")) throw new Error("Sem resposta no cache para cap01-s01.e3 (abc): a IA não foi chamada");
+        return inner.transcribe(items);
+      },
+    };
+    const exported = await exportReview({ store: new FakeStore(rows), transcriber }, { publicationId: "p1", batchItems: 1 });
+    expect(exported.withoutCells).toEqual(["cap01-s01.e3"]);
+    expect(exported.items).toBe(2);
+  });
+
   it("exporta do transcritor (cache), grava pares.json e lê a revisão de volta", async () => {
     const transcriber = new FakeTranscriber(cells);
     const exported = await exportReview({ store: new FakeStore(rows), transcriber }, { publicationId: "p1" });

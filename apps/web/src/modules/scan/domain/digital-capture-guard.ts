@@ -148,6 +148,9 @@ export function mathStructureProblem(latex: string): string | null {
         const problem = verify(latex.slice(mathFrom, i));
         if (problem !== null) return problem;
         mathFrom = -1;
+      } else if (mathFrom < 0 && (next === "]" || next === ")")) {
+        // O "\]" que sobra depois de uma conta já fechada ("… \] \]"): o `pdflatex` para em "Bad math environment delimiter".
+        return `\\${next} fecha uma fórmula que não foi aberta`;
       }
       i++;
     } else if (char === "$") {
@@ -184,6 +187,8 @@ export const DIGITAL_MIN_COVERAGE = 0.25;
 export const DIGITAL_MIN_WORDS = 0.5;
 /** Quantas palavras que a camada não tem a leitura de um item pode trazer: uma é a instrução que vazou. */
 const MAX_NEW_WORDS = 1;
+/** Abaixo desta fração das palavras da camada, o exercício do perfil com `strictCoverage` perdeu uma parte. */
+const STRICT_MIN_WORDS = 0.6;
 
 /** Tira os comandos e os nomes de ambiente: sobram as letras e os dígitos que a página imprime. */
 const bare = (text: string): string =>
@@ -219,6 +224,9 @@ const isDigit = (char: string): boolean => char >= "0" && char <= "9";
 const ANSWER_MARK = /(?:^|[\s$}])R\s?\.(?=\s|$|[\d$\\(])/;
 /** O número do item no começo da leitura: "21. …", "$21.$ …". */
 const LEAD_NUMBER = /^\s*\$?\s*(\d{1,3})\s*[.)]/;
+/** O número com a seção, quando o livro o imprime assim ("1.5. Dados…"): o item "1.5" tem o rótulo "1.5.", e não o "1." do capítulo. */
+const LEAD_SECTION_NUMBER = /^\s*\$?\s*(\d{1,3}\.\d{1,3})\s*[.)]/;
+const leadOf = (number: string | null): RegExp => (number !== null && /^\d{1,3}\.\d{1,3}$/.test(number) ? LEAD_SECTION_NUMBER : LEAD_NUMBER);
 
 /**
  * O texto que a página dá do trecho, sem o número do item: o LaTeX que o perfil montou, quando há
@@ -233,7 +241,7 @@ const referenceOf = (reference: DigitalReference): string =>
   reference.latex !== null && reference.latex.trim() !== "" && reference.latex !== reference.text ? reference.latex : reference.text;
 
 /** A leitura sem o número do começo; `null` quando ela não o tem. */
-const afterLead = (text: string): string => text.replace(LEAD_NUMBER, "");
+const afterLead = (text: string, lead: RegExp = LEAD_NUMBER): string => text.replace(lead, "");
 
 /**
  * O conflito: a leitura escreve um que a página não tem **e** deixa de escrever um que a
@@ -263,6 +271,11 @@ export interface DigitalReading {
   readonly number: string | null;
   /** O livro não imprime a resposta no item (`metadata.answerless`): um "R." na leitura é invenção. */
   readonly answerless: boolean;
+  /**
+   * O perfil pede a conta das palavras também no exercício (`metadata.strictCoverage`): o item que atravessa a página é lido em
+   * pedaços, e o pedaço que o modelo recusou ("a imagem não contém o item") sai do texto sem deixar rastro — as partes (b) e (c) somem.
+   */
+  readonly strictCoverage?: boolean;
 }
 
 /**
@@ -292,29 +305,32 @@ const META_TEXT = /imagem|transcri|n[ãa]o h[áa]|\bvazia\b|the image|no text/i;
  * não compila, o número do item não é o do perfil, vários itens, "R." num livro que não o imprime, e
  * a leitura não se parece com a página.
  */
-export function questionReadingProblem({ ready, reference, number, answerless }: DigitalReading): ReadingProblem | null {
+export function questionReadingProblem({ ready, reference, number, answerless, strictCoverage }: DigitalReading): ReadingProblem | null {
   if (ready.trim() === "") return hard("a leitura da visão veio vazia");
 
   const form = digitalLatexProblem(ready);
   if (form !== null) return hard(`a leitura da visão não compila (${form})`);
 
-  const lead = LEAD_NUMBER.exec(ready);
+  const leadPattern = leadOf(number);
+  const lead = leadPattern.exec(ready);
   if (number !== null) {
     if (lead === null) return hard(`a leitura da visão perdeu o número do item (${number}.)`);
     if (lead[1] !== number) return hard(`a leitura da visão começa no item ${lead[1]} e o item é o ${number}: o recorte pegou outro item`);
   }
-  const body = afterLead(ready);
+  const body = afterLead(ready, leadPattern);
 
   // Um só item: nada de outra linha numerada, nem do "k+1." no meio.
   if (/\n\s*\$?\s*\d{1,3}\s*[.)]\s+\S/.test(body)) return hard("a leitura da visão traz outro item numerado numa linha à parte: o recorte juntou itens");
-  const next = number === null ? Number.NaN : Number.parseInt(number, 10) + 1;
-  if (Number.isFinite(next) && new RegExp(`(?:^|[\\s$])${next}\\s*\\.\\s+(?=\\S)`).test(body)) {
+  const sectioned = leadPattern === LEAD_SECTION_NUMBER;
+  const next = number === null ? Number.NaN : Number.parseInt(sectioned ? number.slice(number.indexOf(".") + 1) : number, 10) + 1;
+  const nextLabel = sectioned && number !== null ? `${number.slice(0, number.indexOf("."))}\\.${next}` : String(next);
+  if (Number.isFinite(next) && new RegExp(`(?:^|[\\s$])${nextLabel}\\s*\\.\\s+(?=\\S)`).test(body)) {
     return hard(`a leitura da visão traz também o item ${next}: o recorte juntou itens`);
   }
   if (answerless && ANSWER_MARK.test(body)) return hard('a leitura da visão traz um "R.", e o livro não imprime a resposta no item: é invenção');
 
   // A leitura se parece com a página: só quando a camada tem o que comparar.
-  const page = afterLead(referenceOf(reference));
+  const page = afterLead(referenceOf(reference), leadPattern);
   const pageChars = charsOf(page);
   if (pageChars.length < MIN_TOKENS) return null;
   const readChars = charsOf(body);
@@ -323,6 +339,11 @@ export function questionReadingProblem({ ready, reference, number, answerless }:
   const coverage = 1 - minus(pageChars, readChars).length / pageChars.length;
   if (coverage < DIGITAL_MIN_COVERAGE) {
     return hard(`a leitura da visão tem só ${Math.round(coverage * 100)}% dos dígitos e letras que a página tem neste item: pode ser outro item`);
+  }
+  if (strictCoverage === true) {
+    const pageWords = wordsOf(page);
+    const words = wordCoverage(pageWords, wordsOf(body));
+    if (pageWords.length >= 10 && words < STRICT_MIN_WORDS) return hard(`a leitura da visão perdeu texto do item (só ${Math.round(words * 100)}% das palavras da página): uma parte do enunciado ficou de fora`);
   }
   const newWords = minus(wordsOf(body), wordsOf(page));
   if (newWords.length > MAX_NEW_WORDS) {

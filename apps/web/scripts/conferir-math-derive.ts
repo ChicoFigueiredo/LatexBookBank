@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 
 import Anthropic from "@anthropic-ai/sdk";
 
@@ -31,7 +31,9 @@ import {
   OllamaCellTranscriber,
 } from "../src/modules/math-derive/infrastructure/ollama-cell-transcriber.ts";
 import { CacheOnlyTranscriber } from "../src/modules/math-derive/application/agent-batches.ts";
-import { exportAgentOrders, importAgentAnswers } from "../src/modules/math-derive/infrastructure/agent-batch-files.ts";
+import { exportAgentOrders, importAgentAnswers, readRetranscribeItems } from "../src/modules/math-derive/infrastructure/agent-batch-files.ts";
+import { ThermalGatedTranscriber } from "../src/modules/math-derive/application/thermal-gated-transcriber.ts";
+import { thermalGuard } from "../src/modules/thermal/infrastructure/thermal-deps.ts";
 import { PrismaConferenceStore } from "../src/modules/math-derive/infrastructure/prisma-conference-store.ts";
 import { sendQueued, type SendReport } from "../src/modules/math-derive/application/send-to-acervo.ts";
 import { AcervoHttpClient } from "../src/modules/math-derive/infrastructure/acervo-http-client.ts";
@@ -48,10 +50,14 @@ import { RodadaLivroEngine } from "../src/modules/math-derive/infrastructure/rod
  *     bun --conditions=react-server run scripts/conferir-math-derive.ts <publicationId> [opções]
  *
  *     --capitulo N        só o capítulo N do livro (1 = "I"); sem ele, o livro inteiro
- *     --ia openrouter|anthropic|ollama  qual IA monta as células (padrão: MATH_DERIVE_AI, depois openrouter)
+ *     --ia openrouter|anthropic|ollama|openai  qual IA monta as células (padrão: MATH_DERIVE_AI, depois openrouter)
  *     --modelo M          o modelo (openrouter: padrão z-ai/glm-5.3-flash; anthropic:
- *                         claude-haiku-5-5; ollama: MATH_DERIVE_MODEL, depois AI_MODEL)
- *     --esforco low|medium   a profundidade do pensamento do Haiku (padrão: MATH_DERIVE_EFFORT, depois medium)
+ *                         claude-haiku-5-5; ollama e openai: MATH_DERIVE_MODEL, depois AI_MODEL)
+ *     --max-tokens N      o teto de tokens de saída por chamada (openrouter e openai; padrão:
+ *                         MATH_DERIVE_MAX_TOKENS, depois 32000). Com o llama-server o teto mais o
+ *                         prompt cabem no contexto dele (-c)
+ *     --esforco low|medium   a profundidade do pensamento do Haiku (padrão: MATH_DERIVE_EFFORT, depois medium).
+ *                         No openrouter, só vale se vier na linha de comando: vira `reasoning.effort` do pedido
  *     --enviar-lote       manda os pedidos que o cache não tem pela Message Batches API (50% mais barata)
  *                         e imprime os ids dos lotes; não confere nada
  *     --coletar-lote ID[,ID]  espera o lote terminar e grava as respostas no cache; depois, rode sem
@@ -63,12 +69,15 @@ import { RodadaLivroEngine } from "../src/modules/math-derive/infrastructure/rod
  *     --simular           calcula e relata, sem gravar
  *     --limite N          só os N primeiros itens
  *     --lote N            itens por chamada à IA (padrão 4)
+ *     --paralelo N        chamadas à IA ao mesmo tempo (padrão 1; só para a nuvem, a placa local atende uma de cada vez)
  *     --formato json      pede só JSON válido, em vez do JSON Schema do formato 2.3
  *     --relatorio ARQ     grava o relatório (JSON) neste arquivo
  *     --sem-pausa         (só ollama) não pausa os outros consumidores da IA local
  *     --exportar-revisao DIR   monta, SEM chamar a IA (só o cache em disco), os pares item + células em
  *                         DIR/lote-NN/pares.json (20 itens por lote) para o revisor da transcrição;
  *                         não roda o motor nem grava nada
+ *     --so-divergentes ARQ[,ARQ]  com --exportar-revisao: só os itens que têm célula "falhou" ou "gabarito suspeito"
+ *                         nos relatórios (--relatorio) da Conferência; as chamadas seguem as mesmas, para o cache valer
  *     --aplicar-revisao DIR    lê DIR/lote-NN/revisao.json e marca como Recusadas pela revisão as células
  *                         reprovadas (saem de Conferida; o motivo vai nas notas da célula); o relatório
  *                         ganha o placar com e sem a revisão, e `ARQ.revisado.json` sai sem as recusadas
@@ -80,6 +89,12 @@ import { RodadaLivroEngine } from "../src/modules/math-derive/infrastructure/rod
  *                         de saída, e o LEIA.md do agente; o agente escreve DIR/lote-NN/respostas.json
  *     --importar-respostas DIR  valida cada respostas.json com o leitor da API e grava no cache, sob a chave que o
  *                         OpenRouter usaria; o que não vale vai para DIR/invalidas.json. Não precisa de publicationId
+ *     --retranscrever-itens ARQ.json  junto com --exportar-pedidos: exporta os pedidos que contêm esses itens MESMO
+ *                         que estejam no cache, com as células antigas, os problemas apontados e um adendo extra
+ *                         (comando em célula própria; corrija o que o revisor apontou). ARQ.json: array de
+ *                         {id, problemas?: [{celula, tipo, detalhe}]}
+ *     --sobrescrever      junto com --importar-respostas: a resposta nova troca a do cache sob a MESMA chave do pedido
+ *                         original; a antiga fica em <cache>/_antes-retranscricao/<chave>.json (para desfazer)
  *     --so-cache          a rodada comum sem rede nem chave: lê só o cache e, onde faltar resposta, pula o item
  *
  * Acervo de Células do Math Derive (a VPS do dono; chave em MATH_ACERVO_KEY_FILE ou MATH_ACERVO_KEY, URL em
@@ -96,6 +111,11 @@ import { RodadaLivroEngine } from "../src/modules/math-derive/infrastructure/rod
  *
  * Com o OpenRouter a chave vem de OPENROUTER_API_KEY (apps/web/.env.local), nunca é impressa; o pedido
  * exige provedor que aceite o JSON Schema e que não guarde nem treine com o texto dos livros.
+ *
+ * `--ia openai` fala com um servidor OpenAI-compatível (o llama-server local, `lbb-llama`): a base
+ * vem de AI_BASE_URL (com o /v1; ex.: http://127.0.0.1:28091/v1) e o modelo de AI_MODEL ou --modelo.
+ * Ele usa a placa: rode dentro do gpu-turno.sh, com o servidor já no ar; a pausa do dag é do gpu-turno,
+ * e não deste script.
  *
  * Com a Anthropic ou o OpenRouter a Conferência NÃO usa a placa: não passa pelo gpu-turno.sh nem pausa o dag. A
  * credencial vem de ANTHROPIC_API_KEY ou do perfil do `ant auth login`; nunca é impressa nem gravada.
@@ -176,8 +196,12 @@ async function main(): Promise<void> {
 
   const answersDir = option(args, "--importar-respostas");
   if (answersDir !== undefined) {
-    const r = await importAgentAnswers(answersDir);
+    const overwrite = args.includes("--sobrescrever");
+    const r = await importAgentAnswers(answersDir, { overwrite });
     console.log(`${r.lots} lotes com respostas · ${r.imported} pedidos gravados no cache · ${r.alreadyCached} já estavam no cache`);
+    if (overwrite) {
+      console.log(`${r.overwritten} respostas trocadas (as antigas, em <cache>/_antes-retranscricao/<chave>.json) · ${r.unchanged} iguais às que o cache já tinha`);
+    }
     console.log(`${r.invalid.length} respostas inválidas${r.invalid.length ? ` (em ${answersDir}/invalidas.json)` : ""} · ${r.unanswered.length} pedidos sem resposta`);
     for (const w of r.warnings.slice(0, 10)) console.log(`  ! ${w}`);
     return;
@@ -198,13 +222,21 @@ async function main(): Promise<void> {
 
   if (env.mathDeriveDir === null) throw new Error("MATH_DERIVE_DIR não definido (a pasta do repositório do Math Derive).");
   const ai = option(args, "--ia") ?? env.mathDeriveAi ?? "openrouter";
-  if (ai !== "openrouter" && ai !== "anthropic" && ai !== "ollama") {
-    throw new Error(`--ia / MATH_DERIVE_AI inválido: ${ai} (openrouter, anthropic ou ollama)`);
+  if (ai !== "openrouter" && ai !== "anthropic" && ai !== "ollama" && ai !== "openai") {
+    throw new Error(`--ia / MATH_DERIVE_AI inválido: ${ai} (openrouter, anthropic, ollama ou openai)`);
+  }
+  const maxTokensOption = option(args, "--max-tokens");
+  const maxTokens = maxTokensOption !== undefined ? Number(maxTokensOption) : env.mathDeriveMaxTokens;
+  if (maxTokens !== null && maxTokens !== undefined && (!Number.isInteger(maxTokens) || maxTokens <= 0)) {
+    throw new Error(`--max-tokens inválido: ${maxTokensOption} (um inteiro positivo)`);
   }
   const cacheDir = option(args, "--cache") ?? env.mathDeriveCacheDir;
   const exportDir = option(args, "--exportar-revisao");
   const reviewDir = option(args, "--aplicar-revisao");
   const ordersDir = option(args, "--exportar-pedidos");
+  const redoFile = option(args, "--retranscrever-itens");
+  if (redoFile !== undefined && ordersDir === undefined) throw new Error("--retranscrever-itens vai junto com --exportar-pedidos DIR.");
+  if (args.includes("--sobrescrever")) throw new Error("--sobrescrever é do --importar-respostas.");
   const onlyCache = args.includes("--so-cache");
   if ((ordersDir !== undefined || onlyCache) && ai !== "openrouter") throw new Error("--exportar-pedidos e --so-cache são do --ia openrouter.");
   if ((ordersDir !== undefined || onlyCache) && !cacheDir) throw new Error("--exportar-pedidos e --so-cache precisam do cache em disco (--cache ou MATH_DERIVE_CACHE_DIR).");
@@ -222,15 +254,39 @@ async function main(): Promise<void> {
       throw new Error("Sem OPENROUTER_API_KEY: ponha a chave em apps/web/.env.local (OPENROUTER_API_KEY=...).");
     }
     const configured = option(args, "--modelo") ?? env.mathDeriveModel;
+    const effortFlag = option(args, "--esforco");
+    if (effortFlag !== undefined && effortFlag !== "low" && effortFlag !== "medium" && effortFlag !== "high") {
+      throw new Error(`--esforco inválido: ${effortFlag} (low, medium ou high)`);
+    }
+    const openrouterEffort = effortFlag as "low" | "medium" | "high" | undefined;
     transcriber = new OpenRouterCellTranscriber({
       apiKey: apiKey.trim(),
       model: configured?.includes("/") ? configured : DEFAULT_OPENROUTER_MODEL,
       instructions,
       cacheDir: cacheDir ?? null,
+      ...(maxTokens ? { maxTokens } : {}),
+      ...(openrouterEffort ? { reasoningEffort: openrouterEffort } : {}),
       ...(noNetwork
         ? { cacheOnly: true, fetch: (() => Promise.reject(new Error("sem rede: só o cache"))) as unknown as typeof fetch }
         : {}),
     });
+  } else if (ai === "openai") {
+    if (env.aiBaseUrl === null) throw new Error("AI_BASE_URL não definido (a base do servidor OpenAI-compatível, com o /v1).");
+    const model = option(args, "--modelo") ?? env.mathDeriveModel ?? env.aiModel;
+    if (model === null || model === undefined) throw new Error("Sem modelo: use --modelo, MATH_DERIVE_MODEL ou AI_MODEL.");
+    // A placa local esquenta: a autopausa térmica (ADR 0016; THERMAL_PAUSE=off a desliga) espera antes de cada chamada.
+    const local = new OpenRouterCellTranscriber({
+      // O llama-server local não pede chave; um servidor que peça a recebe em AI_API_KEY.
+      apiKey: env.aiApiKey ?? "local",
+      model,
+      instructions,
+      cacheDir: cacheDir ?? null,
+      baseUrl: env.aiBaseUrl,
+      openaiCompatible: true,
+      ...(maxTokens ? { maxTokens } : {}),
+      ...(exportDir !== undefined ? { cacheOnly: true } : {}),
+    });
+    transcriber = exportDir !== undefined ? local : new ThermalGatedTranscriber(local, thermalGuard(), (m) => console.log(m));
   } else if (ai === "anthropic") {
     const effort = option(args, "--esforco") ?? env.mathDeriveEffort ?? "medium";
     if (effort !== "low" && effort !== "medium") throw new Error(`--esforco inválido: ${effort} (low ou medium)`);
@@ -279,6 +335,10 @@ async function main(): Promise<void> {
   const chapter = option(args, "--capitulo");
   const limit = option(args, "--limite");
   const batch = option(args, "--lote");
+  const parallel = option(args, "--paralelo");
+  if (parallel !== undefined && (!Number.isInteger(Number(parallel)) || Number(parallel) < 1)) {
+    throw new Error(`--paralelo inválido: ${parallel} (um inteiro a partir de 1)`);
+  }
   const planOptions = {
     publicationId,
     ...(chapter ? { chapter: Number(chapter) } : {}),
@@ -287,18 +347,37 @@ async function main(): Promise<void> {
   };
 
   if (ordersDir !== undefined) {
+    const retranscribe = redoFile === undefined ? undefined : await readRetranscribeItems(redoFile);
     const r = await exportAgentOrders(
       { store: new PrismaConferenceStore(), preparer: transcriber as OpenRouterCellTranscriber, instructions, cacheDir: cacheDir as string },
-      { ...planOptions, dir: ordersDir },
+      { ...planOptions, dir: ordersDir, ...(retranscribe === undefined ? {} : { retranscribe }) },
     );
+    if (r.retranscribe !== undefined) {
+      console.log(
+        `${r.publicationTitle}: retranscrição de ${r.retranscribe.requested} itens pedidos: ${r.pending} pedidos (${r.items} itens) em ${r.lots} lotes, em ${ordersDir}/lote-NN/pedidos.json`,
+      );
+      if (r.retranscribe.missing.length > 0) console.log(`itens que não são deste livro/capítulo (${r.retranscribe.missing.length}): ${r.retranscribe.missing.slice(0, 20).join(", ")}`);
+      if (r.retranscribe.uncached.length > 0) console.log(`itens cujo pedido não está no cache (${r.retranscribe.uncached.length}; ficaram de fora): ${r.retranscribe.uncached.slice(0, 20).join(", ")}`);
+      return;
+    }
     console.log(`${r.publicationTitle}: ${r.calls} chamadas, ${r.alreadyCached} já no cache, ${r.pending} pedidos (${r.items} itens) em ${r.lots} lotes, em ${ordersDir}/lote-NN/pedidos.json`);
     return;
   }
 
   if (exportDir !== undefined) {
+    const onlyDivergent = option(args, "--so-divergentes");
+    let onlyItems: Set<string> | undefined;
+    if (onlyDivergent !== undefined) {
+      onlyItems = new Set<string>();
+      for (const file of onlyDivergent.split(",").filter(Boolean)) {
+        const saved = JSON.parse(await readFile(file, "utf8")) as { details?: { itemId: string; verdict: string | null }[] };
+        for (const d of saved.details ?? []) if (d.verdict === "falhou" || d.verdict === "gabarito_suspeito") onlyItems.add(d.itemId);
+      }
+      console.log(`${onlyItems.size} itens com célula falhou ou gabarito suspeito`);
+    }
     const exported = await exportReview(
       { store: new PrismaConferenceStore(), transcriber },
-      { ...planOptions, onProgress: (message) => console.log(message) },
+      { ...planOptions, ...(onlyItems ? { onlyItems } : {}), onProgress: (message) => console.log(message) },
     );
     await writeReviewLots(exportDir, exported.lots);
     console.log(`${exported.items} itens em ${exported.lots.length} lotes, em ${exportDir}/lote-NN/pares.json`);
@@ -348,6 +427,7 @@ async function main(): Promise<void> {
       ...(chapter ? { chapter: Number(chapter) } : {}),
       ...(limit ? { limit: Number(limit) } : {}),
       ...(batch ? { batchItems: Number(batch) } : {}),
+      ...(parallel ? { concurrency: Number(parallel) } : {}),
       ...(review !== null ? { refusals: review.refusals } : {}),
       onProgress: (message) => console.log(message),
     },
@@ -383,7 +463,7 @@ async function main(): Promise<void> {
     `IA: ${report.aiCalls} chamadas (${report.aiCached} do cache), ${(report.aiMs / 1000).toFixed(0)} s · ` +
       `motor ${(report.engineMs / 1000).toFixed(0)} s · total ${(totalMs / 1000).toFixed(0)} s`,
   );
-  if (ai !== "ollama") {
+  if (ai === "openrouter" || ai === "anthropic") {
     const usage = sumUsage(report.aiUsage);
     const total = (batch: boolean | null): number | null => {
       let sum = 0;

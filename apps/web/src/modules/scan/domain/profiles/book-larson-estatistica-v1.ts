@@ -49,8 +49,11 @@ const CHAPTER_GROUPS: readonly { readonly pattern: RegExp; readonly code: string
   { pattern: /^Exerc[ií]cios de revis[ãa]o$/i, code: "R", label: "Exercícios de revisão" },
   { pattern: /^Problemas$/i, code: "PR", label: "Problemas" },
   { pattern: /^Teste do cap[ií]tulo$/i, code: "T", label: "Teste do capítulo" },
-  { pattern: /^Estat[ií]sticas reais\s*[–-]\s*Decis[õo]es reais$/i, code: "ER", label: "Estatísticas reais – Decisões reais" },
+  // O título do fim do capítulo traz o subtítulo ("Estatísticas reais – Decisões reais: juntando tudo"); sem aceitá-lo a lista ER nunca abria.
+  { pattern: /^Estat[ií]sticas reais\s*[–-]\s*Decis[õo]es reais(?:\s*:.*)?$/i, code: "ER", label: "Estatísticas reais – Decisões reais" },
   { pattern: /^Revis[ãa]o acumulada/i, code: "RA", label: "Revisão acumulada" },
+  // A revisão acumulada abre com "Capítulos 1 e 2 – Revisão acumulada"; o código é o do último capítulo do trecho (o mesmo das respostas).
+  { pattern: /^Cap[ií]tulos?\s+\d{1,2}\s*(?:e|a|[–-])\s*\d{1,2}\s*[–-]\s*Revis[ãa]o acumulada$/i, code: "RA", label: "Revisão acumulada" },
 ];
 
 const chapterNumber = (context: WalkContext): string => context.open.find((element) => element.kind === "CHAPTER")?.number ?? "0";
@@ -73,7 +76,7 @@ function marginNotes(page: PageModel): ReadonlySet<TextLine> {
 /** O número do exercício que a linha abre ("22."), ou `null`. */
 const numberOf = (line: TextLine): number | null => {
   const lead = first(line);
-  if (!lead || !/^TimesTenLTStd-Bold$/.test(stripPrefix(lead.fontName)) || lead.size > 10.6) return null;
+  if (!lead || !/^TimesTenLTStd-Bold(?:Italic)?$/.test(stripPrefix(lead.fontName)) || lead.size > 10.6) return null;
   const m = QUESTION_NUMBER.exec(lead.text.trim());
   return m ? Number.parseInt(m[1]!, 10) : null;
 };
@@ -94,7 +97,12 @@ function reorderContinuedColumn(page: PageModel): PageModel {
   const firstRight = right.map(numberOf).find((n) => n !== null);
   const before = left.filter((line) => line.y0 < head.y0).map(numberOf).filter((n): n is number => n !== null);
   const lastBefore = before.at(-1);
-  if (firstRight === undefined || firstRight === null || lastBefore === undefined || firstRight < lastBefore + 1 || firstRight > lastBefore + 2) return page;
+  if (firstRight === undefined || firstRight === null) return page;
+  if (lastBefore === undefined) {
+    // Nenhum número em cima à esquerda (só as partes "(a)" do último item): a lista nova abaixo do título começa em 1, e a direita segue a lista de cima (28, 29…).
+    const firstBelow = left.filter((line) => line.y0 >= head.y0).map(numberOf).find((n) => n !== null);
+    if (firstBelow !== 1 || firstRight < 2) return page;
+  } else if (firstRight < lastBefore + 1 || firstRight > lastBefore + 2) return page;
   // A faixa do título: a esquerda de baixo vai para a terceira coluna, e a direita de baixo para a quarta.
   const shifts = new Map<TextLine, number>();
   for (const line of left) if (line.y0 >= head.y0) shifts.set(line, page.width);
@@ -112,6 +120,48 @@ function reorderContinuedColumn(page: PageModel): PageModel {
 function unshiftRegions<T extends { readonly regions: readonly ProposedRegion[] }>(draft: T): T {
   if (!draft.regions.some((region) => region.box.x >= 1)) return draft;
   return { ...draft, regions: draft.regions.map((region) => (region.box.x >= 1 ? { ...region, box: { ...region.box, x: region.box.x - Math.floor(region.box.x) } } : region)) };
+}
+
+/**
+ * A linha que traz vários exercícios curtos lado a lado ("17. c = 0,88. 18. c = 0,90. 19. c = 0,95. 20. c = 0,98."): o motor só
+ * vê o número que abre a linha, e os outros ficavam dentro do texto do primeiro. Corta a linha em uma por número, quando os números
+ * em negrito são consecutivos.
+ */
+export function splitNumberedRow(line: TextLine): TextLine[] {
+  const starts: number[] = [];
+  line.spans.forEach((span, index) => {
+    if (!/^TimesTenLTStd-Bold$/.test(stripPrefix(span.fontName)) || span.size > 10.6) return;
+    const m = QUESTION_NUMBER.exec(span.text.trim());
+    if (m) starts.push(index);
+  });
+  if (starts.length < 2 || starts[0] !== 0) return [line];
+  const numbers = starts.map((index) => Number.parseInt(QUESTION_NUMBER.exec(line.spans[index]!.text.trim())![1]!, 10));
+  if (!numbers.every((n, k) => k === 0 || n === numbers[k - 1]! + 1)) return [line];
+  return starts.map((from, k) => {
+    const spans = line.spans.slice(from, starts[k + 1] ?? line.spans.length);
+    const text = spans.map((span) => span.text).join(" ").replace(/\s+/g, " ").trim();
+    return { ...line, spans, text, x0: Math.min(...spans.map((span) => span.x0)), x1: Math.max(...spans.map((span) => span.x1)) };
+  });
+}
+
+/**
+ * O número do exercício em duas peças ("11" em negrito e "." em Roman, quando vem uma lista de dados) ou na mesma peça do título
+ * ("26. Dias de férias"): o motor só reconhece o número quando a primeira peça é só o "26.". Aqui as duas formas voltam à regra.
+ */
+export function normalizeLead(line: TextLine): TextLine {
+  const lead = line.spans[0];
+  if (!lead || !/^TimesTenLTStd-Bold$/.test(stripPrefix(lead.fontName)) || lead.size > 10.6) return line;
+  const text = lead.text.trim();
+  const glued = /^(\d{1,3})\.\s+(\S.*)$/.exec(text);
+  if (glued) {
+    const cut = lead.x0 + ((lead.x1 - lead.x0) * (glued[1]!.length + 1)) / Math.max(1, lead.text.length);
+    return { ...line, spans: [{ ...lead, text: `${glued[1]}.`, x1: cut }, { ...lead, text: glued[2]!, x0: cut }, ...line.spans.slice(1)] };
+  }
+  const next = line.spans[1];
+  if (/^\d{1,3}$/.test(text) && next !== undefined && next.text.trim() === "." && !next.bold) {
+    return { ...line, spans: [{ ...lead, text: `${text}.`, x1: next.x1 }, ...line.spans.slice(2)] };
+  }
+  return line;
 }
 
 function prepare(pages: readonly PageModel[]): PageModel[] {
@@ -135,7 +185,7 @@ function prepare(pages: readonly PageModel[]): PageModel[] {
         lines[lines.length - 1] = { ...before, text: `${before.text.trim()} ${line.text.trim()}`, spans: [...before.spans, ...line.spans], y1: line.y1 };
       } else lines.push(line);
     }
-    return { ...page, lines };
+    return { ...page, lines: lines.map(normalizeLead).flatMap(splitNumberedRow) };
   });
 }
 
@@ -301,6 +351,21 @@ function classify(context: WalkContext): AnchorMatch | null {
     }
   }
 
+  // O título do apêndice ("Apêndice A", 20 pt ou mais) fecha a última lista do livro; sem isso o último item (10.RA:7) engolia o apêndice inteiro.
+  if ((isBoldCn(line) || isUniversBold(line)) && lead.size >= 19 && /^Ap[êe]ndice\s+[A-Z]\b/.test(text)) {
+    return {
+      kind: "SUBSECTION",
+      label: null,
+      number: null,
+      title: text,
+      extent: "heading",
+      lines: 1,
+      confidence: { pattern: 0.9, typography: 0.9 },
+      evidence: ["título de apêndice"],
+      closes: ["QUESTION", "EXERCISE_GROUP", "SUBSECTION", "EXAMPLE"],
+    };
+  }
+
   // O subtítulo da teoria (16 pt) e os quadros de 18 pt ("Usos e abusos", "Resumo do capítulo", "Estudo de caso").
   if ((isBoldCn(line) || isUniversBold(line)) && lead.size >= 15.5 && lead.size <= 19 && text.length <= 90 && !/^\d/.test(text)) {
     return {
@@ -317,8 +382,9 @@ function classify(context: WalkContext): AnchorMatch | null {
   }
 
   // O exercício: o número em TimesTen Bold de 9 pt, dentro de uma lista, na sequência.
+  // Os primeiros itens de algumas listas (4.2, por exemplo) saem em 10 pt, e não nos 9 pt do resto: o número vale até 10,6 pt em qualquer lista.
   const wide = context.open.some((element) => element.kind === "EXERCISE_GROUP" && /\.(?:ER|UA)$/.test(element.number ?? ""));
-  if (inGroup && (isTimesBold9(line) || (wide && first(line)?.size !== undefined && /^TimesTenLTStd-Bold$/.test(stripPrefix(first(line)!.fontName)) && first(line)!.size <= 10.6))) {
+  if (inGroup && (isTimesBold9(line) || (first(line)?.size !== undefined && /^TimesTenLTStd-Bold(?:Italic)?$/.test(stripPrefix(first(line)!.fontName)) && first(line)!.size <= 10.6))) {
     const m = QUESTION_NUMBER.exec(lead.text.trim());
     if (m) {
       const number = Number.parseInt(m[1]!, 10);

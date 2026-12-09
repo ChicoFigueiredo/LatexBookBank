@@ -62,7 +62,7 @@ describe("Steinbruch: capítulo, seção, exemplos, problemas resolvidos e propo
     for (const item of items.filter((entry) => ["EXERCISE", "EXAMPLE", "CONTENT"].includes(entry.kind))) {
       expect(item.needsMath, item.key).toBe(true);
       expect(item.latex, item.key).toBeNull();
-      expect(item.metadata["visionPrompt"], item.key).toBe(item.kind === "EXERCISE" ? "alglin-item" : "alglin-teoria");
+      expect(item.metadata["visionPrompt"], item.key).toBe(item.kind === "EXERCISE" ? "alglin-escan-item" : "alglin-escan-teoria");
       expect(visionPromptFor(item.metadata["visionPrompt"], item.number)).toBeTruthy();
     }
   });

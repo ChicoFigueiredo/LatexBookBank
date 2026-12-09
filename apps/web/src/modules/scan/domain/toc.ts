@@ -28,6 +28,8 @@ const TOC_TITLE = /^(sum[áa]rio|[íi]ndice(\s+geral)?|conte[úu]do|contents|tab
 const ENTRY = /^(.*?[^\s.·…])(?:\s*(?:[.·…]\s*){2,}|\s+)(\d{1,4})$/u;
 /** Um sumário tem entradas: menos do que isto numa página é coincidência. */
 const MIN_ENTRIES = 4;
+/** Menor que o corpo do texto não é título de sumário. */
+const MIN_TITLE_SIZE = 10;
 
 export function readTableOfContents(pages: readonly PageModel[]): TableOfContents {
   const tocPages = new Set<number>();
@@ -35,7 +37,8 @@ export function readTableOfContents(pages: readonly PageModel[]): TableOfContent
   let inToc = false;
 
   for (const page of pages) {
-    const titled = page.lines.some((line) => TOC_TITLE.test(line.text.trim()));
+    // O título do sumário é um título: uma linha "índice" de 8 pt numa saída de computador (a coluna do MINITAB) não abre sumário.
+    const titled = page.lines.some((line) => line.size >= MIN_TITLE_SIZE && TOC_TITLE.test(line.text.trim()));
     const parsed = joinPageNumbers(page)
       .map((text) => ENTRY.exec(text))
       .filter((match): match is RegExpExecArray => match !== null);

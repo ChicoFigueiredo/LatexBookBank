@@ -261,7 +261,17 @@ function wrapBareLines(block: string): string {
  */
 const readyLatex = (item: ScanItem): string | null =>
   item.reviewedLatex ??
-  (item.mathResult ? straightQuotes(modelLatex(withoutInventedTail(item.text, withoutModelChatter(item.mathResult.latex)))) : null);
+  (item.mathResult
+    ? straightQuotes(
+        modelLatex(
+          // `keepTail`: a conta do livro é desenho (Schaum de Álgebra Linear), a camada só tem a prosa, e a resolução
+          // que a visão leu depois dela é a do livro, não cauda inventada.
+          item.metadata["keepTail"] === 1
+            ? withoutModelChatter(item.mathResult.latex)
+            : withoutInventedTail(item.text, withoutModelChatter(item.mathResult.latex)),
+        ),
+      )
+    : null);
 
 /**
  * O LaTeX que o perfil montou da geometria do PDF digital (Álgebra do Baldor) — `item.latex` —, e
@@ -423,7 +433,7 @@ export function guardDigital(item: ScanItem): DigitalGuarded {
     current = { ...current, latex: composed.latex, mathResult: null };
   } else if (item.mathResult !== null) {
     const ready = withLatexSymbols(readyLatex(item) ?? "");
-    const reading = { ready, reference: { text: item.text, latex: item.latex }, number: item.number, answerless: item.metadata["answerless"] === 1 };
+    const reading = { ready, reference: { text: item.text, latex: item.latex }, number: item.number, answerless: item.metadata["answerless"] === 1, strictCoverage: item.metadata["strictCoverage"] === 1 };
     const loose = mathOutsideDollars(ready);
     const problem = (question ? questionReadingProblem(reading) : contentReadingProblem(reading)) ?? (loose === null ? null : { message: loose, soft: false });
     if (problem !== null && problem.soft && profile === null) {

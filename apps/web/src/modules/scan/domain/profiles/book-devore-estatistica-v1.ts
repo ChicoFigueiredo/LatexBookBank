@@ -31,8 +31,10 @@ const isTimesBold = (line: TextLine) => /^Times-Bold$/.test(family(line));
 
 const SECTION = /^(\d{1,2})\.(\d{1,2})\s+(\S.*)$/;
 const EXERCISES = /^Exerc[ií]cios\s+Se[çc][ãa]o\s+(\d{1,2}\.\d{1,2})\s*\((\d+)\s*[–-]\s*(\d+)\)/;
-const SUPPLEMENTARY = /^Exerc[ií]cios\s+Suplementares\s*\((\d+)\s*[–-]\s*(\d+)\)/;
-const QUESTION_NUMBER = /^(\d{1,3})\.$/;
+// "Exercícios Suplementares" vem em Frutiger Light e, em alguns capítulos, com "s" minúsculo ("Exercícios suplementares (90–116)").
+const SUPPLEMENTARY = /^Exerc[ií]cios\s+Suplementares\s*\((\d+)\s*[–-]\s*(\d+)\)/i;
+const isFrutiger = (line: TextLine) => /^Frutiger/.test(family(line));
+const QUESTION_NUMBER = /^(\d{1,3})\.(?:\s*[a-h]\.)?$/;
 const SEEN = new WeakMap<object, Set<number>>();
 
 const chapterNumber = (context: WalkContext): string => context.open.find((element) => element.kind === "CHAPTER")?.number ?? "0";
@@ -51,6 +53,21 @@ export function zonesOf(pages: readonly PageModel[]): DocumentZone[] {
   zones.push(...skipZone("Respostas dos exercícios", firstBigText(pages, /^Respostas dos Exerc[ií]cios$/i, 18, after)));
   zones.push(...skipZone("Índice", firstBigText(pages, /^[ÍI]ndice$/i, 18, after)));
   return zones;
+}
+
+function supplementaryGroup(chapter: string, found: RegExpExecArray): AnchorMatch {
+  return {
+    kind: "EXERCISE_GROUP",
+    label: `Capítulo ${chapter}`,
+    number: chapter,
+    title: `Exercícios Suplementares (${found[1]}–${found[2]})`,
+    extent: "heading",
+    lines: 1,
+    confidence: { pattern: 0.95, typography: 0.95 },
+    evidence: ["lista dos exercícios suplementares do capítulo"],
+    metadata: { exercise: `${chapter}.S`, firstNumber: Number.parseInt(found[1]!, 10), lastNumber: Number.parseInt(found[2]!, 10) },
+    closes: ["SUBSECTION", "EXAMPLE", "EXERCISE_GROUP"],
+  };
 }
 
 function classify(context: WalkContext): AnchorMatch | null {
@@ -80,6 +97,11 @@ function classify(context: WalkContext): AnchorMatch | null {
     };
   }
 
+  if (isFrutiger(line) && !isFrutigerBlack(line)) {
+    const supplementary = SUPPLEMENTARY.exec(text);
+    if (supplementary) return supplementaryGroup(chapterNumber(context), supplementary);
+  }
+
   if (isFrutigerBlack(line)) {
     const chapter = chapterNumber(context);
     const exercises = EXERCISES.exec(text);
@@ -99,20 +121,7 @@ function classify(context: WalkContext): AnchorMatch | null {
       };
     }
     const supplementary = SUPPLEMENTARY.exec(text);
-    if (supplementary) {
-      return {
-        kind: "EXERCISE_GROUP",
-        label: `Capítulo ${chapter}`,
-        number: chapter,
-        title: `Exercícios Suplementares (${supplementary[1]}–${supplementary[2]})`,
-        extent: "heading",
-        lines: 1,
-        confidence: { pattern: 0.95, typography: 0.95 },
-        evidence: ["lista dos exercícios suplementares do capítulo"],
-        metadata: { exercise: `${chapter}.S`, firstNumber: Number.parseInt(supplementary[1]!, 10), lastNumber: Number.parseInt(supplementary[2]!, 10) },
-        closes: ["SUBSECTION", "EXAMPLE", "EXERCISE_GROUP"],
-      };
-    }
+    if (supplementary) return supplementaryGroup(chapter, supplementary);
     if (lead.size >= 13 && lead.size <= 15) {
       const section = SECTION.exec(text);
       if (section) {
@@ -169,7 +178,7 @@ function classify(context: WalkContext): AnchorMatch | null {
   }
 
   // O exercício: o número em Times bold de 10 pt dentro de uma lista; vale o número que a lista ainda não viu e que cabe na faixa dela.
-  if (inGroup && isTimesBold(line) && lead.size >= 8.6 && lead.size <= 10.6) {
+  if (inGroup && isTimesBold(line) && lead.size >= 8.6 && lead.size <= 11.6) {
     const m = QUESTION_NUMBER.exec(lead.text.trim());
     if (m) {
       const number = Number.parseInt(m[1]!, 10);

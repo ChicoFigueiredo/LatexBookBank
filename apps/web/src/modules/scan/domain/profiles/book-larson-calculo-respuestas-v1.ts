@@ -2,7 +2,7 @@ import type { CaptureProfile, DraftItem } from "../capture-profile";
 import type { PageModel } from "../page";
 import type { ProposedRegion } from "../proposal";
 import { toNormalizedBox } from "@/shared/geometry/normalized-box";
-import { readLarsonAnswers, type AnswerCell } from "./larson-answers";
+import { readLarsonAnswers, type AnswerCell, type AnswerOptions } from "./larson-answers";
 import { decodeLarsonText } from "./larson-layout";
 import { semanticPrompt } from "./semantic-prompt";
 
@@ -35,10 +35,10 @@ function regionsOf(cell: AnswerCell, pages: ReadonlyMap<number, { width: number;
   });
 }
 
-function buildItems(pages: readonly PageModel[]): DraftItem[] {
+export function answerItems(pages: readonly PageModel[], options: AnswerOptions = {}): DraftItem[] {
   const geometry = new Map(pages.map((page) => [page.pageNumber, { width: page.width, height: page.height }]));
   const used = new Set<string>();
-  return readLarsonAnswers(pages).map((cell): DraftItem => {
+  return readLarsonAnswers(pages, options).map((cell): DraftItem => {
     const base = `ANSWER:${cell.group}:${cell.number}`;
     let key = base;
     for (let n = 2; used.has(key); n++) key = `${base}#${n}`;
@@ -117,7 +117,7 @@ export const bookLarsonCalculoRespuestasV1: CaptureProfile = {
 
   classifyLine: () => null,
   canContain: (parent, child) => parent === null && child === "ANSWER",
-  buildItems,
+  buildItems: (pages) => answerItems(pages),
 
   buildSemanticPrompt: (input) =>
     semanticPrompt(input, 'O documento são as páginas de respostas dos ímpares do Cálculo de Larson e Edwards: cada resposta (ANSWER) leva o conjunto ("Sección 1.1") e o número do exercício.'),

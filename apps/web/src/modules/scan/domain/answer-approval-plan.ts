@@ -103,7 +103,7 @@ export interface BlockAnswer {
 
 const SECTION_START = /^\s*\$?\s*(\d{1,2}\.\d{1,2})\s*\$?\s+(?=\$?\s*\d{1,3}\s*\.\s)/;
 /** A seção sozinha numa linha: o "Exercícios 10.5" que o vol. 4 imprime onde a seção das respostas começa. */
-const SECTION_ALONE = /^\s*(?:Exerc[íi]cios\s+)?\$?\s*(\d{1,2}\.\d{1,2})\s*\$?\s*$/;
+const SECTION_ALONE = /^\s*(?:Exerc(?:[íi]cios|ises)\s+)?\$?\s*(\d{1,2}\.\d{1,2})\s*\$?\s*$/;
 const EXERCISE_START = /^\s*(\$?)\s*(\d{1,3})\s*\.\s*(.*)$/;
 
 /**
@@ -117,7 +117,7 @@ export function splitAnswerBlock(reading: string, section: string | null): { rea
   for (const raw of reading.split("\n")) {
     let line = raw;
     const alone = SECTION_ALONE.exec(line);
-    if (alone && /Exerc[íi]cios/i.test(line)) {
+    if (alone && /Exerc(?:[íi]cios|ises)/i.test(line)) {
       current = groupKeyOf(alone[1]!);
       continue;
     }

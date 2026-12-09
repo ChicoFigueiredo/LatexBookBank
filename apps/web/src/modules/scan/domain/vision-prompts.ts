@@ -1,13 +1,15 @@
 import { algebraItemPrompt, algebraRespuestaPrompt, algebraTeoriaPrompt } from "./profiles/algebra-prompts";
 import { geometriaCajaPrompt, geometriaFichaPrompt, geometriaItemPrompt, geometriaTeoriaPrompt } from "./profiles/geometria-prompts";
 import { guidorizziFormulaPrompt, guidorizziItemPrompt, guidorizziRespostaPrompt, guidorizziTextoPrompt } from "./profiles/guidorizzi-prompts";
-import { elonItemPrompt, elonRespostaPrompt, elonTeoriaPrompt } from "./profiles/elon-prompts";
+import { alglinItemContPrompt, alglinItemPrompt, alglinTeoriaPrompt, elonItemPrompt, elonRespostaPrompt, elonTeoriaPrompt } from "./profiles/elon-prompts";
 import { estatItemPrompt, estatRespostaPrompt, estatTeoriaPrompt } from "./profiles/estat-prompts-larson-devore";
 import { stewartItemPrompt, stewartRespostaPrompt, stewartTeoriaPrompt } from "./profiles/stewart-prompts";
 import { estatPgExemploPrompt, estatPgItemPrompt, estatPgTextoPrompt } from "./profiles/estat-prompts-pinheiro-gujarati";
 import { larsonItemPrompt, larsonRespuestaPrompt, larsonTeoriaPrompt } from "./profiles/larson-prompts";
 import { estatMrItemPrompt, estatMrRespostaPrompt, estatMrRespostaRossPrompt, estatMrResolucaoPrompt, estatMrTeoriaPrompt } from "./profiles/estat-prompts-morgado-ross";
-import { alglinItemPrompt, alglinRespostaBoldriniPrompt, alglinRespostaSteinbruchPrompt, alglinTeoriaPrompt } from "./profiles/alglin-prompts";
+import { alglinItemPrompt as alglinEscanItemPrompt, alglinRespostaBoldriniPrompt, alglinRespostaSteinbruchPrompt, alglinTeoriaPrompt as alglinEscanTeoriaPrompt } from "./profiles/alglin-prompts";
+import { larsonAlItemPrompt, larsonAlRespuestaPrompt, larsonAlTextoPrompt, schaumAlItemPrompt, schaumAlRespostaPrompt, schaumAlResolvidoPrompt, schaumAlTextoPrompt } from "./profiles/alglin-sl-prompts";
+import { alglinEnItemPrompt, alglinEnRespostaPrompt, alglinEnTeoriaPrompt } from "./profiles/alglin-en-prompts";
 import { schaumFormulaPrompt, schaumItemPrompt } from "./profiles/schaum-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
@@ -34,6 +36,10 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "elon-item": elonItemPrompt,
   "elon-teoria": () => elonTeoriaPrompt(),
   "elon-resposta": elonRespostaPrompt,
+  // A Álgebra Linear e a Geometria Analítica do Elon: o item e o trecho de teoria, com matrizes.
+  "alglin-item": alglinItemPrompt,
+  "alglin-item-cont": alglinItemContPrompt,
+  "alglin-teoria": () => alglinTeoriaPrompt(),
   "stewart-item": stewartItemPrompt,
   "stewart-teoria": () => stewartTeoriaPrompt(),
   "stewart-resposta": stewartRespostaPrompt,
@@ -71,13 +77,25 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "estat-mr-resposta-ross-7-9": () => estatMrRespostaRossPrompt([7, 8, 9]),
   "estat-mr-resolucao": estatMrResolucaoPrompt,
   // Os livros de Álgebra Linear escaneados sem camada de texto (Boldrini, Steinbruch): o exercício, o trecho de teoria e as respostas.
-  "alglin-item": alglinItemPrompt,
-  "alglin-teoria": () => alglinTeoriaPrompt(),
+  "alglin-escan-item": alglinEscanItemPrompt,
+  "alglin-escan-teoria": () => alglinEscanTeoriaPrompt(),
   "alglin-resposta-boldrini": (group) => alglinRespostaBoldriniPrompt(group),
   "alglin-resposta-steinbruch": (group) => alglinRespostaSteinbruchPrompt(group),
   // Os Schaum's Outline de probabilidade e estatística (inglês, ponto decimal): a faixa de fórmula e o item inteiro.
   "schaum-formula": () => schaumFormulaPrompt(),
   "schaum-item": schaumItemPrompt,
+  // A Álgebra Linear: o Schaum (Lipschutz e Lipson, em português) e o Fundamentos de Larson (em espanhol).
+  "schaum-al-item": schaumAlItemPrompt,
+  "schaum-al-resolvido": schaumAlResolvidoPrompt,
+  "schaum-al-texto": () => schaumAlTextoPrompt(),
+  "schaum-al-resposta": schaumAlRespostaPrompt,
+  "larson-al-item": larsonAlItemPrompt,
+  "larson-al-texto": () => larsonAlTextoPrompt(),
+  "larson-al-resposta": larsonAlRespuestaPrompt,
+  // Álgebra Linear em inglês, escaneada (Strang e Lang): o exercício, o trecho de teoria/exemplo e as respostas do fim.
+  "alglin-en-item": alglinEnItemPrompt,
+  "alglin-en-teoria": () => alglinEnTeoriaPrompt(),
+  "alglin-en-resposta": () => alglinEnRespostaPrompt(),
 };
 
 export function visionPromptFor(key: unknown, number: string | null): string | undefined {
