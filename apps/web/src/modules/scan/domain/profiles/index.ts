@@ -44,6 +44,8 @@ import { bookBoldriniRespostasV1 } from "./book-boldrini-respostas-v1";
 import { bookBoldriniV1 } from "./book-boldrini-v1";
 import { bookSteinbruchRespostasV1 } from "./book-steinbruch-respostas-v1";
 import { bookSteinbruchV1 } from "./book-steinbruch-v1";
+import { bookRamalhoFisicaRespostasV1 } from "./book-ramalho-fisica-respostas-v1";
+import { bookRamalhoFisicaV1 } from "./book-ramalho-fisica-v1";
 import { bookSchaumAlglinV1 } from "./book-schaum-alglin-v1";
 import { bookAlglinAxlerV1 } from "./book-alglin-axler-v1";
 import { bookAlglinFriedbergRespostasV1 } from "./book-alglin-friedberg-respostas-v1";
@@ -121,6 +123,8 @@ registerCaptureProfile(bookAlglinFriedbergV1);
 registerCaptureProfile(bookAlglinMeyerV1);
 registerCaptureProfile(bookAlglinFriedbergRespostasV1);
 registerCaptureProfile(bookAlglinAxlerV1);
+registerCaptureProfile(bookRamalhoFisicaV1);
+registerCaptureProfile(bookRamalhoFisicaRespostasV1);
 registerCaptureProfile(examV1);
 registerCaptureProfile(examEnemV1);
 
