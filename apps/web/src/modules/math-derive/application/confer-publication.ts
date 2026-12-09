@@ -1,5 +1,5 @@
 import { isCalc, isFigure, type CalcCell, type ItemCells, type MathCell } from "../domain/cell";
-import { areaOfBook, type PublicationMap } from "../domain/acervo";
+import { areaOfBook, topicsOfPublication, type PublicationMap } from "../domain/acervo";
 import { levelOf, suggestCause } from "../domain/cause";
 import type { ConferCell, EngineResult, MathEngine, Verdict } from "../domain/engine";
 import { buildItems, type BuiltItem, type MathItem } from "../domain/item";
@@ -103,7 +103,8 @@ export interface ConferDeps {
   /**
    * O `publicacoes.json` do Math Derive: dele vem a coleção da publicação e, da coleção, a área que o motor
    * usa para a política de função automática. Sem o mapa, ou com publicação fora dele, o motor roda sem área.
-   * A área vai só ao motor: o pedido à IA (e a chave do cache dele) não a leva.
+   * A área vai ao motor. À IA vão só os assuntos (Física, EDO), que acrescentam regras ao prompt; quem não é deles
+   * tem o prompt, e a chave do cache, de sempre.
    */
   readonly publications?: PublicationMap;
 }
@@ -259,12 +260,13 @@ export interface Transcribed {
 
 /** Pede as células de cada lote à IA (ou ao cache em disco), dentro do aluguel da IA local. */
 export async function transcribeBatches(
-  deps: Pick<ConferDeps, "transcriber" | "lease">,
+  deps: Pick<ConferDeps, "transcriber" | "lease" | "publications">,
   publication: LoadedPublication,
   batches: readonly (readonly BuiltItem[])[],
   log: (message: string) => void = () => undefined,
   concurrency = 1,
 ): Promise<Transcribed> {
+  const topics = topicsOfPublication(deps.publications, publication.id);
   const problems: string[] = [];
   const cellsByItem = new Map<string, ItemCells>();
   let aiCalls = 0;
@@ -282,7 +284,7 @@ export async function transcribeBatches(
   await lease.run(async () => {
     const doBatch = async (index: number, batch: readonly BuiltItem[]): Promise<void> => {
       const items = batch.map((b) => b.item);
-      const outcome = await deps.transcriber.transcribe(items, publication.convention);
+      const outcome = await deps.transcriber.transcribe(items, publication.convention, topics);
       track(items, outcome);
       aiCalls += 1;
       if (outcome.cached) aiCached += 1;
@@ -294,7 +296,7 @@ export async function transcribeBatches(
       const missing = items.filter((item) => !cellsByItem.has(item.id));
       if (items.length > 1) {
         for (const item of missing) {
-          const again = await deps.transcriber.transcribe([item], publication.convention);
+          const again = await deps.transcriber.transcribe([item], publication.convention, topics);
           track([item], again);
           aiCalls += 1;
           if (again.cached) aiCached += 1;

@@ -7,7 +7,7 @@ import { reviewLots, type ReviewLot, type Transcription } from "./review";
  * transcritor só lê o cache): os pares item + células, em lotes. Não roda o motor nem grava nada.
  */
 export async function exportReview(
-  deps: Pick<ConferDeps, "store" | "transcriber" | "lease">,
+  deps: Pick<ConferDeps, "store" | "transcriber" | "lease" | "publications">,
   options: Pick<ConferOptions, "publicationId" | "chapter" | "limit" | "batchItems" | "batchChars" | "onProgress"> & {
     /** Só estes itens vão para os lotes (as chamadas à IA seguem as mesmas, para o cache valer). */
     readonly onlyItems?: ReadonlySet<string>;
@@ -22,9 +22,9 @@ export async function exportReview(
   const tolerant: CellTranscriber = {
     model: inner.model,
     instructionsDigest: inner.instructionsDigest,
-    transcribe: async (items, convention) => {
+    transcribe: async (items, convention, topics) => {
       try {
-        return await inner.transcribe(items, convention);
+        return await inner.transcribe(items, convention, topics);
       } catch (error) {
         if (!/Sem resposta no cache/.test(error instanceof Error ? error.message : String(error))) throw error;
         return { parsed: { items: [], problems: items.map((i) => `${i.id}: sem resposta no cache`) }, cached: true, elapsedMs: 0 };

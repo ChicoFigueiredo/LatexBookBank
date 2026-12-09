@@ -87,3 +87,36 @@ describe("a área de uma coleção (a mesma do acervo e da Conferência)", () =>
     expect(areaOf("fme")).toBe("ensino-medio");
   });
 });
+
+describe("Física: as coleções do acervo (os nomes do migrar.py)", () => {
+  const book = (colecao: string, grupo: string) => bookName({ colecao, grupo });
+  it("os livros: volumes numerados e livros únicos", () => {
+    expect(["v01", "v04"].map((g) => book("halliday-fundamentos", g))).toEqual(["Halliday vol. 1", "Halliday vol. 4"]);
+    expect(["v01", "v03"].map((g) => book("ramalho", g))).toEqual(["Ramalho vol. 1", "Ramalho vol. 3"]);
+    expect(book("halliday-fundamentals", "v01")).toBe("Halliday (en)");
+    expect(book("young-freedman", "v01")).toBe("Young e Freedman");
+    expect(book("feynman-dicas", "v01")).toBe("Feynman Dicas de Física");
+  });
+
+  it("os nomes das coleções", () => {
+    expect(collectionName("halliday-fundamentos")).toBe("Fundamentos de Física — Halliday, Resnick e Walker");
+    expect(collectionName("halliday-fundamentals")).toBe("Fundamentals of Physics — Halliday, Resnick and Walker");
+    expect(collectionName("young-freedman")).toBe("University Physics (13th ed.) — Young e Freedman");
+    expect(collectionName("ramalho")).toBe("Os Fundamentos da Física — Ramalho, Nicolau e Toledo");
+    expect(collectionName("feynman-dicas")).toBe("Dicas de Física — Feynman");
+  });
+
+  it("a área é fisica (nome Física) no acervo e na Conferência", () => {
+    for (const colecao of ["halliday-fundamentos", "halliday-fundamentals", "young-freedman", "ramalho", "feynman-dicas"]) {
+      expect(areaOf(colecao)).toBe("fisica");
+      expect(areaOfBook(colecao, "v01")).toBe("fisica");
+    }
+    expect(notebookOf({ colecao: "ramalho", grupo: "v02" }, 3, "Cinemática")).toMatchObject({
+      colecao: "ramalho",
+      grupo_nome: "Ramalho vol. 2",
+      titulo: "Ramalho vol. 2 — Cinemática",
+      area: "fisica",
+      area_nome: "Física",
+    });
+  });
+});
