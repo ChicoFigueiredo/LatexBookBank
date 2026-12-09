@@ -60,6 +60,16 @@ export interface EngineResult {
   readonly livro_suspeito?: boolean;
 }
 
+/**
+ * O que a sessão do motor sabe além do perfil. `area` (`calculo`, `analise`, `estatistica`, `algebra-linear`,
+ * `ensino-medio`…) escolhe a política de função automática (`AutoFunctions::for_area` do Math Derive, #146):
+ * em cálculo, análise e estatística qualquer letra vira função (`g(2)` sem declaração); nas outras áreas,
+ * só f/g/h/F/G/H. Sem `area`, o motor usa o padrão dele.
+ */
+export interface EngineSession {
+  readonly area?: string;
+}
+
 export interface MathEngine {
   /** Identifica o motor, para saber se um veredito foi dado por um motor velho. */
   version(): Promise<string>;
@@ -71,5 +81,6 @@ export interface MathEngine {
     title: string,
     profile: EngineProfile,
     cells: readonly ConferCell[],
+    session?: EngineSession,
   ): Promise<ReadonlyMap<string, EngineResult>>;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { bookName, notebookOf, parsePublicationMap } from "@modules/math-derive/domain/acervo";
+import { areaOf, bookName, notebookOf, parsePublicationMap } from "@modules/math-derive/domain/acervo";
 
 describe("os nomes do acervo (os mesmos do migrar.py do Math Derive)", () => {
   const map = parsePublicationMap(
@@ -61,5 +61,20 @@ describe("os nomes do acervo (os mesmos do migrar.py do Math Derive)", () => {
       grupo_nome: "Friedberg, Insel e Spence",
       area: "algebra-linear",
     });
+  });
+});
+
+describe("a área de uma coleção (a mesma do acervo e da Conferência)", () => {
+  it("dá a área de cada família de coleção", () => {
+    expect(["stewart", "larson", "guidorizzi"].map(areaOf)).toEqual(["calculo", "calculo", "calculo"]);
+    expect(["elon-analise-real", "elon-curso-analise"].map(areaOf)).toEqual(["analise", "analise"]);
+    expect(["ross", "devore", "larson-farber"].map(areaOf)).toEqual(["estatistica", "estatistica", "estatistica"]);
+    expect(["strang", "lay", "elon-algebra-linear"].map(areaOf)).toEqual(["algebra-linear", "algebra-linear", "algebra-linear"]);
+    expect(areaOf("fme")).toBe("ensino-medio");
+    expect(areaOf("baldor")).toBe("ensino-basico");
+  });
+
+  it("coleção sem área dá undefined", () => {
+    expect(areaOf("livro-novo")).toBeUndefined();
   });
 });

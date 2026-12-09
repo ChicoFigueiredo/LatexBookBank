@@ -1,4 +1,5 @@
 import { isCalc, isFigure, type CalcCell, type ItemCells, type MathCell } from "../domain/cell";
+import { areaOf, type PublicationMap } from "../domain/acervo";
 import { levelOf, suggestCause } from "../domain/cause";
 import type { ConferCell, EngineResult, MathEngine, Verdict } from "../domain/engine";
 import { buildItems, type BuiltItem, type MathItem } from "../domain/item";
@@ -99,6 +100,12 @@ export interface ConferDeps {
   readonly transcriber: CellTranscriber;
   readonly engine: MathEngine;
   readonly lease?: LocalAiLease;
+  /**
+   * O `publicacoes.json` do Math Derive: dele vem a coleção da publicação e, da coleção, a área que o motor
+   * usa para a política de função automática. Sem o mapa, ou com publicação fora dele, o motor roda sem área.
+   * A área vai só ao motor: o pedido à IA (e a chave do cache dele) não a leva.
+   */
+  readonly publications?: PublicationMap;
 }
 
 /** O exercício de um item: o id sem a letra da alínea (`s10.e9a` e `s10.e9b` são o exercício `s10.e9`). */
@@ -328,6 +335,9 @@ export async function conferPublication(deps: ConferDeps, options: ConferOptions
   const chapters = new Map<number, BuiltItem[]>();
   for (const b of built) chapters.set(b.chapter, [...(chapters.get(b.chapter) ?? []), b]);
 
+  const collection = deps.publications?.get(publication.id)?.colecao;
+  const area = collection === undefined ? undefined : areaOf(collection);
+  const session = area === undefined ? {} : { area };
   const engineVersion = await deps.engine.version();
   const previous: ReadonlyMap<string, PreviousItem> = options.save
     ? await deps.store.previousItems(publication.id)
@@ -399,6 +409,7 @@ export async function conferPublication(deps: ConferDeps, options: ConferOptions
       `${publication.title} — capítulo ${chapter}`,
       profileOf(publication.convention),
       toEngine,
+      session,
     );
     engineMs += Date.now() - started;
     log(`motor: capítulo ${chapter}, ${judged.size} células em ${((Date.now() - started) / 1000).toFixed(1)} s`);

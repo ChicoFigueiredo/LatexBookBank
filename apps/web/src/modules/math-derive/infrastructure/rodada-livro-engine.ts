@@ -3,7 +3,7 @@ import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { ConferCell, EngineProfile, EngineResult, MathEngine } from "../domain/engine";
+import type { ConferCell, EngineProfile, EngineResult, EngineSession, MathEngine } from "../domain/engine";
 
 /**
  * O motor pelo programa `rodada_livro --conferir` do Math Derive
@@ -29,12 +29,21 @@ export class RodadaLivroEngine implements MathEngine {
     title: string,
     profile: EngineProfile,
     cells: readonly ConferCell[],
+    session: EngineSession = {},
   ): Promise<ReadonlyMap<string, EngineResult>> {
     if (cells.length === 0) return new Map();
     const dir = await mkdtemp(join(tmpdir(), "lbb-rodada-"));
     try {
       const input = join(dir, "entrada.json");
-      await writeFile(input, JSON.stringify({ formato: 1, titulo: title, perfil: profile, celulas: cells }), "utf8");
+      // `area` só entra quando a publicação a tem: sem ela o motor usa a política padrão dele.
+      const body = {
+        formato: 1,
+        titulo: title,
+        perfil: profile,
+        ...(session.area !== undefined ? { area: session.area } : {}),
+        celulas: cells,
+      };
+      await writeFile(input, JSON.stringify(body), "utf8");
       const stdout = await this.exec(["--conferir", input, join(dir, "saida.ipynb")]);
       const results = new Map<string, EngineResult>();
       for (const raw of stdout.split("\n")) {

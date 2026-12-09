@@ -10,7 +10,9 @@ import type {
   ItemRecord,
   PreviousItem,
 } from "@modules/math-derive/application/ports";
-import type { ConferCell, EngineProfile, EngineResult, MathEngine } from "@modules/math-derive/domain/engine";
+import { parsePublicationMap } from "@modules/math-derive/domain/acervo";
+import type { ConferCell, EngineProfile, EngineResult, EngineSession, MathEngine } from "@modules/math-derive/domain/engine";
+import type { NumericConvention } from "@modules/math-derive/domain/numeric-convention";
 import type { BuiltItem, MathItem, TreeRow } from "@modules/math-derive/domain/item";
 
 describe("a trava do lote", () => {
@@ -75,6 +77,7 @@ describe("os lotes da IA", () => {
 class FakeEngine implements MathEngine {
   readonly runs: ConferCell[][] = [];
   profiles: string[] = [];
+  sessions: (EngineSession | undefined)[] = [];
   async version(): Promise<string> {
     return "fake@1";
   }
@@ -82,7 +85,9 @@ class FakeEngine implements MathEngine {
     _title: string,
     profile: EngineProfile,
     cells: readonly ConferCell[],
+    session?: EngineSession,
   ): Promise<ReadonlyMap<string, EngineResult>> {
+    this.sessions.push(session);
     this.runs.push([...cells]);
     this.profiles.push(profile);
     const out = new Map<string, EngineResult>();
@@ -118,9 +123,12 @@ class FakeTranscriber implements CellTranscriber {
   readonly model = "fake-model";
   readonly instructionsDigest = "abc";
   calls = 0;
+  /** O que a IA recebeu em cada chamada: é daí que sai a chave do cache dela. */
+  readonly received: { items: readonly MathItem[]; convention: NumericConvention }[] = [];
   constructor(private readonly cells: Record<string, unknown[]>) {}
-  async transcribe(items: readonly MathItem[]) {
+  async transcribe(items: readonly MathItem[], convention: NumericConvention) {
     this.calls += 1;
+    this.received.push({ items, convention });
     return {
       parsed: {
         items: items.flatMap((item) => (this.cells[item.id] ? [{ id: item.id, celulas: this.cells[item.id] as never }] : [])),
@@ -239,12 +247,12 @@ describe("a Conferência em lote", () => {
     const original = transcriber.transcribe.bind(transcriber);
     let running = 0;
     let peak = 0;
-    transcriber.transcribe = async (items) => {
+    transcriber.transcribe = async (items, convention) => {
       running += 1;
       peak = Math.max(peak, running);
       await new Promise((resolve) => setTimeout(resolve, 5));
       running -= 1;
-      return original(items);
+      return original(items, convention);
     };
     const sequential = await conferPublication(
       { store: new FakeStore(rows), transcriber: new FakeTranscriber(cells), engine: new FakeEngine() },
@@ -273,9 +281,9 @@ describe("a Conferência em lote", () => {
     };
     const inner = new FakeTranscriber(cells);
     const original = inner.transcribe.bind(inner);
-    inner.transcribe = async (items) => {
+    inner.transcribe = async (items, convention) => {
       events.push("ia");
-      return original(items);
+      return original(items, convention);
     };
     const gated = new ThermalGatedTranscriber(inner, gate);
     expect(gated.model).toBe("fake-model");
@@ -298,9 +306,9 @@ describe("a Conferência em lote", () => {
     const engine = new FakeEngine();
     const transcriber = new FakeTranscriber(cells);
     const original = transcriber.transcribe.bind(transcriber);
-    transcriber.transcribe = async (items) => {
+    transcriber.transcribe = async (items, convention) => {
       events.push("ia");
-      return original(items);
+      return original(items, convention);
     };
     const run = engine.confer.bind(engine);
     engine.confer = async (title, profile, c) => {
@@ -310,5 +318,43 @@ describe("a Conferência em lote", () => {
     await conferPublication({ store: new FakeStore(rows), transcriber, engine, lease }, { publicationId: "p1", save: false });
     expect(events.indexOf("devolve")).toBeLessThan(events.indexOf("motor"));
     expect(events.slice(0, 2)).toEqual(["pausa", "ia"]);
+  });
+});
+
+describe("a área do motor", () => {
+  const cells = { "cap01-s01.e1": [calc("1 + 1", { tipo: "valor", valor: "2" })] };
+  const small = rows.slice(0, 3);
+  const mapOf = (folder: string) => parsePublicationMap(JSON.stringify({ publicacoes: { p1: folder } }));
+
+  it("vai ao motor quando a coleção da publicação tem área", async () => {
+    const engine = new FakeEngine();
+    await conferPublication(
+      { store: new FakeStore(small), transcriber: new FakeTranscriber(cells), engine, publications: mapOf("stewart/v01") },
+      { publicationId: "p1", save: false },
+    );
+    expect(engine.sessions).toEqual([{ area: "calculo" }]);
+  });
+
+  it("não vai quando a publicação não está no mapa, a coleção não tem área ou não há mapa", async () => {
+    for (const publications of [mapOf("colecao-nova/v01"), parsePublicationMap('{"publicacoes":{"outra":"fme/v01"}}'), undefined]) {
+      const engine = new FakeEngine();
+      await conferPublication(
+        { store: new FakeStore(small), transcriber: new FakeTranscriber(cells), engine, ...(publications ? { publications } : {}) },
+        { publicationId: "p1", save: false },
+      );
+      expect(engine.sessions).toEqual([{}]);
+    }
+  });
+
+  it("não muda o que a IA recebe, e portanto nem a chave do cache dela", async () => {
+    const run = async (publications?: ReturnType<typeof mapOf>) => {
+      const transcriber = new FakeTranscriber(cells);
+      await conferPublication(
+        { store: new FakeStore(small), transcriber, engine: new FakeEngine(), ...(publications ? { publications } : {}) },
+        { publicationId: "p1", save: false },
+      );
+      return JSON.stringify(transcriber.received);
+    };
+    expect(await run(mapOf("stewart/v01"))).toBe(await run());
   });
 });

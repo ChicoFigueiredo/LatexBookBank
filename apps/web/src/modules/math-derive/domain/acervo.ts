@@ -286,6 +286,11 @@ const AREAS: Readonly<Record<string, string>> = {
   ...Object.fromEntries(Object.keys(STATISTICS).map((slug) => [slug, "estatistica"])),
   ...Object.fromEntries(Object.keys(LINEAR_ALGEBRA).map((slug) => [slug, "algebra-linear"])),
 };
+/**
+ * A área de uma coleção (`calculo`, `analise`…), ou `undefined` se a coleção não tem. Vale para o acervo
+ * e para a Conferência: o motor escolhe pela área a política de função automática (`g(2)` sem declaração).
+ */
+export const areaOf = (colecao: string): string | undefined => AREAS[colecao];
 const AREA_NAMES: Readonly<Record<string, string>> = {
   "ensino-basico": "Ensino Básico",
   "ensino-medio": "Ensino Médio",
@@ -322,7 +327,7 @@ export interface AcervoNotebook {
 /** O notebook do capítulo: coleção e livro do `publicacoes.json`, slug `capNN`. */
 export function notebookOf(mapping: PublicationMapping, chapter: number, chapterTitle: string | null): AcervoNotebook {
   const book = bookName(mapping);
-  const area = AREAS[mapping.colecao];
+  const area = areaOf(mapping.colecao);
   return {
     colecao: mapping.colecao,
     colecao_nome: collectionName(mapping.colecao),

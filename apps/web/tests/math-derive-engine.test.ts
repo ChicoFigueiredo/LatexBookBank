@@ -1,4 +1,7 @@
 import { existsSync } from "node:fs";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -52,5 +55,49 @@ describe.skipIf(executable === null || !existsSync(executable))("o motor do Math
     ]);
     expect(results.get("a#1")?.veredito).toBe("ok");
     expect(results.get("b#1")?.veredito).not.toBe("ok");
+  });
+});
+
+/** Um executável de mentira que só guarda a `entrada.json` que recebeu, para ver o que o app manda. */
+async function captureEntrada(session?: { area?: string }): Promise<Record<string, unknown>> {
+  const dir = await mkdtemp(join(tmpdir(), "lbb-engine-test-"));
+  try {
+    const fake = join(dir, "rodada_livro");
+    const copy = join(dir, "copia.json");
+    await writeFile(fake, `#!/bin/sh\ncp "$2" "${copy}"\n`, "utf8");
+    await chmod(fake, 0o755);
+    await new RodadaLivroEngine(fake).confer("t", "en-US-highschool", [cell("a#1", "g(2)", "g(2)", null)], session);
+    return JSON.parse(await readFile(copy, "utf8")) as Record<string, unknown>;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+describe("a entrada.json que o app grava", () => {
+  it("leva `area` no topo quando a sessão a tem", async () => {
+    const entrada = await captureEntrada({ area: "calculo" });
+    expect(entrada).toMatchObject({ formato: 1, titulo: "t", perfil: "en-US-highschool", area: "calculo" });
+    expect(entrada["celulas"]).toHaveLength(1);
+  });
+
+  it("não leva o campo sem área, e nunca leva `letra_parenteses`", async () => {
+    for (const session of [undefined, {}]) {
+      const entrada = await captureEntrada(session);
+      expect(entrada).not.toHaveProperty("area");
+      expect(entrada).not.toHaveProperty("letra_parenteses");
+    }
+  });
+});
+
+describe.skipIf(executable === null || !existsSync(executable))("a área no motor de verdade", () => {
+  it("em cálculo qualquer letra vira função (p(3)); fora dela, só f/g/h", async () => {
+    const engine = new RodadaLivroEngine(executable as string);
+    const cells = [cell("a#1", "p(3) + 1", "p(3) + 1", null)];
+    const semArea = (await engine.confer("t", "en-US-highschool", cells)).get("a#1");
+    const calculo = (await engine.confer("t", "en-US-highschool", cells, { area: "calculo" })).get("a#1");
+    const medio = (await engine.confer("t", "en-US-highschool", cells, { area: "ensino-medio" })).get("a#1");
+    expect(semArea?.saida_unicode).toMatch(/^Erro: ambiguidade em 'p\(/);
+    expect(medio?.saida_unicode).toMatch(/^Erro: ambiguidade em 'p\(/);
+    expect(calculo?.saida_unicode).toBe("p(3) + 1");
   });
 });

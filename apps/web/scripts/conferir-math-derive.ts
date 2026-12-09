@@ -36,6 +36,7 @@ import { ThermalGatedTranscriber } from "../src/modules/math-derive/application/
 import { thermalGuard } from "../src/modules/thermal/infrastructure/thermal-deps.ts";
 import { PrismaConferenceStore } from "../src/modules/math-derive/infrastructure/prisma-conference-store.ts";
 import { sendQueued, type SendReport } from "../src/modules/math-derive/application/send-to-acervo.ts";
+import type { PublicationMap } from "../src/modules/math-derive/domain/acervo.ts";
 import { AcervoHttpClient } from "../src/modules/math-derive/infrastructure/acervo-http-client.ts";
 import { loadPublicationMap, readAcervoKey } from "../src/modules/math-derive/infrastructure/acervo-config.ts";
 import { PrismaAcervoStore } from "../src/modules/math-derive/infrastructure/prisma-acervo-store.ts";
@@ -333,6 +334,15 @@ async function main(): Promise<void> {
     engineTimeout !== undefined ? Number(engineTimeout) * 1000 : undefined,
   );
 
+  // A coleção de cada publicação (e, dela, a área do motor) vem do mesmo `publicacoes.json` do envio ao acervo.
+  // Sem ele o motor roda sem área, o que muda a política de função (`g(2)` sem declaração), então avisa.
+  let publications: PublicationMap | undefined;
+  try {
+    publications = await loadPublicationMap(env.mathDeriveDir);
+  } catch (error) {
+    console.warn(`${error instanceof Error ? error.message : error} O motor roda sem área.`);
+  }
+
   // A pausa dos outros consumidores da IA local só vale com o Ollama: a Anthropic não usa a placa.
   let lease = NO_LEASE;
   if (ai === "ollama" && !args.includes("--sem-pausa")) {
@@ -429,7 +439,7 @@ async function main(): Promise<void> {
   const cacheOnlyRun = onlyCache ? new CacheOnlyTranscriber(transcriber) : null;
   const started = Date.now();
   const report = await conferPublication(
-    { store: new PrismaConferenceStore(), transcriber: cacheOnlyRun ?? transcriber, engine, lease },
+    { store: new PrismaConferenceStore(), transcriber: cacheOnlyRun ?? transcriber, engine, lease, ...(publications ? { publications } : {}) },
     {
       publicationId,
       save: !simulate,
