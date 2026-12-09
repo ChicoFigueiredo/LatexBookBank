@@ -44,14 +44,14 @@ function attachCedilla(out: TextSpan[], span: TextSpan): string {
   if (!/^\s*¸/.test(span.text)) return span.text;
   for (let k = out.length - 1; k >= 0; k--) {
     const prev = out[k]!;
-    if (prev.text.trim() === "" || !/[cC]\s*$/.test(prev.text) || !sameLine(prev, span) || Math.abs(prev.x1 - span.x0) > 8) continue;
+    if (prev.text.trim() === "" || !/[cC]\s*$/.test(prev.text) || !sameLine(prev, span) || Math.abs(prev.x1 - span.x0) > Math.max(8, prev.size * 0.55)) continue;
     out[k] = { ...prev, text: `${prev.text.trimEnd()}̧`.normalize("NFC") };
     return span.text.replace(/^(\s*)¸\s*/, "$1");
   }
   return span.text;
 }
 
-function composeAccents(spans: readonly TextSpan[]): TextSpan[] {
+export function composeAccents(spans: readonly TextSpan[]): TextSpan[] {
   const out: TextSpan[] = [];
   let pending: string | null = null;
   for (let index = 0; index < spans.length; index++) {
