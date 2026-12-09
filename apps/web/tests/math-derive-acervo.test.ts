@@ -219,9 +219,14 @@ describe("o pedido de uma célula", () => {
     expect(built.cell.execucao).toMatchObject({ confere: "sem_gabarito", causa: "gabarito_suspeito" });
   });
 
-  it("recusa a chave que não vira cell_id ou não tem capítulo", () => {
+  it("dá cell_id seguro a toda chave e recusa a que não tem capítulo", () => {
     expect(cellIdOf("cap01-s01.e1#1")).toBe("lbb-cap01-s01.e1-1");
-    expect(cellIdOf("cap01 x#1")).toBeNull();
+    // A subquestão, o espaço e o acento viram `_` + 8 hex da chave; duas chaves parecidas não colidem.
+    expect(cellIdOf("cap01-s01.e13(a#1")).toMatch(/^lbb-cap01-s01\.e13_a-1_[0-9a-f]{8}$/);
+    expect(cellIdOf("cap01-s06.tCorollary 1~2#1")).toMatch(/^lbb-cap01-s06\.tCorollary_1_2-1_[0-9a-f]{8}$/);
+    expect(cellIdOf("cap02-s01.eExercício 3#1")).toMatch(/^lbb-cap02-s01\.eExercicio_3-1_[0-9a-f]{8}$/);
+    expect(cellIdOf("cap01-s01.e13(a#1")).not.toBe(cellIdOf("cap01-s01.e13 a#1"));
+    expect(cellIdOf("cap01-s01.e13(a#1")).toBe(cellIdOf("cap01-s01.e13(a#1"));
     expect(isInvalid(buildAcervoCell({ ...source, chave: "semcapitulo#1" }))).toBe(true);
   });
 

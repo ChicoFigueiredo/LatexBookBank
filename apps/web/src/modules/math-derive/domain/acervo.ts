@@ -79,10 +79,19 @@ export interface InvalidCell {
   readonly nodeId: string;
 }
 
-/** `lbb-` + a chave com `#` trocado por `-`; só letras, dígitos, `.`, `-` e `_`. */
-export function cellIdOf(chave: string): string | null {
+const CELL_ID = /^[A-Za-z0-9._-]+$/;
+
+/**
+ * `lbb-` + a chave com `#` trocado por `-`; só letras, dígitos, `.`, `-` e `_`. A chave com outro sinal (a subquestão
+ * `e13(a`, o espaço de `tCorollary 1`, o acento) perde o acento, troca cada trecho proibido por `_` e ganha `_` + 8 hex
+ * do sha256 da chave: duas chaves nunca dão o mesmo id, e as chaves que já cabiam guardam o id de antes.
+ */
+export function cellIdOf(chave: string): string {
   const id = `lbb-${chave.replace(/#/g, "-")}`;
-  return /^[A-Za-z0-9._-]+$/.test(id) ? id : null;
+  if (CELL_ID.test(id)) return id;
+  const safe = id.normalize("NFD").replace(/\p{M}+/gu, "").replace(/[^A-Za-z0-9._-]+/g, "_");
+  const tag = createHash("sha256").update(chave, "utf8").digest("hex").slice(0, 8);
+  return `${safe}_${tag}`;
 }
 
 /** O número do capítulo na chave (`cap01-s02.e3#1` é o 1); sem ele a célula não tem notebook. */
@@ -112,11 +121,10 @@ function parseJson(text: string | null): unknown {
 /** O item da chave: tudo antes do `#`. */
 const itemOf = (chave: string): string => chave.split("#")[0] as string;
 
-/** A célula do LBB no formato do acervo; `InvalidCell` quando ela não cabe (chave sem capítulo, `cell_id` ruim). */
+/** A célula do LBB no formato do acervo; `InvalidCell` quando ela não cabe (chave sem capítulo). */
 export function buildAcervoCell(source: AcervoCellSource): BuiltCell | InvalidCell {
   const where = { chave: source.chave, nodeId: source.nodeId };
   const cellId = cellIdOf(source.chave);
-  if (cellId === null) return { ...where, invalid: `chave ${JSON.stringify(source.chave)} não vira cell_id (só letras, dígitos, ".", "-" e "_")` };
   const chapter = chapterOfChave(source.chave);
   if (chapter === null) return { ...where, invalid: `chave ${JSON.stringify(source.chave)} sem capítulo (capNN-)` };
 
