@@ -148,12 +148,18 @@ function classify(context: WalkContext): AnchorMatch | null {
     return section ? { kind: "SECTION", label: section[1]!, number: section[1]!, title: section[2]!, extent: "heading", lines: 1, confidence: { pattern: 0.97, typography: 0.95 }, evidence: ['caixa "N.M" desenhada, com o título do sumário'] } : null;
   }
 
-  if (isSourceSans(line) && line.size >= 13) {
+  if (isSourceSans(line) && line.size >= 12) {
     if (REFERENCIAS.test(text)) {
       inReferences.set(context.doc, true);
       return { kind: "CONTENT", label: null, number: null, title: null, extent: "until-boundary", lines: 1, confidence: { pattern: 0.9, layout: 0.9 }, evidence: ["Referências: fora do escopo"], metadata: { dropped: 1 }, closes: ["QUESTION", "EXERCISE_GROUP", "EXAMPLE"] };
     }
     if (PROBLEMAS.test(text) && (open.includes("SECTION") || open.includes("CHAPTER"))) return groupMatch(sectionNumberOf(context), "Problemas", 'lista "Problemas" da seção');
+    // "APÊNDICE A" / "APÊNDICE B" (a dedução da equação de calor e a da onda, no capítulo 10): texto do livro, com o título do sumário.
+    const appendix = /^AP[ÊE]NDICE ([AB])$/.exec(text);
+    if (appendix) {
+      const title = appendix[1] === "A" ? "Dedução da Equação de Calor" : "Dedução da Equação de Onda";
+      return { kind: "SUBSECTION", label: `Apêndice ${appendix[1]}`, number: null, title: `Apêndice ${appendix[1]}: ${title}`, extent: "heading", lines: 1, confidence: { pattern: 0.9, typography: 0.9 }, evidence: ['título "APÊNDICE A/B" em SourceSansPro'], closes: ["QUESTION", "EXERCISE_GROUP", "EXAMPLE"] };
+    }
     if (REVISAO.test(text)) return groupMatch(`${chapterNumberOf(context)}.RE`, "Problemas de Revisão do Capítulo", 'lista "Problemas de Revisão do Capítulo"');
   }
   // Nas Referências nada abre item: o resto até o próximo capítulo é bibliografia.
@@ -215,7 +221,8 @@ function classify(context: WalkContext): AnchorMatch | null {
 const CONTAINS: Readonly<Record<string, readonly import("../proposal").ScanKind[]>> = {
   ROOT: ["CHAPTER", "SECTION"],
   CHAPTER: ["SECTION", "CONTENT", "FIGURE"],
-  SECTION: ["CONTENT", "EXAMPLE", "EXERCISE_GROUP", "FIGURE"],
+  SECTION: ["SUBSECTION", "CONTENT", "EXAMPLE", "EXERCISE_GROUP", "FIGURE"],
+  SUBSECTION: ["CONTENT", "EXAMPLE", "FIGURE"],
   EXAMPLE: ["FIGURE"],
   EXERCISE_GROUP: ["QUESTION", "CONTENT", "FIGURE"],
   QUESTION: ["FIGURE"],
@@ -255,7 +262,7 @@ export function imageRowQuestions(drafts: readonly DraftItem[], pages: readonly 
   const sortedPages = [...byPage.keys()].sort((x, y) => x - y);
   const made: DraftItem[] = [];
 
-  const imagesBetween = (top: Spot, bottom: Spot | null): { page: PageModel; images: Graphic[] }[] => {
+  const imagesBetween = (top: Spot, bottom: Spot | null, maxLeft: number): { page: PageModel; images: Graphic[] }[] => {
     const found: { page: PageModel; images: Graphic[] }[] = [];
     for (const number of sortedPages) {
       if (number < top.page || (bottom !== null && number > bottom.page)) continue;
@@ -263,7 +270,7 @@ export function imageRowQuestions(drafts: readonly DraftItem[], pages: readonly 
       const images = page.graphics.filter(
         (graphic) =>
           graphic.kind === "image" &&
-          graphic.x0 <= IMAGE_LEFT &&
+          graphic.x0 <= maxLeft &&
           graphic.x1 - graphic.x0 >= 40 &&
           graphic.y1 - graphic.y0 >= 12 &&
           !before({ page: number, y: graphic.y0 }, top) &&
@@ -294,7 +301,8 @@ export function imageRowQuestions(drafts: readonly DraftItem[], pages: readonly 
     const to = nextNumber !== null ? nextNumber - 1 : instruction !== null && instruction.to > prevNumber ? instruction.to : prevNumber;
     if (to < from || to - from > 40) return;
     const start: Spot = instruction !== null ? { page: instruction.line.pageNumber, y: instruction.line.y1 } : top;
-    const blocks = imagesBetween(start, bottom);
+    // Sob uma instrução de faixa o bloco pode vir centralizado (equações recuadas); sem ela só vale o que começa na margem.
+    const blocks = imagesBetween(start, bottom, instruction !== null && instruction.from === from ? 300 : IMAGE_LEFT);
     if (blocks.length === 0) return;
     const regions = blocks.map(({ page, images }) => ({
       pageNumber: page.pageNumber,
@@ -426,7 +434,7 @@ const spec: AlglinSpec = {
     if (line.fontName === SECTION_FONT || line.fontName === CHAPTER_FONT) return true;
     const text = textOf(line);
     if (line.bold && isTimes(line) && line.x0 > 40 && line.x0 < 72 && NUMBER_ALONE.test(text)) return true;
-    return (isSourceSans(line) && line.size >= 13 && (PROBLEMAS.test(text) || REVISAO.test(text) || REFERENCIAS.test(text))) || (isBoldArial(line) && EXEMPLO.test(text));
+    return (isSourceSans(line) && line.size >= 12 && (/^AP[ÊE]NDICE [AB]$/.test(text) || PROBLEMAS.test(text) || REVISAO.test(text) || REFERENCIAS.test(text))) || (isBoldArial(line) && EXEMPLO.test(text));
   },
   zones: zonesOf,
   prepare: prepareBoyce,

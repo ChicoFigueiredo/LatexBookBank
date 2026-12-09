@@ -145,4 +145,9 @@ describe("Boyce e DiPrima — as respostas do fim", () => {
     const { answers } = splitAnswerBlock("Exercícios 2.3\n1. $t=100\\ln 100$\n3. (a) $Q(t)$ (b) x\n4. (c) $130{,}41$ s\nExercícios 2.RE\n1. $y=x$", null);
     expect(answers.map((answer) => `${answer.group}:${answer.number}`)).toEqual(["2.3:1", "2.3:3", "2.3:4", "2.RE:1"]);
   });
+  it("a visão que parte a resposta em \"3. (a) …\" e \"3. (c) …\" deixa uma resposta só, com as duas partes", () => {
+    const { answers } = splitAnswerBlock("Exercícios 2.3\n3. (a) $Q(t)$\n3. (c) nível $=25$\n4. (c) $130{,}41$ s", null);
+    expect(answers.map((answer) => `${answer.group}:${answer.number}`)).toEqual(["2.3:3", "2.3:4"]);
+    expect(answers[0]!.text).toMatch(/\(a\)[\s\S]*\(c\)/);
+  });
 });
