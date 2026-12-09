@@ -11,6 +11,7 @@ import { alglinItemPrompt as alglinEscanItemPrompt, alglinRespostaBoldriniPrompt
 import { larsonAlItemPrompt, larsonAlRespuestaPrompt, larsonAlTextoPrompt, schaumAlItemPrompt, schaumAlRespostaPrompt, schaumAlResolvidoPrompt, schaumAlTextoPrompt } from "./profiles/alglin-sl-prompts";
 import { alglinEnItemPrompt, alglinEnRespostaPrompt, alglinEnTeoriaPrompt } from "./profiles/alglin-en-prompts";
 import { schaumFormulaPrompt, schaumItemPrompt } from "./profiles/schaum-prompts";
+import { edoItemPrompt, edoRespostaPrompt, edoResolvidoPrompt, edoTextoPrompt } from "./profiles/edo-prompts";
 import { alglinExemploPrompt as alglinTeoExemploPrompt, alglinItemPrompt as alglinTeoItemPrompt, alglinRespostaPrompt as alglinTeoRespostaPrompt, alglinTeoriaPrompt as alglinTeoTeoriaPrompt } from "./profiles/alglin-teo-prompts";
 import { alglinAnswersPrompt as alglinTxAnswersPrompt, alglinExamplePrompt as alglinTxExamplePrompt, alglinItemPrompt as alglinTxItemPrompt, alglinTextPrompt as alglinTxTextPrompt } from "./profiles/alglin-tx-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
@@ -86,6 +87,11 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   // Os Schaum's Outline de probabilidade e estatística (inglês, ponto decimal): a faixa de fórmula e o item inteiro.
   "schaum-formula": () => schaumFormulaPrompt(),
   "schaum-item": schaumItemPrompt,
+  // Equações Diferenciais: o Schaum de Bronson e Costa (inglês): o problema, o resolvido (com a palavra SOLUTION), o trecho de teoria e a resposta do fim.
+  "edo-item": edoItemPrompt,
+  "edo-resolvido": edoResolvidoPrompt,
+  "edo-texto": () => edoTextoPrompt(),
+  "edo-resposta": edoRespostaPrompt,
   // A Álgebra Linear: o Schaum (Lipschutz e Lipson, em português) e o Fundamentos de Larson (em espanhol).
   "schaum-al-item": schaumAlItemPrompt,
   "schaum-al-resolvido": schaumAlResolvidoPrompt,
