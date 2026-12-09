@@ -73,7 +73,7 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   // Os livros de Álgebra Linear escaneados sem camada de texto (Boldrini, Steinbruch): o exercício, o trecho de teoria e as respostas.
   "alglin-item": alglinItemPrompt,
   "alglin-teoria": () => alglinTeoriaPrompt(),
-  "alglin-resposta-boldrini": () => alglinRespostaBoldriniPrompt(),
+  "alglin-resposta-boldrini": (group) => alglinRespostaBoldriniPrompt(group),
   "alglin-resposta-steinbruch": (group) => alglinRespostaSteinbruchPrompt(group),
   // Os Schaum's Outline de probabilidade e estatística (inglês, ponto decimal): a faixa de fórmula e o item inteiro.
   "schaum-formula": () => schaumFormulaPrompt(),
