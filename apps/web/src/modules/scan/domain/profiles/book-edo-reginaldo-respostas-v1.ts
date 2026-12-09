@@ -86,7 +86,7 @@ function buildItems(rawPages: readonly PageModel[]): DraftItem[] {
       confidence: 0,
       confidenceParts: { pattern: 0.92, layout: 0.7, continuity: open.pieces.length > 1 ? 0.8 : 0.95 },
       evidence: [`resolução do exercício ${open.label} (lista ${open.group}, número ${open.number}), ${open.pieces.length} trecho(s)`],
-      metadata: { answerGroup: open.group, exercise: open.group, answersTo: "QUESTION", visionPrompt: `edo-resolucao:${open.group}`, visionDpi: 200, captureNeedsVision: 1 },
+      metadata: { answerGroup: open.group, exercise: open.group, answersTo: "QUESTION", visionPrompt: `nagreg-resolucao:${open.group}`, visionDpi: 200, captureNeedsVision: 1 },
       lines: [],
     });
   };

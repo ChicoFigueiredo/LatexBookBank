@@ -14,7 +14,7 @@ const KEEP =
   "Mantenha o português, os acentos, a vírgula decimal e as letras `(a)`, `(b)` das partes como impressas. Gráficos, campos de direção e figuras NÃO são texto: não os descreva. Não resolva, não explique e não invente nada que não esteja na imagem. Responda só com a transcrição, sem cercas de código.";
 
 /** O exercício: o rótulo, o enunciado e as partes. */
-export function edoItemPrompt(number: string | null): string {
+export function nagregItemPrompt(number: string | null): string {
   const which = number === null ? "o exercício que começa no alto do recorte" : `o exercício de número ${number}`;
   return [
     `A imagem é o recorte de UM exercício de um livro de equações diferenciais. Bordas podem trazer pedaços de exercícios vizinhos: ignore-os. Transcreva SOMENTE ${which}, em LaTeX, começando pelo número impresso. Cada parte (a), (b) começa uma linha.`,
@@ -24,7 +24,7 @@ export function edoItemPrompt(number: string | null): string {
 }
 
 /** O trecho de teoria (definição, teorema, parágrafo com equação em destaque). */
-export function edoTextPrompt(): string {
+export function nagregTextPrompt(): string {
   return [
     "A imagem é o recorte de UM trecho de um livro de equações diferenciais (teoria, definição, teorema ou demonstração). Transcreva SOMENTE o que está no recorte, na ordem impressa, em LaTeX: a prosa como texto, a equação em destaque numa linha própria. Ignore notas de margem, cabeçalho e número de página.",
     MATH,
@@ -33,12 +33,12 @@ export function edoTextPrompt(): string {
 }
 
 /** O exemplo resolvido: o texto do trecho, com a marca que o distingue. */
-export function edoExamplePrompt(): string {
-  return `${edoTextPrompt()} [EXEMPLO] Mantenha o rótulo do exemplo, o enunciado, a palavra Solução e a conta inteira.`;
+export function nagregExamplePrompt(): string {
+  return `${nagregTextPrompt()} [EXEMPLO] Mantenha o rótulo do exemplo, o enunciado, a palavra Solução e a conta inteira.`;
 }
 
 /** A resolução de um exercício do fim do capítulo (Reginaldo): a conta passo a passo, com várias equações em destaque. */
-export function edoResolutionPrompt(group: string | null): string {
+export function nagregResolutionPrompt(group: string | null): string {
   return [
     `A imagem é o recorte da RESOLUÇÃO de UM exercício${group === null ? "" : ` (lista ${group})`} do fim de um capítulo de um livro de equações diferenciais [RESOLUCAO]. O recorte começa pelo rótulo impresso do exercício (por exemplo \`2.3.\`) e pode ter várias equações em destaque, cada uma numa linha própria, e as letras (a), (b) das partes. Pode haver pedaços de resoluções vizinhas nas bordas: ignore-os. Transcreva SOMENTE o que está no recorte, na ordem impressa, em LaTeX, com cada equação em destaque numa linha própria entre \`\\[\` e \`\\]\`. Ignore cabeçalho e número de página.`,
     MATH,
@@ -47,7 +47,7 @@ export function edoResolutionPrompt(group: string | null): string {
 }
 
 /** O bloco de respostas dos ímpares (Nagle): uma coluna da página; uma resposta por linha, `N. resposta`, e o título da lista numa linha só. */
-export function edoAnswersPrompt(hint: string): string {
+export function nagregAnswersPrompt(hint: string): string {
   return [
     `A imagem é uma coluna das RESPOSTAS dos exercícios de número ímpar de um livro de equações diferenciais. ${hint}`,
     "Transcreva TUDO o que está no recorte, na ordem, REFORMATADO assim: o título de cada lista `Exercícios da Seção N.M, página K` vira uma linha só `Exercícios N.M`, e CADA resposta fica numa linha própria que começa com o número e um PONTO: `1. (a) …`. As partes `(a)`, `(b)` ficam na mesma linha da resposta. Nunca ponha duas respostas numeradas na mesma linha, mesmo que o livro as imprima lado a lado. Se o recorte não começa com título de lista, continue a lista anterior: comece direto pelas respostas, SEM inventar linha `Exercícios`. `CAPÍTULO N` não é título de lista: ignore-o. Legenda de figura (`Figura B.1 …`) e gráficos não entram. Não escreva `Respostas`, `página` nem números de página.",

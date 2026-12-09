@@ -9,7 +9,7 @@ export const bookEdoNagleRespostasV1 = alglinAnswersProfile({
   id: "book-edo-nagle-respostas-v1",
   label: "Nagle, Saff e Snider — Respostas dos exercícios ímpares",
   description: "As respostas dos exercícios de número ímpar (Apêndice de respostas) de Equações Diferenciais: cada coluna de página é lida pela visão e repartida por lista e número.",
-  visionPrompt: "edo-resposta-nagle",
+  visionPrompt: "nagreg-resposta-nagle",
   topMargin: 70,
   bottomMargin: 40,
   columns: 2,

@@ -246,7 +246,7 @@ const spec: AlglinSpec = {
   label: "Nagle, Saff e Snider — Equações Diferenciais",
   description:
     'Equações Diferenciais (Nagle, Saff e Snider, edição brasileira), PDF digital: capítulos com o algarismo grande, seções "N.M" em Futura, exemplos "Exemplo N", definições e teoremas na margem e listas "Exercícios" em duas colunas com itens "N." em negrito. A camada perde o "=" e os sinais: a visão lê o recorte do item.',
-  prompts: { item: "edo-item", teoria: "edo-texto", exemplo: "edo-exemplo" },
+  prompts: { item: "nagreg-item", teoria: "nagreg-texto", exemplo: "nagreg-exemplo" },
   mathFont: MATH_FONT,
   bookPrompt: 'O documento é o Equações Diferenciais de Nagle, Saff e Snider: capítulo (CHAPTER), seção "N.M" (SECTION), exemplo (EXAMPLE), lista "Exercícios" (EXERCISE_GROUP) e exercício "N." (QUESTION).',
   extend: { topMargin: 70, bottomMargin: 45 },

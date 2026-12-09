@@ -221,7 +221,7 @@ const spec: AlglinSpec = {
   label: "Reginaldo J. Santos — Introdução às Equações Diferenciais Ordinárias",
   description:
     'Introdução às Equações Diferenciais Ordinárias (Reginaldo J. Santos, UFMG, 2005), PDF de LaTeX: capítulos "Capítulo N", seções "N.M", subseções "N.M.K", exemplos "Exemplo N.K.", listas "Exercícios (respostas na página P)" com itens "S.n." e as resoluções no fim de cada capítulo (outro perfil). A conta é Computer Modern em pedaços: a visão lê o recorte do item.',
-  prompts: { item: "edo-item", teoria: "edo-texto", exemplo: "edo-exemplo" },
+  prompts: { item: "nagreg-item", teoria: "nagreg-texto", exemplo: "nagreg-exemplo" },
   mathFont: MATH_FONT,
   bookPrompt: 'O documento é o Introdução às Equações Diferenciais Ordinárias de Reginaldo J. Santos: capítulo (CHAPTER), seção "N.M" (SECTION), subseção "N.M.K" (SUBSECTION), exemplo (EXAMPLE), lista "Exercícios" (EXERCISE_GROUP) e exercício "S.n." (QUESTION).',
   extend: { topMargin: 40, bottomMargin: 30 },
