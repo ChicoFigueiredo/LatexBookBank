@@ -68,6 +68,8 @@ import { RodadaLivroEngine } from "../src/modules/math-derive/infrastructure/rod
  *     --aplicar           grava num banco cujo nome não tem "copia" (o padrão é recusar)
  *     --simular           calcula e relata, sem gravar
  *     --limite N          só os N primeiros itens
+ *     --timeout-motor S   segundos que o motor tem por capítulo antes de ser encerrado (padrão 600; capítulo com
+ *                         muitas definições pode passar disso)
  *     --lote N            itens por chamada à IA (padrão 4)
  *     --paralelo N        chamadas à IA ao mesmo tempo (padrão 1; só para a nuvem, a placa local atende uma de cada vez)
  *     --formato json      pede só JSON válido, em vez do JSON Schema do formato 2.3
@@ -322,7 +324,14 @@ async function main(): Promise<void> {
       ...(option(args, "--formato") === "json" ? { format: "json" as const } : {}),
     });
   }
-  const engine = new RodadaLivroEngine(`${env.mathDeriveDir}/target/release/examples/rodada_livro`);
+  const engineTimeout = option(args, "--timeout-motor");
+  if (engineTimeout !== undefined && (!Number.isInteger(Number(engineTimeout)) || Number(engineTimeout) < 1)) {
+    throw new Error(`--timeout-motor inválido: ${engineTimeout} (segundos, inteiro a partir de 1)`);
+  }
+  const engine = new RodadaLivroEngine(
+    `${env.mathDeriveDir}/target/release/examples/rodada_livro`,
+    engineTimeout !== undefined ? Number(engineTimeout) * 1000 : undefined,
+  );
 
   // A pausa dos outros consumidores da IA local só vale com o Ollama: a Anthropic não usa a placa.
   let lease = NO_LEASE;
