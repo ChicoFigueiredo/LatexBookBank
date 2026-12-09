@@ -136,9 +136,14 @@ export function resolutionGroupOf(item: Pick<ScanItem, "metadata">): string | nu
   return digits === undefined ? null : String(Number.parseInt(digits, 10));
 }
 
-/** O número de um rótulo do livro resolvido em dois níveis: "12", "Ejercicio 12" e "-3." dão 12 e 3. */
+/**
+ * O número de um rótulo do livro resolvido em dois níveis: "12", "Ejercicio 12" e "-3." dão 12 e 3. O rótulo
+ * impresso "capítulo.número" ("2.15", o exercício 15 do capítulo 2, como no Young e Freedman) dá o número, 15:
+ * o capítulo já é o grupo.
+ */
 const integerOf = (label: string | null): string | null => {
-  const digits = label === null ? undefined : /\d+/.exec(label)?.[0];
+  const dotted = label === null ? undefined : /^\s*\d{1,3}\.(\d{1,4})\.?\s*$/.exec(label)?.[1];
+  const digits = dotted ?? (label === null ? undefined : /\d+/.exec(label)?.[0]);
   return digits === undefined ? null : String(Number.parseInt(digits, 10));
 };
 

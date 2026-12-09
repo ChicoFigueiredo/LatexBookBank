@@ -11,8 +11,15 @@ import { alglinItemPrompt as alglinEscanItemPrompt, alglinRespostaBoldriniPrompt
 import { larsonAlItemPrompt, larsonAlRespuestaPrompt, larsonAlTextoPrompt, schaumAlItemPrompt, schaumAlRespostaPrompt, schaumAlResolvidoPrompt, schaumAlTextoPrompt } from "./profiles/alglin-sl-prompts";
 import { alglinEnItemPrompt, alglinEnRespostaPrompt, alglinEnTeoriaPrompt } from "./profiles/alglin-en-prompts";
 import { schaumFormulaPrompt, schaumItemPrompt } from "./profiles/schaum-prompts";
+import { edoItemPrompt, edoRespostaPrompt, edoResolvidoPrompt, edoTextoPrompt } from "./profiles/edo-prompts";
 import { alglinExemploPrompt as alglinTeoExemploPrompt, alglinItemPrompt as alglinTeoItemPrompt, alglinRespostaPrompt as alglinTeoRespostaPrompt, alglinTeoriaPrompt as alglinTeoTeoriaPrompt } from "./profiles/alglin-teo-prompts";
+import { edoAnswersPrompt as boyceAnswersPrompt, edoExamplePrompt as boyceExamplePrompt, edoItemPrompt as boyceItemPrompt, edoTextPrompt as boyceTextPrompt } from "./profiles/boyce-prompts";
 import { alglinAnswersPrompt as alglinTxAnswersPrompt, alglinExamplePrompt as alglinTxExamplePrompt, alglinItemPrompt as alglinTxItemPrompt, alglinTextPrompt as alglinTxTextPrompt } from "./profiles/alglin-tx-prompts";
+import { nagregAnswersPrompt, nagregExamplePrompt, nagregItemPrompt, nagregResolutionPrompt, nagregTextPrompt } from "./profiles/nagreg-prompts";
+import { youngResolucaoPrompt } from "./profiles/young-solutions-prompts";
+import { edoescItemPrompt, edoescRespostaPrompt, edoescTeoriaPrompt } from "./profiles/edoesc-prompts";
+import { feynmanEquacaoPrompt, feynmanItemPrompt, feynmanRespostaPrompt, feynmanTeoriaPrompt } from "./profiles/feynman-prompts";
+import { apostilasExemploPrompt, apostilasItemPrompt, apostilasRespostaPrompt, apostilasTextoPrompt } from "./profiles/apostilas-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
 import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
@@ -23,6 +30,8 @@ import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
  * texto do prompt pode melhorar sem regravar a varredura.
  */
 const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
+  // O manual de soluções de Young e Freedman (física, inglês): a resolução de um exercício, com unidades e vetores.
+  "young-solutions-resolucao": youngResolucaoPrompt,
   "aritmetica-item": aritmeticaItemPrompt,
   // A recaptura aditiva da Aritmética: um pedaço da caixa de exercícios, com vários itens separados pelo número.
   "aritmetica-caja": aritmeticaCajaPrompt,
@@ -83,9 +92,18 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "alglin-escan-teoria": () => alglinEscanTeoriaPrompt(),
   "alglin-resposta-boldrini": (group) => alglinRespostaBoldriniPrompt(group),
   "alglin-resposta-steinbruch": (group) => alglinRespostaSteinbruchPrompt(group),
+  // As Equações Diferenciais escaneadas (Zill e Cullen, Figueiredo e Neves): o exercício, o trecho de teoria/exemplo e as respostas do fim.
+  "edoesc-item": edoescItemPrompt,
+  "edoesc-teoria": () => edoescTeoriaPrompt(),
+  "edoesc-resposta": (group) => edoescRespostaPrompt(group),
   // Os Schaum's Outline de probabilidade e estatística (inglês, ponto decimal): a faixa de fórmula e o item inteiro.
   "schaum-formula": () => schaumFormulaPrompt(),
   "schaum-item": schaumItemPrompt,
+  // Equações Diferenciais: o Schaum de Bronson e Costa (inglês): o problema, o resolvido (com a palavra SOLUTION), o trecho de teoria e a resposta do fim.
+  "edo-item": edoItemPrompt,
+  "edo-resolvido": edoResolvidoPrompt,
+  "edo-texto": () => edoTextoPrompt(),
+  "edo-resposta": edoRespostaPrompt,
   // A Álgebra Linear: o Schaum (Lipschutz e Lipson, em português) e o Fundamentos de Larson (em espanhol).
   "schaum-al-item": schaumAlItemPrompt,
   "schaum-al-resolvido": schaumAlResolvidoPrompt,
@@ -112,7 +130,29 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "alglin-tx-exemplo-en": () => alglinTxExamplePrompt("en"),
   "alglin-resposta-anton": () => alglinTxAnswersPrompt("pt", "A página corre em linhas, com várias respostas na mesma linha; o recorte abre com o título `Conjunto de exercícios N.M (página K)` (vire `Exercícios N.M`), com `Capítulo N Exercícios suplementares (página K)` (vire `Exercícios N.S`) ou com a continuação de uma lista. Depois das respostas da lista pode vir `Verdadeiro/falso N.M`: vire `Exercícios N.MVF` e escreva as letras numa linha só, precedidas de `1.` (`1. (a) Verdadeira (b) Falsa …`). Cada resposta começa pelo número do exercício; as partes `(a)`, `(b)` ficam na mesma linha. Gráficos e figuras não entram."),
   "alglin-resposta-poole": () => alglinTxAnswersPrompt("pt", "Uma coluna da página: a lista de cada seção abre com `Exercícios N.M`; o fim do capítulo traz `Questões de Revisão` (vire `Exercícios N.RE`, com o N do capítulo) e cada capítulo abre com `Capítulo N`, que NÃO é título de lista: ignore-o. Gráficos e figuras não entram. As respostas dos exercícios são curtas, em várias linhas."),
+  // Equações Diferenciais (Nagle, Saff e Snider; Reginaldo J. Santos).
+  "nagreg-item": nagregItemPrompt,
+  "nagreg-texto": () => nagregTextPrompt(),
+  "nagreg-exemplo": () => nagregExamplePrompt(),
+  "nagreg-resolucao": (group) => nagregResolutionPrompt(group),
+  "nagreg-resposta-nagle": () => nagregAnswersPrompt("Uma coluna da página: a lista de cada seção abre com `Exercícios da Seção N.M, página K`; `Problemas de revisão, página K` vira a linha `Exercícios 0.RE` (o capítulo é o da lista anterior); a lista `Exercícios A, página K` (apêndice) e as respostas dela NÃO entram: pule tudo até o próximo título. As respostas são curtas (uma palavra, uma fórmula, `Sim`, `Não`, ou uma EDO), várias por linha no livro, e algumas são legendas de gráfico, que não entram."),
+  // Feynman (Lições de Física e Dicas de Física): o trecho de teoria, a equação em destaque, o exercício e as respostas do fim.
+  "feynman-teoria": () => feynmanTeoriaPrompt(),
+  "feynman-equacao": () => feynmanEquacaoPrompt(),
+  "feynman-item": feynmanItemPrompt,
+  "feynman-resposta": () => feynmanRespostaPrompt(),
+  // Equações Diferenciais (Boyce e DiPrima): o problema, o trecho de teoria, o exemplo e as respostas do fim ("boyce-resposta:dica" leva a dica do bloco).
+  "boyce-item": boyceItemPrompt,
+  "boyce-texto": () => boyceTextPrompt(),
+  "boyce-exemplo": () => boyceExamplePrompt(),
+  "boyce-resposta": (hint) => boyceAnswersPrompt(hint === null || hint === "" || /^\d+$/.test(hint) ? null : hint),
   "alglin-resposta-lay": () => alglinTxAnswersPrompt("en", "A column of the page: each list opens with `Section N.M, page K` (write `Exercícios N.M`) or `Chapter N Supplementary Exercises, page K` (write `Exercícios N.S`); a crop that starts without a heading continues the previous list. Graphs and figures are not text: skip them."),
+  // As apostilas de Equações Diferenciais: o exercício, o trecho de teoria, o exemplo e as respostas do fim.
+  "apostilas-item": apostilasItemPrompt,
+  "apostilas-texto": () => apostilasTextoPrompt(),
+  "apostilas-exemplo": () => apostilasExemploPrompt(),
+  "apostilas-resposta-patricia": () => apostilasRespostaPrompt("O capítulo 10 da apostila: cada lista abre com `Exercícios N.M` (por exemplo `Exercícios 3.11`), e as respostas vêm numeradas `1.`, `2.`, com as partes `a.`, `b.` (escreva `a)`, `b)`). Pode haver gráficos, que não entram."),
+  "apostilas-resposta-motta": () => apostilasRespostaPrompt("O fim da apostila (`Respostas dos Exercícios`): `Capítulo N` e `Exercícios N.M` abrem os blocos (escreva só `Exercícios N.M`), e as respostas vêm numeradas `1.`, `3.`, `5.`, com as partes `a)`, `b)`. `Capítulo N` NÃO é título de lista: ignore-o."),
 };
 
 export function visionPromptFor(key: unknown, number: string | null): string | undefined {

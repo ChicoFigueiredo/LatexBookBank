@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { recognizeItem, visionDpiOf, visionPromptOf } from "@modules/scan/application/math-recognition";
-import type { OpenedPdf } from "@modules/scan/application/pdf-document";
+import { BlankRegionError, type OpenedPdf } from "@modules/scan/application/pdf-document";
 import type { MathRecognitionProvider, MathRecognitionRequest } from "@/shared/ports/math-recognition";
 
 /**
@@ -76,5 +76,30 @@ describe("prompt de visão pedido pelo perfil", () => {
     await recognizeItem(recognizer, pdf, item, undefined, [], lines, "P");
     await recognizeItem(recognizer, pdf, item, undefined, [], lines, "P", 600);
     expect(dpis).toEqual([200, 600]);
+  });
+
+  it("com prompt, a continuação em branco não derruba o item; todas em branco, sim", async () => {
+    const recognizer = {
+      id: "fake",
+      recognize: async () => ({ latex: "1. a", confidence: 0.9, alternatives: [], providerId: "fake", model: "m", durationMs: 5, recognizedAt: "" }),
+    } as unknown as MathRecognitionProvider;
+    const box = { x: 0, y: 0, width: 1, height: 0.2 };
+    const pdfWith = (blankPages: number[]) =>
+      ({
+        renderRegion: async (page: number) => {
+          if (blankPages.includes(page)) throw new BlankRegionError(page, box);
+          return new Uint8Array([1]);
+        },
+      }) as unknown as OpenedPdf;
+    const item = {
+      regions: [
+        { pageNumber: 5, box, role: "PRIMARY" },
+        { pageNumber: 6, box, role: "CONTINUATION" },
+      ],
+    } as never;
+    const lines = async () => [];
+    const read = await recognizeItem(recognizer, pdfWith([6]), item, undefined, [], lines, "P");
+    expect(read.latex).toBe("1. a");
+    await expect(recognizeItem(recognizer, pdfWith([5, 6]), item, undefined, [], lines, "P")).rejects.toBeInstanceOf(BlankRegionError);
   });
 });
