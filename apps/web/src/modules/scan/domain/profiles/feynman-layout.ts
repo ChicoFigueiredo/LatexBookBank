@@ -189,6 +189,8 @@ export function renderFeynmanBand(band: Band, column: { readonly left: number; r
     pushText("math", `${script}{${mapped.tex}}`, 0);
   }
   if (bad) return fail("índice ou símbolo que a geometria não traduz");
+  // O operador grande com limites (integral, soma, limite): os limites ficam soltos na linha, e a geometria não os prende ao símbolo.
+  if (out.some((piece) => piece.kind === "math" && /\\(?:int|oint|sum|prod|lim)(?![A-Za-z])/.test(piece.tex))) return fail("operador com limites");
 
   // Junta o romano de numerais e sinais que está colado a trechos de conta e fecha cada trecho em `$ $`.
   const runs: { kind: "text" | "emph" | "math"; tex: string }[] = [];
@@ -238,6 +240,17 @@ export function renderFeynmanBand(band: Band, column: { readonly left: number; r
   for (let i = 1; i < runs.length - 1; i++) {
     if (runs[i]!.kind === "text" && runs[i]!.tex === " " && runs[i - 1]!.kind === "math" && runs[i + 1]!.kind === "math") runs[i] = { kind: "math", tex: " " };
   }
+  // Dois expoentes (ou dois índices) seguidos na mesma base ("10^{-}^{12}") são um só.
+  const mergeScripts = (text: string): string => {
+    let current = text;
+    for (let guard = 0; guard < 6; guard++) {
+      const next = current.replace(/\^\{([^{}]*)\}\^\{([^{}]*)\}/g, "^{$1$2}").replace(/_\{([^{}]*)\}_\{([^{}]*)\}/g, "_{$1$2}");
+      if (next === current) break;
+      current = next;
+    }
+    return current;
+  };
+  for (const r of runs) if (r.kind === "math") r.tex = mergeScripts(r.tex);
   let latex = "";
   let run = "";
   const flush = () => {

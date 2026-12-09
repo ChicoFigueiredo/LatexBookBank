@@ -901,7 +901,8 @@ export function buildAlglinItems(source: readonly PageModel[], d: AlglinDialect)
         bandPage.set(band, page.pageNumber);
         const view = viewOf(band);
         const number = read.numbers.find((n) => Math.abs(n.baseline - band.baseline) <= 5) ?? null;
-        const failed = failedOf2(view);
+        // A linha em destaque que mistura prosa e conta ("F = ma, onde ...") não cabe em `\[ \]`: a visão lê.
+        const failed = failedOf2(view) || (number !== null && !view.onlyMath);
         if (failed || number !== null) {
           flushBlock();
           const slices = new Map<number, Extent>();
