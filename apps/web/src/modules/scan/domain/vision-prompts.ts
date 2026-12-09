@@ -11,9 +11,12 @@ import { alglinItemPrompt as alglinEscanItemPrompt, alglinRespostaBoldriniPrompt
 import { larsonAlItemPrompt, larsonAlRespuestaPrompt, larsonAlTextoPrompt, schaumAlItemPrompt, schaumAlRespostaPrompt, schaumAlResolvidoPrompt, schaumAlTextoPrompt } from "./profiles/alglin-sl-prompts";
 import { alglinEnItemPrompt, alglinEnRespostaPrompt, alglinEnTeoriaPrompt } from "./profiles/alglin-en-prompts";
 import { schaumFormulaPrompt, schaumItemPrompt } from "./profiles/schaum-prompts";
+import { edoItemPrompt, edoRespostaPrompt, edoResolvidoPrompt, edoTextoPrompt } from "./profiles/edo-prompts";
 import { alglinExemploPrompt as alglinTeoExemploPrompt, alglinItemPrompt as alglinTeoItemPrompt, alglinRespostaPrompt as alglinTeoRespostaPrompt, alglinTeoriaPrompt as alglinTeoTeoriaPrompt } from "./profiles/alglin-teo-prompts";
+import { edoAnswersPrompt as boyceAnswersPrompt, edoExamplePrompt as boyceExamplePrompt, edoItemPrompt as boyceItemPrompt, edoTextPrompt as boyceTextPrompt } from "./profiles/boyce-prompts";
 import { alglinAnswersPrompt as alglinTxAnswersPrompt, alglinExamplePrompt as alglinTxExamplePrompt, alglinItemPrompt as alglinTxItemPrompt, alglinTextPrompt as alglinTxTextPrompt } from "./profiles/alglin-tx-prompts";
 import { feynmanEquacaoPrompt, feynmanItemPrompt, feynmanRespostaPrompt, feynmanTeoriaPrompt } from "./profiles/feynman-prompts";
+import { apostilasExemploPrompt, apostilasItemPrompt, apostilasRespostaPrompt, apostilasTextoPrompt } from "./profiles/apostilas-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
 import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
@@ -87,6 +90,11 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   // Os Schaum's Outline de probabilidade e estatística (inglês, ponto decimal): a faixa de fórmula e o item inteiro.
   "schaum-formula": () => schaumFormulaPrompt(),
   "schaum-item": schaumItemPrompt,
+  // Equações Diferenciais: o Schaum de Bronson e Costa (inglês): o problema, o resolvido (com a palavra SOLUTION), o trecho de teoria e a resposta do fim.
+  "edo-item": edoItemPrompt,
+  "edo-resolvido": edoResolvidoPrompt,
+  "edo-texto": () => edoTextoPrompt(),
+  "edo-resposta": edoRespostaPrompt,
   // A Álgebra Linear: o Schaum (Lipschutz e Lipson, em português) e o Fundamentos de Larson (em espanhol).
   "schaum-al-item": schaumAlItemPrompt,
   "schaum-al-resolvido": schaumAlResolvidoPrompt,
@@ -118,7 +126,18 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "feynman-equacao": () => feynmanEquacaoPrompt(),
   "feynman-item": feynmanItemPrompt,
   "feynman-resposta": () => feynmanRespostaPrompt(),
+  // Equações Diferenciais (Boyce e DiPrima): o problema, o trecho de teoria, o exemplo e as respostas do fim ("boyce-resposta:dica" leva a dica do bloco).
+  "boyce-item": boyceItemPrompt,
+  "boyce-texto": () => boyceTextPrompt(),
+  "boyce-exemplo": () => boyceExamplePrompt(),
+  "boyce-resposta": (hint) => boyceAnswersPrompt(hint === null || hint === "" || /^\d+$/.test(hint) ? null : hint),
   "alglin-resposta-lay": () => alglinTxAnswersPrompt("en", "A column of the page: each list opens with `Section N.M, page K` (write `Exercícios N.M`) or `Chapter N Supplementary Exercises, page K` (write `Exercícios N.S`); a crop that starts without a heading continues the previous list. Graphs and figures are not text: skip them."),
+  // As apostilas de Equações Diferenciais: o exercício, o trecho de teoria, o exemplo e as respostas do fim.
+  "apostilas-item": apostilasItemPrompt,
+  "apostilas-texto": () => apostilasTextoPrompt(),
+  "apostilas-exemplo": () => apostilasExemploPrompt(),
+  "apostilas-resposta-patricia": () => apostilasRespostaPrompt("O capítulo 10 da apostila: cada lista abre com `Exercícios N.M` (por exemplo `Exercícios 3.11`), e as respostas vêm numeradas `1.`, `2.`, com as partes `a.`, `b.` (escreva `a)`, `b)`). Pode haver gráficos, que não entram."),
+  "apostilas-resposta-motta": () => apostilasRespostaPrompt("O fim da apostila (`Respostas dos Exercícios`): `Capítulo N` e `Exercícios N.M` abrem os blocos (escreva só `Exercícios N.M`), e as respostas vêm numeradas `1.`, `3.`, `5.`, com as partes `a)`, `b)`. `Capítulo N` NÃO é título de lista: ignore-o."),
 };
 
 export function visionPromptFor(key: unknown, number: string | null): string | undefined {
