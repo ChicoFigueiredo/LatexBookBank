@@ -12,6 +12,7 @@ import { larsonAlItemPrompt, larsonAlRespuestaPrompt, larsonAlTextoPrompt, schau
 import { alglinEnItemPrompt, alglinEnRespostaPrompt, alglinEnTeoriaPrompt } from "./profiles/alglin-en-prompts";
 import { schaumFormulaPrompt, schaumItemPrompt } from "./profiles/schaum-prompts";
 import { alglinExemploPrompt as alglinTeoExemploPrompt, alglinItemPrompt as alglinTeoItemPrompt, alglinRespostaPrompt as alglinTeoRespostaPrompt, alglinTeoriaPrompt as alglinTeoTeoriaPrompt } from "./profiles/alglin-teo-prompts";
+import { alglinAnswersPrompt as alglinTxAnswersPrompt, alglinExamplePrompt as alglinTxExamplePrompt, alglinItemPrompt as alglinTxItemPrompt, alglinTextPrompt as alglinTxTextPrompt } from "./profiles/alglin-tx-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
 import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
@@ -102,6 +103,16 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "alglin-teo-teoria": () => alglinTeoTeoriaPrompt(),
   "alglin-teo-exemplo": () => alglinTeoExemploPrompt(),
   "alglin-teo-resposta": alglinTeoRespostaPrompt,
+  // Os livros-texto de álgebra linear (Anton, Poole em português; Lay em inglês): o exercício, o trecho de teoria ou exemplo e as respostas dos ímpares.
+  "alglin-tx-item": (number) => alglinTxItemPrompt("pt", number),
+  "alglin-tx-item-en": (number) => alglinTxItemPrompt("en", number),
+  "alglin-tx-texto": () => alglinTxTextPrompt("pt"),
+  "alglin-tx-texto-en": () => alglinTxTextPrompt("en"),
+  "alglin-tx-exemplo": () => alglinTxExamplePrompt("pt"),
+  "alglin-tx-exemplo-en": () => alglinTxExamplePrompt("en"),
+  "alglin-resposta-anton": () => alglinTxAnswersPrompt("pt", "A página corre em linhas, com várias respostas na mesma linha; o recorte abre com o título `Conjunto de exercícios N.M (página K)` (vire `Exercícios N.M`), com `Capítulo N Exercícios suplementares (página K)` (vire `Exercícios N.S`) ou com a continuação de uma lista. Depois das respostas da lista pode vir `Verdadeiro/falso N.M`: vire `Exercícios N.MVF` e escreva as letras numa linha só, precedidas de `1.` (`1. (a) Verdadeira (b) Falsa …`). Cada resposta começa pelo número do exercício; as partes `(a)`, `(b)` ficam na mesma linha. Gráficos e figuras não entram."),
+  "alglin-resposta-poole": () => alglinTxAnswersPrompt("pt", "Uma coluna da página: a lista de cada seção abre com `Exercícios N.M`; o fim do capítulo traz `Questões de Revisão` (vire `Exercícios N.RE`, com o N do capítulo) e cada capítulo abre com `Capítulo N`, que NÃO é título de lista: ignore-o. Gráficos e figuras não entram. As respostas dos exercícios são curtas, em várias linhas."),
+  "alglin-resposta-lay": () => alglinTxAnswersPrompt("en", "A column of the page: each list opens with `Section N.M, page K` (write `Exercícios N.M`) or `Chapter N Supplementary Exercises, page K` (write `Exercícios N.S`); a crop that starts without a heading continues the previous list. Graphs and figures are not text: skip them."),
 };
 
 export function visionPromptFor(key: unknown, number: string | null): string | undefined {
