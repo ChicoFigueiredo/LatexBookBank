@@ -142,7 +142,11 @@ export function splitAnswerBlock(reading: string, section: string | null): { rea
     if (start) {
       // "$1.$ texto": o cifrão que abre o número fecha logo depois dele, e não faz parte da resposta.
       const rest = start[1] === "" ? (start[3] ?? "") : (start[3] ?? "").replace(/^\$\s*/, "");
-      answers.push({ group: current, number: String(Number.parseInt(start[2]!, 10)), lines: [rest] });
+      const number = String(Number.parseInt(start[2]!, 10));
+      const previous = answers.at(-1);
+      // O mesmo número de novo, logo em seguida ("3. (a) …" e depois "3. (c) …"): a visão partiu a resposta em linhas, e é a mesma resposta.
+      if (previous !== undefined && previous.group === current && previous.number === number && /^\(?[a-z]\)/.test(rest.trim())) previous.lines.push(rest);
+      else answers.push({ group: current, number, lines: [rest] });
     } else if (answers.length > 0 && line.trim() !== "") {
       answers.at(-1)!.lines.push(line.trim());
     }

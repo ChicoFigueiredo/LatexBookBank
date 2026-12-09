@@ -61,6 +61,9 @@ describe("registro de perfis", () => {
       "book-baldor-solucionario-v1@1",
       "book-boldrini-respostas-v1@3",
       "book-boldrini-v1@2",
+      "book-boyce-edo-respostas-v1@1",
+      "book-boyce-edo-v1@1",
+      "book-bronson-edo-v1@1",
       "book-devore-estatistica-respostas-v1@1",
       "book-devore-estatistica-v1@1",
       "book-elon-algebra-linear-v1@1",
@@ -106,6 +109,8 @@ describe("registro de perfis", () => {
       "book-strang-linear-algebra-v1@3",
       "book-strang-respostas-v1@2",
       "book-v1@1",
+      "book-young-fisica-respostas-v1@1",
+      "book-young-fisica-v1@1",
       "exam-enem-v1@1",
       "exam-v1@1",
     ]);

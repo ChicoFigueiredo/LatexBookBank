@@ -286,11 +286,19 @@ const AREAS: Readonly<Record<string, string>> = {
   ...Object.fromEntries(Object.keys(STATISTICS).map((slug) => [slug, "estatistica"])),
   ...Object.fromEntries(Object.keys(LINEAR_ALGEBRA).map((slug) => [slug, "algebra-linear"])),
 };
+/** Livro com área própria dentro da coleção: só para a Conferência (a lateral do acervo segue a área da coleção). */
+const BOOK_AREAS: Readonly<Record<string, string>> = {
+  // Matemática comercial e financeira: o gabarito `455%` vale pela última casa (Math Derive #198).
+  "fme/v11": "financeira",
+};
 /**
  * A área de uma coleção (`calculo`, `analise`…), ou `undefined` se a coleção não tem. Vale para o acervo
  * e para a Conferência: o motor escolhe pela área a política de função automática (`g(2)` sem declaração).
  */
 export const areaOf = (colecao: string): string | undefined => AREAS[colecao];
+/** A área de um livro para a Conferência: a própria (`fme/v11` é `financeira`) ou a da coleção. */
+export const areaOfBook = (colecao: string, grupo: string): string | undefined =>
+  BOOK_AREAS[`${colecao}/${grupo}`] ?? areaOf(colecao);
 const AREA_NAMES: Readonly<Record<string, string>> = {
   "ensino-basico": "Ensino Básico",
   "ensino-medio": "Ensino Médio",
@@ -298,6 +306,7 @@ const AREA_NAMES: Readonly<Record<string, string>> = {
   analise: "Análise",
   estatistica: "Estatística",
   "algebra-linear": "Álgebra Linear",
+  financeira: "Matemática Financeira",
 };
 
 export const collectionName = (colecao: string): string => COLLECTION_NAMES[colecao] ?? SINGLE_BOOK[colecao]?.[0] ?? colecao;

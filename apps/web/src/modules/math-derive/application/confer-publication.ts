@@ -1,5 +1,5 @@
 import { isCalc, isFigure, type CalcCell, type ItemCells, type MathCell } from "../domain/cell";
-import { areaOf, type PublicationMap } from "../domain/acervo";
+import { areaOfBook, type PublicationMap } from "../domain/acervo";
 import { levelOf, suggestCause } from "../domain/cause";
 import type { ConferCell, EngineResult, MathEngine, Verdict } from "../domain/engine";
 import { buildItems, type BuiltItem, type MathItem } from "../domain/item";
@@ -335,8 +335,8 @@ export async function conferPublication(deps: ConferDeps, options: ConferOptions
   const chapters = new Map<number, BuiltItem[]>();
   for (const b of built) chapters.set(b.chapter, [...(chapters.get(b.chapter) ?? []), b]);
 
-  const collection = deps.publications?.get(publication.id)?.colecao;
-  const area = collection === undefined ? undefined : areaOf(collection);
+  const mapping = deps.publications?.get(publication.id);
+  const area = mapping === undefined ? undefined : areaOfBook(mapping.colecao, mapping.grupo);
   const session = area === undefined ? {} : { area };
   const engineVersion = await deps.engine.version();
   const previous: ReadonlyMap<string, PreviousItem> = options.save
