@@ -69,6 +69,13 @@ export interface AssembleOptions {
    * das respostas dizem onde cada coluna começa (D77). `null` deixa a detecção decidir.
    */
   readonly pageDividers?: (lines: readonly TextLine[], style: PublicationStyle) => readonly number[] | null;
+  /**
+   * Os cortes horizontais de uma página (a posição `y` de cada um), quando um título ou uma caixa de largura inteira separa
+   * trechos de colunas diferentes: o título que atravessa a calha, o "Exemplo" cuja caixa abre em duas colunas por baixo de
+   * um texto que também tem as suas. Cada faixa entre dois cortes ganha as próprias colunas (e as próprias vagas, em ordem), e
+   * a leitura passa a ser faixa → coluna → altura. `null` ou vazio: a página é uma faixa só, como sempre foi.
+   */
+  readonly pageBands?: (lines: readonly TextLine[], page: PageModel) => readonly number[] | null;
 }
 
 /** As colunas entre os divisores dados, da margem esquerda à direita das linhas da página. */
@@ -105,39 +112,46 @@ export function assembleDocument(pages: readonly PageModel[], options: AssembleO
       ? []
       : page.graphics.filter((graphic, index) => !furnitureGraphics?.has(index) && !isColumnRule(graphic, page));
 
-    const extent: Rect[] = [...pageLines, ...pageGraphics];
-    if (extent.length === 0) continue;
+    const cuts = [...(options.pageBands?.(pageLines, page) ?? [])].sort((a, b) => a - b);
+    // Uma faixa por intervalo entre cortes; o que cruza o corte pertence à faixa onde começa.
+    const stripOf = (y0: number): number => cuts.filter((cut) => y0 >= cut).length;
+    for (let strip = 0; strip <= cuts.length; strip++) {
+      const stripLines = pageLines.filter((line) => stripOf(line.y0) === strip);
+      const stripGraphics = pageGraphics.filter((graphic) => stripOf(graphic.y0) === strip);
+      const extent: Rect[] = [...stripLines, ...stripGraphics];
+      if (extent.length === 0) continue;
 
-    const forced = options.pageDividers?.(pageLines, style) ?? null;
-    const columns =
-      forced !== null && forced.length > 0
-        ? columnsAt(pageLines, forced)
-        : options.singleColumn
-          ? []
-          : detectColumns(pageLines, { hints });
-    const effective = columns.length > 0 ? columns : [bounds(extent)];
-    const box = bounds(extent);
-    const first = slots.length;
+      const forced = options.pageDividers?.(stripLines, style) ?? null;
+      const columns =
+        forced !== null && forced.length > 0
+          ? columnsAt(stripLines, forced)
+          : options.singleColumn
+            ? []
+            : detectColumns(stripLines, { hints });
+      const effective = columns.length > 0 ? columns : [bounds(extent)];
+      const box = bounds(extent);
+      const first = slots.length;
 
-    effective.forEach((column, columnIndex) => {
-      slots.push({
-        index: first + columnIndex,
-        pageNumber: page.pageNumber,
-        columnIndex,
-        columnCount: effective.length,
-        column,
-        top: box.y0,
-        bottom: box.y1,
-        pageLeft: box.x0,
-        pageRight: box.x1,
+      effective.forEach((column, columnIndex) => {
+        slots.push({
+          index: first + columnIndex,
+          pageNumber: page.pageNumber,
+          columnIndex,
+          columnCount: effective.length,
+          column,
+          top: box.y0,
+          bottom: box.y1,
+          pageLeft: box.x0,
+          pageRight: box.x1,
+        });
       });
-    });
 
-    for (const line of pageLines) {
-      lines.push({ ...line, slot: first + columnOf(line, effective) });
-    }
-    for (const graphic of pageGraphics) {
-      graphics.push({ ...graphic, pageNumber: page.pageNumber, slot: first + columnOf(graphic, effective) });
+      for (const line of stripLines) {
+        lines.push({ ...line, slot: first + columnOf(line, effective) });
+      }
+      for (const graphic of stripGraphics) {
+        graphics.push({ ...graphic, pageNumber: page.pageNumber, slot: first + columnOf(graphic, effective) });
+      }
     }
   }
 

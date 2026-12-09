@@ -219,6 +219,11 @@ export interface CaptureProfile {
    */
   readonly singleColumn?: boolean;
   /**
+   * Os cortes horizontais de uma página (ver `AssembleOptions.pageBands`): o título de largura inteira, a caixa que abre em
+   * colunas por baixo de um texto que também as tem. Devolve a posição `y` de cada corte. Perfil que não o define não muda.
+   */
+  pageBands?(lines: readonly TextLine[], page: PageModel): readonly number[] | null;
+  /**
    * Decide o texto de um trecho a partir da fonte dele, antes de o trecho virar linha.
    *
    * Existe para o livro cuja fonte de símbolos entrega o código do glifo como se fosse caractere

@@ -86,6 +86,7 @@ export function buildProposal(allPages: readonly PageModel[], profile: CapturePr
     ...(profile.isProtected ? { protect: profile.isProtected.bind(profile) } : {}),
     ...(profile.columnHints ? { columnHints: profile.columnHints.bind(profile) } : {}),
     ...(profile.singleColumn ? { singleColumn: true } : {}),
+    ...(profile.pageBands ? { pageBands: profile.pageBands.bind(profile) } : {}),
     // A zona que declara colunas tem as dela, mesmo num documento de uma coluna só.
     ...(zones.some((zone) => zone.columns)
       ? {
