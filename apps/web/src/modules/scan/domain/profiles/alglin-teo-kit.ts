@@ -5,7 +5,7 @@ import type { Graphic, PageModel, TextSpan } from "../page";
 import type { ProposedRegion } from "../proposal";
 import { UNREADABLE_SYMBOL } from "../symbol-fonts";
 import { bandsOf, escapeTex, joinText, mergeSystems, plainOf, renderBand, type Band, type BandLanguage, type Rect, type Rendered } from "./algebra-layout";
-import { figureDraft, figureSpots, placeFigures, type FigureSpot } from "./digital-figures";
+import { captionFor, figureDraft, figureSpots, placeFigures, type FigureCaption, type FigureSpot } from "./digital-figures";
 import { fixHyphens } from "./elon-layout";
 import type { Extent } from "./ocr-kit";
 import { tidyLatex } from "./stewart-layout";
@@ -64,7 +64,7 @@ export interface AlglinLabel {
 }
 
 export type AlglinEvent =
-  | { readonly t: "section"; readonly level: "SECTION" | "SUBSECTION"; readonly number: string; readonly title: string; readonly extraBands?: number }
+  | { readonly t: "section"; readonly level: "SECTION" | "SUBSECTION"; readonly number: string; readonly title: string; readonly extraBands?: number; readonly thenExercises?: string }
   | { readonly t: "exercises"; readonly group: string }
   | { readonly t: "question"; readonly number: string; readonly label: string }
   | { readonly t: "label"; readonly label: AlglinLabel }
@@ -119,8 +119,30 @@ export interface AlglinDialect {
   /** O bloco rotulado continua por vários parágrafos (a demonstração e o exemplo) ou só até o fim do parágrafo (o enunciado)? */
   readonly spansParagraphs: (label: AlglinLabel) => boolean;
   /** A visão (prompts pelo nome). */
-  readonly prompts: { readonly item: string; readonly teoria: string; readonly exemplo: string };
+  readonly prompts: { readonly item: string; readonly teoria: string; readonly exemplo: string; readonly equacao?: string };
   readonly digitalGuard: boolean;
+  /**
+   * As margens da coluna de texto desta página, quando mudam de uma página para outra (o livro com a coluna de figuras ora à
+   * esquerda, ora à direita). Sem isto valem `left` e `right`.
+   */
+  readonly layout?: (page: PageModel) => { readonly left: number; readonly right: number };
+  /**
+   * A equação que o PDF traz como imagem (livro composto em fotolito): a imagem baixa dentro da coluna, sozinha na linha, é uma
+   * equação em destaque — vira um item próprio, lido pela visão; a que está no meio de uma linha de texto é um símbolo, e a
+   * faixa vai à visão. Só a imagem com esta altura (pontos) ou menos.
+   */
+  readonly equationImages?: { readonly maxHeight: number; readonly label: RegExp };
+  /**
+   * Com `equationImages`: a linha em destaque (centrada na coluna) que a geometria não leu, ou que traz número de equação, é um
+   * item próprio — a visão lê só ela, e o parágrafo em volta fica com a prosa.
+   */
+  readonly equationBands?: boolean;
+  /** A leitura própria de uma faixa (no lugar de `renderBand`): a coluna é a da página. */
+  readonly renderBand?: (band: Band, column: { readonly left: number; readonly right: number }, pieces: readonly Graphic[]) => Rendered;
+  /** As legendas de figura impressas na margem ou embaixo do desenho. */
+  readonly captionsOf?: (page: PageModel, spans: readonly TextSpan[]) => readonly FigureCaption[];
+  /** As tabelas desenhadas (legenda + filetes): cada uma vira uma figura inteira. */
+  readonly tablesOf?: (page: PageModel, spans: readonly TextSpan[], column: { readonly left: number; readonly right: number }) => readonly { readonly rect: Rect; readonly caption: FigureCaption }[];
   /** Figura: o menor e o maior desenho que conta. */
   readonly figure: { readonly minWidth: number; readonly minHeight: number; readonly maxWidth: number };
   /** O fim da demonstração: o quadradinho desenhado no fim da linha. */
@@ -176,7 +198,7 @@ export function matrixSuspect(band: Band): boolean {
   return baselines.length >= 3;
 }
 
-const isDisplayBand = (band: Band, d: AlglinDialect): boolean => band.x0 >= d.left + 28 && band.x1 <= d.right - 30;
+const isDisplayBand = (band: Band, column: { readonly left: number; readonly right: number }): boolean => band.x0 >= column.left + 28 && band.x1 <= column.right - 30;
 
 // ---------------------------------------------------------------------------------------------
 // A leitura de uma página
@@ -191,6 +213,14 @@ export interface ReadPage {
   readonly bars: readonly Graphic[];
   /** Os quadradinhos de fim de demonstração. */
   readonly marks: readonly Rect[];
+  /** As equações em destaque que o PDF traz como imagem (`equationImages`), com o número impresso. */
+  readonly equations: readonly { readonly rect: Rect; readonly label: string | null }[];
+  readonly captions: readonly FigureCaption[];
+  /** Os números de equação impressos à direita ("(19.3)"), fora do corpo. */
+  readonly numbers: readonly TextSpan[];
+  /** As tabelas: a figura inteira, com a legenda. */
+  readonly tables: readonly { readonly rect: Rect; readonly caption: FigureCaption }[];
+  readonly column: { readonly left: number; readonly right: number };
 }
 
 const controlToUnreadable = (span: TextSpan): TextSpan => (/[\u0000-\u0008\u000e-\u001f]/.test(span.text) ? { ...span, text: span.text.replace(/[\u0000-\u0008\u000e-\u001f]/g, UNREADABLE_SYMBOL) } : span);
@@ -278,11 +308,58 @@ export function splitQuestionColumns(bands: readonly Band[]): Band[] {
   return out.sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
 }
 
+const overlapsV = (a: Rect, b: Rect): number => Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+
+/**
+ * As imagens pequenas da coluna (`equationImages`): em destaque, sozinhas na linha, são equações; no meio de uma linha de
+ * texto, são símbolos (um sinal, um sublinhado) e entram na faixa como um trecho ilegível, para a visão ler a faixa.
+ */
+function equationsOf(page: PageModel, body: readonly TextSpan[], column: { readonly left: number; readonly right: number }, d: AlglinDialect, figures: readonly FigureSpot[]): { equations: { rect: Rect; label: string | null }[]; symbols: TextSpan[]; labels: Set<TextSpan> } {
+  const cfg = d.equationImages;
+  const out = { equations: [] as { rect: Rect; label: string | null }[], symbols: [] as TextSpan[], labels: new Set<TextSpan>() };
+  if (!cfg) return out;
+  const images = page.graphics
+    .filter((g) => g.kind === "image" && g.y1 - g.y0 <= cfg.maxHeight && g.y0 >= d.headerBaseline - 4 && g.x0 >= column.left - 8 && g.x1 <= column.right + 8)
+    .filter((g) => !figures.some((f) => f.rect.x0 <= g.x0 + 2 && f.rect.x1 >= g.x1 - 2 && f.rect.y0 <= g.y0 + 2 && f.rect.y1 >= g.y1 - 2))
+    .map((g): Rect => ({ x0: g.x0, y0: g.y0, x1: g.x1, y1: g.y1 }));
+  const prose = body.filter((s) => s.text.trim() !== "" && s.size >= 8.8 && !cfg.label.test(s.text.trim()));
+  const display: Rect[] = [];
+  for (const image of images) {
+    const mid = (image.y0 + image.y1) / 2;
+    // O texto da mesma linha, encostado na imagem (a menos de 18 pt dela): o símbolo no meio da frase.
+    const mates = prose.filter((s) => s.baseline - 0.75 * s.size < mid && s.baseline + 0.25 * s.size > mid && Math.max(image.x0 - s.x1, s.x0 - image.x1, 0) <= 18);
+    if (mates.length > 0) {
+      const mate = mates.sort((a, b) => Math.abs(a.x0 - image.x0) - Math.abs(b.x0 - image.x0))[0]!;
+      out.symbols.push({ text: UNREADABLE_SYMBOL, x0: image.x0, x1: image.x1, y0: mate.y0, y1: mate.y1, baseline: mate.baseline, size: mate.size, fontName: mate.fontName, bold: false, italic: false, math: true });
+    } else display.push(image);
+  }
+  // As imagens da mesma equação (os dois lados do sinal, as linhas de um sistema) se juntam em uma.
+  const rows: { x0: number; y0: number; x1: number; y1: number }[] = [];
+  for (const image of display.sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0)) {
+    const near = rows.find((r) => overlapsV(r, image) > 0.4 * Math.min(r.y1 - r.y0, image.y1 - image.y0) || image.y0 - r.y1 <= 4);
+    if (near) {
+      near.x0 = Math.min(near.x0, image.x0);
+      near.y0 = Math.min(near.y0, image.y0);
+      near.x1 = Math.max(near.x1, image.x1);
+      near.y1 = Math.max(near.y1, image.y1);
+    } else rows.push({ ...image });
+  }
+  for (const rect of rows) {
+    const number = body.find((s) => cfg.label.test(s.text.trim()) && s.baseline >= rect.y0 - 4 && s.baseline <= rect.y1 + 10 && s.x0 >= column.right - 70);
+    if (number) out.labels.add(number);
+    out.equations.push({ rect: number ? { ...rect, x1: Math.max(rect.x1, number.x1) } : rect, label: number ? number.text.trim() : null });
+  }
+  return out;
+}
+
 export function readAlglinPage(page: PageModel, d: AlglinDialect): ReadPage {
   const all = page.lines.flatMap((line) => line.spans).map(controlToUnreadable);
+  const column = d.layout?.(page) ?? { left: d.left, right: d.right };
   const body = all.filter((s) => s.baseline >= d.headerBaseline && (d.footerBaseline === undefined || s.baseline <= d.footerBaseline));
   const opening = d.opening(page, all);
   const taken = new Set<TextSpan>(opening?.spans ?? []);
+  const tables = d.tablesOf?.(page, body, column) ?? [];
+  const inTable = (s: TextSpan): boolean => tables.some((t) => (s.x0 + s.x1) / 2 >= t.rect.x0 - 2 && (s.x0 + s.x1) / 2 <= t.rect.x1 + 2 && s.baseline >= t.rect.y0 - 2 && s.baseline <= t.rect.y1 + 4);
   const figures = [
     ...figureSpots({
       graphics: page.graphics,
@@ -296,19 +373,30 @@ export function readAlglinPage(page: PageModel, d: AlglinDialect): ReadPage {
       top: d.headerBaseline - 4,
     }),
     ...scatteredFigures(page, body, d),
-  ].sort((a, b) => a.rect.y0 - b.rect.y0 || a.rect.x0 - b.rect.x0);
+  ]
+    .filter((f) => !tables.some((t) => f.rect.x0 >= t.rect.x0 - 4 && f.rect.x1 <= t.rect.x1 + 4 && f.rect.y0 >= t.rect.y0 - 4 && f.rect.y1 <= t.rect.y1 + 4))
+    .sort((a, b) => a.rect.y0 - b.rect.y0 || a.rect.x0 - b.rect.x0);
+  const found = equationsOf(page, body, column, d, figures);
+  for (const label of found.labels) taken.add(label);
+  // O número da equação à direita ("(19.3)") nunca é corpo: o das equações em imagem já foi achado, e o das linhas de texto sai aqui.
+  const numbers = d.equationImages
+    ? body.filter((s) => d.equationImages!.label.test(s.text.trim()) && s.x0 >= column.right - 70 && s.baseline > d.headerBaseline)
+    : [];
+  for (const number of numbers) taken.add(number);
   const inFigure = (s: TextSpan): boolean => {
     const cx = (s.x0 + s.x1) / 2;
     const cy = s.baseline - s.size * 0.3;
     const hit = figures.some((f) => cx >= f.crop.x0 - 2 && cx <= f.crop.x1 + 2 && cy >= f.crop.y0 - 2 && cy <= f.crop.y1 + 2);
     return hit && (d.isFigureFont?.(s) === true || s.text.trim().length <= 14 || s.size < 9);
   };
-  const kept = body.filter((s) => !taken.has(s) && !inFigure(s) && !(d.isSide?.(s, page) ?? false));
+  const kept = body.filter((s) => !taken.has(s) && !inFigure(s) && !inTable(s) && !(d.isSide?.(s, page) ?? false));
+  const withSymbols = found.symbols.length > 0 ? [...kept, ...found.symbols] : kept;
   const bars = page.pieces ?? [];
-  const merged = mergeSameLine(mergeSystems(bandsOf(kept, bars)));
+  const merged = mergeSameLine(mergeSystems(bandsOf(withSymbols, bars)));
   const bands = d.splitColumns === true ? splitQuestionColumns(merged) : merged;
   const marks = (page.graphics.filter((g) => g.kind === "drawing") as Rect[]).filter((g) => g.x1 - g.x0 >= 3 && g.x1 - g.x0 <= 12 && g.y1 - g.y0 >= 4 && g.y1 - g.y0 <= 12);
-  return { page, spans: kept, opening, figures, bands, bars, marks };
+  const captions = d.captionsOf?.(page, all) ?? [];
+  return { page, spans: kept, opening, figures, bands, bars, marks, equations: found.equations, captions, numbers, tables, column };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -376,6 +464,8 @@ export function buildAlglinItems(source: readonly PageModel[], d: AlglinDialect)
 
   const bandPage = new Map<Band, number>();
   const pageOfBand = (band: Band): number => bandPage.get(band) ?? 0;
+  const columns = new Map<number, { left: number; right: number }>();
+  const columnOf = (pageNumber: number): { left: number; right: number } => columns.get(pageNumber) ?? { left: d.left, right: d.right };
   const barsByPage = new Map<number, readonly Graphic[]>(pages.map((p) => [p.pageNumber, p.pieces ?? []]));
   const barsOf = (n: number): readonly Graphic[] => barsByPage.get(n) ?? [];
 
@@ -394,6 +484,7 @@ export function buildAlglinItems(source: readonly PageModel[], d: AlglinDialect)
   const isMathBand = (band: Band): boolean => !d.geometry && band.spans.some((s) => d.isMathSpan?.(s) === true);
 
   function viewOf(band: Band, broken: readonly string[] = []): Rendered {
+    if (d.renderBand) return d.renderBand(band, columnOf(pageOfBand(band)), barsOf(pageOfBand(band)));
     if (!d.geometry) {
       const plain = plainOf(band.spans);
       if (isMathBand(band) || hasUnreadable(plain)) return { plain, latex: null, onlyMath: false, failed: true, reason: "matemática na camada de texto do livro", result: false };
@@ -472,7 +563,7 @@ export function buildAlglinItems(source: readonly PageModel[], d: AlglinDialect)
     else if (rendered.some(failedOf)) {
       for (let start = 0; start < rendered.length; ) {
         let end = Math.min(rendered.length, start + WINDOW);
-        while (end < rendered.length && end < start + WINDOW + 6 && isDisplayBand(rendered[end - 1]!.band, d) && isDisplayBand(rendered[end]!.band, d)) end++;
+        while (end < rendered.length && end < start + WINDOW + 6 && isDisplayBand(rendered[end - 1]!.band, columnOf(pageOfBand(rendered[end - 1]!.band))) && isDisplayBand(rendered[end]!.band, columnOf(pageOfBand(rendered[end]!.band)))) end++;
         const items = rendered.slice(start, end);
         windows.push({ items, failed: items.some(failedOf) });
         start = end;
@@ -690,23 +781,61 @@ export function buildAlglinItems(source: readonly PageModel[], d: AlglinDialect)
     if (read.opening) openChapter(page, read.opening);
     if (chapter === null) continue;
     for (const band of read.bands) bandPage.set(band, page.pageNumber);
+    columns.set(page.pageNumber, read.column);
+    // As tabelas são figuras inteiras (a legenda e o quadro), na ordem do desenho entre os outros.
+    const spots: { readonly spot: FigureSpot; readonly caption: FigureCaption | null; readonly table: boolean }[] = [
+      ...read.figures.map((spot) => ({ spot, caption: null as FigureCaption | null, table: false })),
+      ...read.tables.map((t) => ({ spot: { rect: t.rect, crop: t.rect, kind: "vector" as const }, caption: t.caption as FigureCaption | null, table: true })),
+    ].sort((a, b) => a.spot.rect.y0 - b.spot.rect.y0 || a.spot.rect.x0 - b.spot.rect.x0);
+    const usedCaptions = new Set<FigureCaption>(read.tables.map((t) => t.caption));
     let nextFigure = 0;
     const placeFiguresBefore = (y: number): void => {
-      while (nextFigure < read.figures.length && read.figures[nextFigure]!.rect.y0 <= y) {
-        const spot = read.figures[nextFigure++]!;
+      while (nextFigure < spots.length && spots[nextFigure]!.spot.rect.y0 <= y) {
+        const { spot, caption: own, table } = spots[nextFigure++]!;
         const owner = mode === "exercises" && question !== null ? question : null;
+        const caption = own ?? captionFor(spot, read.captions, usedCaptions);
         const draft = figureDraft({
           key: uniqueKey(`FIGURE:p${page.pageNumber}:${Math.round(spot.rect.y0)}`),
           parentKey: owner !== null ? owner.key : parentKey(),
           pageNumber: page.pageNumber,
           page,
           spot,
-          bodyWidth: d.right - d.left,
-          caption: null,
-          evidence: "desenho vetorial do PDF fora da linha de texto: figura (gráfico ou diagrama)",
+          bodyWidth: read.column.right - read.column.left,
+          caption,
+          evidence: table ? "tabela desenhada: a legenda e o quadro inteiros, como figura" : "desenho vetorial do PDF fora da linha de texto: figura (gráfico ou diagrama)",
         });
         if (owner !== null) owner.figures.push(draft);
         else figureDrafts.push({ draft, rect: spot.rect, page });
+      }
+    };
+    // As equações em destaque que são imagem: cada uma é um item próprio, e o parágrafo que a atravessa continua depois dela.
+    let nextEquation = 0;
+    const placeEquationsBefore = (y: number): void => {
+      while (nextEquation < read.equations.length && read.equations[nextEquation]!.rect.y0 <= y) {
+        const { rect, label } = read.equations[nextEquation++]!;
+        if (mode === "skip" || mode === "exercises") continue;
+        flushBlock();
+        const slices = new Map<number, Extent>();
+        grow(slices, page.pageNumber, rect);
+        const number = label === null ? null : label.replace(/[()]/g, "").trim();
+        drafts.push(
+          base({
+            key: uniqueKey(number === null ? `EQUATION:p${page.pageNumber}:${Math.round(rect.y0)}` : `EQUATION:${number}`),
+            parentKey: parentKey(),
+            kind: "CONTENT",
+            originalLabel: label,
+            number,
+            title: null,
+            pageNumber: page.pageNumber,
+            regions: regionsOf(slices, geometry),
+            text: label ?? "",
+            needsMath: true,
+            confidenceParts: { pattern: 0.85, layout: 0.7, continuity: 0.9 },
+            evidence: ["equação em destaque que o PDF traz como imagem: a visão lê o recorte", label === null ? "sem número impresso" : `equação ${label}`],
+            metadata: { visionPrompt: d.prompts.equacao ?? d.prompts.teoria, theoryKind: "equation" },
+          }),
+        );
+        contentCount++;
       }
     };
 
@@ -714,6 +843,7 @@ export function buildAlglinItems(source: readonly PageModel[], d: AlglinDialect)
     for (let index = 0; index < bands.length; index++) {
       const band = bands[index]!;
       placeFiguresBefore(band.y0);
+      placeEquationsBefore(band.y0);
       const first = leftmost(band);
       if (!first) continue;
       const plain = plainOf(band.spans).trim();
@@ -733,6 +863,8 @@ export function buildAlglinItems(source: readonly PageModel[], d: AlglinDialect)
           rect = { x0: Math.min(rect.x0, next.x0), y0: rect.y0, x1: Math.max(rect.x1, next.x1), y1: next.y1 };
         }
         openSection(page, event, rect);
+        // O capítulo só de exercícios: a seção abre o grupo dos exercícios dela.
+        if (event.thenExercises !== undefined) openGroup(page, event.thenExercises, rect);
         continue;
       }
       if (event?.t === "exercises") {
@@ -765,15 +897,49 @@ export function buildAlglinItems(source: readonly PageModel[], d: AlglinDialect)
 
       // A teoria. O texto miúdo e solto (nota de rodapé, legenda) não é teoria.
       if (band.size < 8.6 && !(band.x1 - band.x0 > 150)) continue;
+      if (d.equationBands === true && event === null && isDisplayBand(band, read.column)) {
+        bandPage.set(band, page.pageNumber);
+        const view = viewOf(band);
+        const number = read.numbers.find((n) => Math.abs(n.baseline - band.baseline) <= 5) ?? null;
+        // A linha em destaque que mistura prosa e conta ("F = ma, onde ...") não cabe em `\[ \]`: a visão lê.
+        const failed = failedOf2(view) || (number !== null && !view.onlyMath);
+        if (failed || number !== null) {
+          flushBlock();
+          const slices = new Map<number, Extent>();
+          grow(slices, page.pageNumber, number === null ? band : { x0: band.x0, y0: band.y0, x1: Math.max(band.x1, number.x1), y1: band.y1 });
+          const label = number === null ? null : number.text.trim();
+          const key = label === null ? null : label.replace(/[()]/g, "").trim();
+          const bare = view.bare ?? (view.latex ?? view.plain).replace(/^\$|\$$/g, "");
+          drafts.push(
+            base({
+              key: uniqueKey(key === null ? `EQUATION:p${page.pageNumber}:${Math.round(band.y0)}` : `EQUATION:${key}`),
+              parentKey: parentKey(),
+              kind: "CONTENT",
+              originalLabel: label,
+              number: key,
+              pageNumber: page.pageNumber,
+              regions: regionsOf(slices, geometry),
+              text: failed ? (label ?? "") : view.plain,
+              latex: failed ? null : `\\[ ${bare} \\]`,
+              needsMath: failed,
+              confidenceParts: { pattern: 0.85, layout: failed ? 0.6 : 0.9, continuity: 0.9 },
+              evidence: [failed ? "equação em destaque que a geometria não leu: a visão lê o recorte" : "equação em destaque lida pela geometria dos glifos", label === null ? "sem número impresso" : `equação ${label}`],
+              metadata: { visionPrompt: d.prompts.equacao ?? d.prompts.teoria, theoryKind: "equation" },
+            }),
+          );
+          contentCount++;
+          continue;
+        }
+      }
       if (event?.t === "label") {
         startBlock(event.label);
       } else {
         const previous = block?.bands.at(-1) ?? null;
-        const display = isDisplayBand(band, d);
-        const prevShort = previous !== null && previous.x1 < (d.columnRight?.(previous, page) ?? d.right) - 22;
-        const prevDisplay = previous !== null && isDisplayBand(previous, d);
-        const indented = band.x0 >= d.left + d.indent;
-        const fresh = block === null || (!display && (prevDisplay ? indented : prevShort && (indented || band.x0 <= d.left + 3)));
+        const display = isDisplayBand(band, read.column);
+        const prevShort = previous !== null && previous.x1 < (d.columnRight?.(previous, page) ?? read.column.right) - 22;
+        const prevDisplay = previous !== null && isDisplayBand(previous, columnOf(pageOfBand(previous)));
+        const indented = band.x0 >= read.column.left + d.indent;
+        const fresh = block === null || (!display && (prevDisplay ? indented : prevShort && (indented || band.x0 <= read.column.left + 3)));
         if (block === null) startBlock(null);
         else if (fresh) {
           // O exemplo do Meyer acaba depois do parágrafo "Solution": o parágrafo seguinte já não é dele.
@@ -794,6 +960,7 @@ export function buildAlglinItems(source: readonly PageModel[], d: AlglinDialect)
       }
     }
     placeFiguresBefore(Number.POSITIVE_INFINITY);
+    placeEquationsBefore(Number.POSITIVE_INFINITY);
   }
   flushBlock();
   closeGroup();

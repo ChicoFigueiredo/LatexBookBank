@@ -67,6 +67,9 @@ import { bookEdoKrotonV1 } from "./book-edo-kroton-v1";
 import { bookEdoYarteyV1 } from "./book-edo-yartey-v1";
 import { bookLayAlglinV1 } from "./book-lay-alglin-v1";
 import { bookPooleAlglinV1 } from "./book-poole-alglin-v1";
+import { bookFeynmanDicasRespostasV1 } from "./book-feynman-dicas-respostas-v1";
+import { bookFeynmanDicasV1 } from "./book-feynman-dicas-v1";
+import { bookFeynmanLicoesV1 } from "./book-feynman-licoes-v1";
 import { bookBoyceEdoRespostasV1, bookBoyceEdoV1 } from "./book-boyce-edo-v1";
 import { bookV1 } from "./book-v1";
 import { examEnemV1 } from "./exam-enem-v1";
@@ -77,6 +80,9 @@ import { examV1 } from "./exam-v1";
  * arquivo e acrescentar uma linha aqui — sem descoberta por pasta, sem reflexão.
  */
 registerCaptureProfile(bookV1);
+registerCaptureProfile(bookFeynmanLicoesV1);
+registerCaptureProfile(bookFeynmanDicasV1);
+registerCaptureProfile(bookFeynmanDicasRespostasV1);
 registerCaptureProfile(bookFmeV1);
 registerCaptureProfile(bookFmeResolucoesV1);
 registerCaptureProfile(bookBaldorSolucionarioV1);

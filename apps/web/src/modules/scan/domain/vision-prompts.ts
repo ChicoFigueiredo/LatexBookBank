@@ -18,6 +18,7 @@ import { alglinAnswersPrompt as alglinTxAnswersPrompt, alglinExamplePrompt as al
 import { nagregAnswersPrompt, nagregExamplePrompt, nagregItemPrompt, nagregResolutionPrompt, nagregTextPrompt } from "./profiles/nagreg-prompts";
 import { youngResolucaoPrompt } from "./profiles/young-solutions-prompts";
 import { edoescItemPrompt, edoescRespostaPrompt, edoescTeoriaPrompt } from "./profiles/edoesc-prompts";
+import { feynmanEquacaoPrompt, feynmanItemPrompt, feynmanRespostaPrompt, feynmanTeoriaPrompt } from "./profiles/feynman-prompts";
 import { apostilasExemploPrompt, apostilasItemPrompt, apostilasRespostaPrompt, apostilasTextoPrompt } from "./profiles/apostilas-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
@@ -135,6 +136,11 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "nagreg-exemplo": () => nagregExamplePrompt(),
   "nagreg-resolucao": (group) => nagregResolutionPrompt(group),
   "nagreg-resposta-nagle": () => nagregAnswersPrompt("Uma coluna da página: a lista de cada seção abre com `Exercícios da Seção N.M, página K`; `Problemas de revisão, página K` vira a linha `Exercícios 0.RE` (o capítulo é o da lista anterior); a lista `Exercícios A, página K` (apêndice) e as respostas dela NÃO entram: pule tudo até o próximo título. As respostas são curtas (uma palavra, uma fórmula, `Sim`, `Não`, ou uma EDO), várias por linha no livro, e algumas são legendas de gráfico, que não entram."),
+  // Feynman (Lições de Física e Dicas de Física): o trecho de teoria, a equação em destaque, o exercício e as respostas do fim.
+  "feynman-teoria": () => feynmanTeoriaPrompt(),
+  "feynman-equacao": () => feynmanEquacaoPrompt(),
+  "feynman-item": feynmanItemPrompt,
+  "feynman-resposta": () => feynmanRespostaPrompt(),
   // Equações Diferenciais (Boyce e DiPrima): o problema, o trecho de teoria, o exemplo e as respostas do fim ("boyce-resposta:dica" leva a dica do bloco).
   "boyce-item": boyceItemPrompt,
   "boyce-texto": () => boyceTextPrompt(),
