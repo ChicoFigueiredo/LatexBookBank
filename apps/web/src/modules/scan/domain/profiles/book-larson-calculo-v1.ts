@@ -67,7 +67,7 @@ const APPENDIX_LABEL = "Apéndices";
 const ANSWERS_LABEL = "Respuestas a los problemas con numeración impar";
 const INDEX_LABEL = "Índice";
 
-const ANSWERS_HEAD = /^Respuestas a los problemas con numeraci[oó]n impar/i;
+const ANSWERS_HEAD = /^Respuestas a los (?:problemas con numeraci[oó]n impar|ejercicios impares seleccionados)/i;
 
 function zonesOf(pages: readonly PageModel[]): DocumentZone[] {
   const zones: DocumentZone[] = [];
@@ -686,8 +686,55 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
       if (BOX_TITLES.test(boxText(line))) return false;
       return boldRatio(live) >= 0.9 && live.some((s) => /TimesLTStd-Bold|UniversLTStd-Bold|Univers-Bold/i.test(s.fontName)) && !inFigure(live[0]!) && live[0]!.size >= 8.4;
     });
+    // Na Álgebra Lineal a instrução abre com o título em Univers negrito de 9,5 pt e segue em prosa comum, na mesma coluna
+    // ("Representación paramétrica  En los ejercicios 7 a 10, encuentre …"): o título e as linhas coladas até o próximo
+    // número são a instrução, e não o texto do exercício de cima.
+    const markerSpans = new Set(kept.map((m) => m.span));
+    const runIn: { col: number; y: number; text: string; spans: TextSpan[] }[] = [];
+    for (let i = 0; i < pageLines.length; i++) {
+      const head = pageLines[i]!;
+      const first = head.spans.find((s) => !dropped.has(s) && s.text.trim() !== "");
+      if (!first || !/UniversLTStd-Bold|Univers-Bold/i.test(first.fontName) || first.size < 9 || first.size > 10.5 || markerSpans.has(first) || inFigure(first)) continue;
+      const col = colOf(head.x0);
+      // O título que ocupa duas linhas ("Espacio renglón / y rango"): a linha de cima, também em Univers negrito, entra.
+      let top = head;
+      for (let j = i - 1; j >= 0; j--) {
+        const before = pageLines[j]!;
+        const lead = before.spans.find((s) => !dropped.has(s) && s.text.trim() !== "");
+        if (colOf(before.x0) !== col || !lead || !/UniversLTStd-Bold|Univers-Bold/i.test(lead.fontName) || lead.size < 9 || lead.size > 10.5 || markerSpans.has(lead)) continue;
+        if (top.y0 - before.y1 > 5 || before.y1 > top.y0 + 1) continue;
+        top = before;
+        break;
+      }
+      let last = head;
+      for (let j = i + 1; j < pageLines.length; j++) {
+        const next = pageLines[j]!;
+        if (colOf(next.x0) !== col || next.y0 < last.y0 - 1) break;
+        // A continuação na mesma altura do título ("En los ejercicios 7 a 10,") também é da instrução.
+        if (next.y0 <= head.y1 && next.y1 >= head.y0 && !next.spans.some((s) => markerSpans.has(s))) {
+          last = last.y1 >= next.y1 ? last : next;
+          continue;
+        }
+        if (next.y0 - last.y1 > 5) break;
+        if (next.spans.some((s) => markerSpans.has(s)) || !next.spans.some((s) => isProse(s)) || boldRatio(next.spans) > 0.5) break;
+        last = next;
+      }
+      const members = spans
+        .filter((s) => colOf(s.x0) === col && s.y0 >= top.y0 - 2 && s.y1 <= last.y1 + 2 && s.x0 >= head.x0 - 2 && !markerSpans.has(s))
+        .sort((a, b) => (Math.abs(a.baseline - b.baseline) < 2.5 ? a.x0 - b.x0 : a.baseline - b.baseline));
+      const text = joinText(members.map((s) => s.text.trim()).filter((t) => t !== ""));
+      if (!/[Ee]n los [Ee]jercicios\b|[Ee]n el [Ee]jercicio\b/.test(text)) continue;
+      runIn.push({ col, y: top.y0, text, spans: members });
+    }
+    if (runIn.length > 0) {
+      const runInSpans = new Set(runIn.flatMap((entry) => entry.spans));
+      for (let k = instructionLines.length - 1; k >= 0; k--) {
+        if (instructionLines[k]!.spans.some((s) => runInSpans.has(s))) instructionLines.splice(k, 1);
+      }
+    }
     const instructionSpans = new Set<TextSpan>();
     for (const line of instructionLines) for (const s of line.spans) instructionSpans.add(s);
+    for (const entry of runIn) for (const s of entry.spans) instructionSpans.add(s);
     // Junta as linhas coladas, da mesma coluna, numa instrução só.
     let currentInstruction: { col: number; y: number; parts: string[]; lastY: number } | null = null;
     for (const line of [...instructionLines].sort((a, b) => colOf(a.x0) - colOf(b.x0) || a.y0 - b.y0)) {
@@ -701,6 +748,7 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
       }
     }
     if (currentInstruction) instructions.push({ col: currentInstruction.col, y: currentInstruction.y, text: joinText(currentInstruction.parts) });
+    for (const entry of runIn) instructions.push({ col: entry.col, y: entry.y, text: entry.text });
 
     const lastOfColumn = (col: number): ItemAcc | null => {
       const inCol = withReach.filter((m) => m.col === col);
@@ -872,7 +920,7 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
       if (s.x0 < left - 6) return false;
       if (BOILERPLATE.test(s.text.trim())) return false;
       if (/GillSans/i.test(s.fontName)) return s.size >= 12.5;
-      if (/Univers/i.test(s.fontName)) return isBold(s) && s.size >= 9.8 && s.size <= 11.2;
+      if (/Univers/i.test(s.fontName)) return isBold(s) && s.size >= 9.8 && (s.size <= 11.2 || (s.size <= 12.2 && /^EJEMPLO\b/.test(s.text.trim())));
       if (isProse(s)) return s.size >= 9.8;
       if (isMathFont(s)) return s.size >= 5.4 && !/Times-Bold/i.test(s.fontName);
       return false;
@@ -881,6 +929,16 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
     barsOfPage.set(read.pageNumber, read.bars);
     const bands = bandsOf(spans, read.bars);
     for (const band of bands) bandPage.set(band, read.pageNumber);
+    // Na Álgebra Lineal a aba "EJEMPLO N" fica no meio vertical do título (que tem uma ou duas linhas): a primeira
+    // linha do título vem antes da aba na ordem das linhas de base, e passa para depois dela.
+    for (let i = 1; i < bands.length; i++) {
+      const isTab = bands[i]!.spans.some((s) => /Univers/i.test(s.fontName) && isBold(s) && /^EJEMPLO\b/.test(s.text.trim()));
+      const before = bands[i - 1]!;
+      if (isTab && before.x0 > bands[i]!.x1 && bands[i]!.baseline - before.baseline <= 9 && before.spans.every((s) => /Univers/i.test(s.fontName) && isBold(s))) {
+        bands[i - 1] = bands[i]!;
+        bands[i] = before;
+      }
+    }
 
     const isProseBand = (band: Band) => band.spans.some((s) => isProse(s) && s.size >= 9.8) && plainOf(band.spans).replace(/[^\p{L}]/gu, "").length >= 4;
     const proseIdx = bands.map((band, i) => (isProseBand(band) ? i : -1)).filter((i) => i >= 0);
@@ -915,9 +973,24 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
         const number = /\d{1,2}/.exec(tab.text)?.[0] ?? numberSpan?.text.trim();
         const titleSpans = band.spans.filter((s) => s !== tab && s !== numberSpan && /Univers/i.test(s.fontName) && isBold(s) && s.size >= 10.8);
         startParagraph("example", ["começa na aba \"EJEMPLO N\""]);
+        // Na Álgebra Lineal o título do exemplo vem em outra faixa (o vão da aba ao título passa de 30 pt) e tem até duas linhas.
+        const titleBands: Band[] = [];
+        if (titleSpans.length === 0) {
+          const isTitleBand = (candidate: Band | undefined, from: number): candidate is Band =>
+            candidate !== undefined &&
+            candidate.baseline - from >= -8 &&
+            candidate.baseline - from <= 16 &&
+            candidate.spans.every((s) => /Univers/i.test(s.fontName) && isBold(s) && s.size >= 10.2 && !/^(?:SOLUCI[OÓ]N|EJEMPLO)/.test(s.text.trim()));
+          let from = tab.baseline;
+          while (isTitleBand(bands[i + 1], from)) {
+            titleBands.push(bands[i + 1]!);
+            from = bands[i + 1]!.baseline;
+            i++;
+          }
+        }
         if (paragraph) {
           if (number !== undefined) paragraph.number = number;
-          const title = plainOf(titleSpans);
+          const title = titleBands.length > 0 ? titleBands.map((b) => plainOf(b.spans)).join(" ").replace(/\s+/g, " ").trim() : plainOf(titleSpans);
           if (title !== "") paragraph.title = title;
           // O que sobra da faixa depois do título (o enunciado na mesma linha) entra no corpo.
           const rest = band.spans.filter((s) => s !== tab && s !== numberSpan && !titleSpans.includes(s));
@@ -962,9 +1035,18 @@ function buildItems(source: readonly PageModel[]): DraftItem[] {
     if (chapter === null) continue;
 
     let setY: number | null = null;
+    if (read.projectsStart !== null && mode !== "theory") {
+      // "Proyectos" (Álgebra Lineal): o conjunto de exercícios acabou, e o que vem é texto do capítulo.
+      flushParagraph();
+      closeSet();
+      mode = "theory";
+      section = null;
+      sub = null;
+    }
     if (read.sectionOpening && /^Ejercicios$/i.test(read.sectionOpening.title)) {
       // A faixa "N.M Ejercicios": o rótulo do conjunto é o número dela.
-      startSet("exercises", read.sectionOpening.label, page.pageNumber);
+      // Na Álgebra Lineal a faixa do 6.5 sai impressa "6.4 Ejercicios": o conjunto é o da seção em curso.
+      startSet("exercises", section?.label ?? read.sectionOpening.label, page.pageNumber);
       setY = read.setStart?.y ?? read.sectionOpening.rect.y0 - 6;
     } else if (read.sectionOpening) {
       openSection(page.pageNumber, read.sectionOpening.label, read.sectionOpening.title, read.sectionOpening.rect);

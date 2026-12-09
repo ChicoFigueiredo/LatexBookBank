@@ -261,7 +261,17 @@ function wrapBareLines(block: string): string {
  */
 const readyLatex = (item: ScanItem): string | null =>
   item.reviewedLatex ??
-  (item.mathResult ? straightQuotes(modelLatex(withoutInventedTail(item.text, withoutModelChatter(item.mathResult.latex)))) : null);
+  (item.mathResult
+    ? straightQuotes(
+        modelLatex(
+          // `keepTail`: a conta do livro é desenho (Schaum de Álgebra Linear), a camada só tem a prosa, e a resolução
+          // que a visão leu depois dela é a do livro, não cauda inventada.
+          item.metadata["keepTail"] === 1
+            ? withoutModelChatter(item.mathResult.latex)
+            : withoutInventedTail(item.text, withoutModelChatter(item.mathResult.latex)),
+        ),
+      )
+    : null);
 
 /**
  * O LaTeX que o perfil montou da geometria do PDF digital (Álgebra do Baldor) — `item.latex` —, e

@@ -8,6 +8,7 @@ import { estatPgExemploPrompt, estatPgItemPrompt, estatPgTextoPrompt } from "./p
 import { larsonItemPrompt, larsonRespuestaPrompt, larsonTeoriaPrompt } from "./profiles/larson-prompts";
 import { estatMrItemPrompt, estatMrRespostaPrompt, estatMrRespostaRossPrompt, estatMrResolucaoPrompt, estatMrTeoriaPrompt } from "./profiles/estat-prompts-morgado-ross";
 import { alglinItemPrompt as alglinEscanItemPrompt, alglinRespostaBoldriniPrompt, alglinRespostaSteinbruchPrompt, alglinTeoriaPrompt as alglinEscanTeoriaPrompt } from "./profiles/alglin-prompts";
+import { larsonAlItemPrompt, larsonAlRespuestaPrompt, larsonAlTextoPrompt, schaumAlItemPrompt, schaumAlRespostaPrompt, schaumAlResolvidoPrompt, schaumAlTextoPrompt } from "./profiles/alglin-sl-prompts";
 import { schaumFormulaPrompt, schaumItemPrompt } from "./profiles/schaum-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
@@ -82,6 +83,14 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   // Os Schaum's Outline de probabilidade e estatística (inglês, ponto decimal): a faixa de fórmula e o item inteiro.
   "schaum-formula": () => schaumFormulaPrompt(),
   "schaum-item": schaumItemPrompt,
+  // A Álgebra Linear: o Schaum (Lipschutz e Lipson, em português) e o Fundamentos de Larson (em espanhol).
+  "schaum-al-item": schaumAlItemPrompt,
+  "schaum-al-resolvido": schaumAlResolvidoPrompt,
+  "schaum-al-texto": () => schaumAlTextoPrompt(),
+  "schaum-al-resposta": schaumAlRespostaPrompt,
+  "larson-al-item": larsonAlItemPrompt,
+  "larson-al-texto": () => larsonAlTextoPrompt(),
+  "larson-al-resposta": larsonAlRespuestaPrompt,
 };
 
 export function visionPromptFor(key: unknown, number: string | null): string | undefined {
