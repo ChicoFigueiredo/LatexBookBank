@@ -78,8 +78,77 @@ export function modelLatex(latex: string): string {
     .replace(/\\llbracket(?![A-Za-z])/g, "[\\![")
     .replace(/\\rrbracket(?![A-Za-z])/g, "]\\!]");
   return combiningHat(
-    textInMath(angleHats(wrapBareMath(fixed.replace(/R\$(?=\s*\d)/g, "R\\$")))),
+    textInMath(angleHats(wrapBareMath(balanceDisplays(closeEnvironments(withoutRefusal(fixed.replace(/R\$(?=\s*\d)/g, "R\\$"))))))),
   );
+}
+
+/**
+ * A recusa do modelo quando o recorte não tem o que se pediu — "The provided image does not
+ * contain exercise number 29…", "I am sorry, but the provided image does not contain…" (Axler,
+ * Meyer): a frase e o que vem depois dela na linha são do modelo, não do livro.
+ */
+function withoutRefusal(latex: string): string {
+  return latex
+    .replace(/[ \t]*(?:I(?: am|'m) sorry,? but )?[Tt]he (?:(?:provided|attached) image|image provided)\b[^\n]*/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trimEnd();
+}
+
+const INNER_MATH_ENVIRONMENT = /^(?:[pbvBV]?matrix|smallmatrix|cases|array|aligned|split|gathered)$/;
+
+/**
+ * A leitura que o modelo deixa pela metade — uma matriz de várias linhas cortada no fim da resposta:
+ * "= \begin{pmatrix} \]" — ganha o `\end` que falta antes de fechar a equação ou o texto, para que o
+ * resto do bloco compile ("\begin{pmatrix} ended by \end{equation*}").
+ */
+export function closeEnvironments(latex: string): string {
+  const stack: string[] = [];
+  let out = "";
+  let last = 0;
+  const closeAt = (at: number): void => {
+    if (stack.length === 0) return;
+    out += latex.slice(last, at) + stack.reverse().map((name) => `\\end{${name}}`).join(" ") + " ";
+    stack.length = 0;
+    last = at;
+  };
+  for (const found of latex.matchAll(/\\(begin|end)\{([A-Za-z*]+)\}|\\\]|\\\)|\$\$/g)) {
+    if (found[1] === "begin") {
+      if (INNER_MATH_ENVIRONMENT.test(found[2]!)) stack.push(found[2]!);
+    } else if (found[1] === "end") {
+      const at = stack.lastIndexOf(found[2]!);
+      if (at >= 0) stack.length = at;
+    } else closeAt(found.index!);
+  }
+  closeAt(latex.length);
+  return out + latex.slice(last);
+}
+
+/**
+ * A janela de teoria que corta uma equação no meio (livros de álgebra linear, matrizes de várias
+ * linhas): o modelo devolve "… \]" sem o "\[" que abriu, ou "\[ …" sem o fecho, e o pdflatex recusa
+ * ("Bad math environment delimiter"). Cada pedaço fecha o que abriu: o "\]" sem abertura ganha o
+ * "\[" no começo, e o "\[" sem fecho ganha o "\]" no fim.
+ */
+export function balanceDisplays(latex: string): string {
+  let depth = 0;
+  let needsOpen = false;
+  let out = "";
+  let last = 0;
+  for (const found of latex.matchAll(/(?<!\\)\\([[\]])/g)) {
+    if (found[1] === "[") {
+      if (depth === 1) {
+        // "\\[" dentro de "\\[": o segundo é descartado.
+        out += latex.slice(last, found.index);
+        last = found.index! + found[0].length;
+      }
+      depth = 1;
+    } else if (depth === 0) needsOpen = true;
+    else depth = 0;
+  }
+  out += latex.slice(last);
+  if (needsOpen) out = `\\[ ${out.trimStart()}`;
+  if (depth === 1) out = `${out.trimEnd()} \\]`;
+  return out;
 }
 
 /**
@@ -1297,7 +1366,16 @@ const letterAt = (index: number): string => String.fromCharCode(65 + index);
  */
 function withoutOwnNumber(latex: string, item: ScanItem): string {
   if (item.number === null) return latex;
-  const own = new RegExp(`^\\s*${item.number.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*[.)]\\s*`);
+  const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // O rótulo completo ("4.2.3." num livro em que o número do item é "3") sai antes do número curto.
+  const label = item.originalLabel?.replace(/[.)]\s*$/, "") ?? "";
+  if (label !== "" && label !== item.number) {
+    const full = new RegExp(`^\\s*${escaped(label)}\\s*[.)]\\s*`);
+    if (full.test(latex)) return latex.replace(full, "");
+  }
+  // Os livros de Álgebra Linear que imprimem o número sem ponto (Axler: "12 Give an example…") trazem o rótulo nu.
+  const bare = item.metadata["visionPrompt"] === "alglin-teo-item" ? "|\\s+(?=[A-Z$\\\\])" : "";
+  const own = new RegExp(`^\\s*${escaped(item.number)}(?:\\s*[.)]\\s*${bare})`);
   return latex.replace(own, "");
 }
 

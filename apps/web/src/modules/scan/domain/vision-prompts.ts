@@ -11,6 +11,7 @@ import { alglinItemPrompt as alglinEscanItemPrompt, alglinRespostaBoldriniPrompt
 import { larsonAlItemPrompt, larsonAlRespuestaPrompt, larsonAlTextoPrompt, schaumAlItemPrompt, schaumAlRespostaPrompt, schaumAlResolvidoPrompt, schaumAlTextoPrompt } from "./profiles/alglin-sl-prompts";
 import { alglinEnItemPrompt, alglinEnRespostaPrompt, alglinEnTeoriaPrompt } from "./profiles/alglin-en-prompts";
 import { schaumFormulaPrompt, schaumItemPrompt } from "./profiles/schaum-prompts";
+import { alglinExemploPrompt as alglinTeoExemploPrompt, alglinItemPrompt as alglinTeoItemPrompt, alglinRespostaPrompt as alglinTeoRespostaPrompt, alglinTeoriaPrompt as alglinTeoTeoriaPrompt } from "./profiles/alglin-teo-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
 import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
@@ -96,6 +97,11 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "alglin-en-item": alglinEnItemPrompt,
   "alglin-en-teoria": () => alglinEnTeoriaPrompt(),
   "alglin-en-resposta": () => alglinEnRespostaPrompt(),
+  // A Álgebra Linear em inglês (Friedberg, Meyer, Axler): o exercício, o trecho de teoria, o exemplo e a resposta do fim do livro.
+  "alglin-teo-item": alglinTeoItemPrompt,
+  "alglin-teo-teoria": () => alglinTeoTeoriaPrompt(),
+  "alglin-teo-exemplo": () => alglinTeoExemploPrompt(),
+  "alglin-teo-resposta": alglinTeoRespostaPrompt,
 };
 
 export function visionPromptFor(key: unknown, number: string | null): string | undefined {

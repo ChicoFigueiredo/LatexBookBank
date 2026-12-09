@@ -46,6 +46,10 @@ function outline(proposal: Proposal): string[] {
 describe("registro de perfis", () => {
   it("os perfis estão registrados, com id e versão", () => {
     expect(registeredCaptureProfiles().map((p) => `${p.id}@${p.version}`).sort()).toEqual([
+      "book-alglin-axler-v1@1",
+      "book-alglin-friedberg-respostas-v1@1",
+      "book-alglin-friedberg-v1@1",
+      "book-alglin-meyer-v1@1",
       "book-anpec-estatistica-respostas-v1@1",
       "book-anpec-estatistica-v1@1",
       "book-baldor-algebra-respuestas-v1@1",
