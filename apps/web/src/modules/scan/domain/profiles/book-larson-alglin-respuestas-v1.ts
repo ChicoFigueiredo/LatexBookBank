@@ -1,5 +1,6 @@
 import type { CaptureProfile } from "../capture-profile";
 import { answerItems, bookLarsonCalculoRespuestasV1 } from "./book-larson-calculo-respuestas-v1";
+import { decodeLarsonAlglinText, withLarsonSymbols } from "./alglin-sl-kit";
 import { algebraPrompts, withoutWatermark } from "./book-larson-alglin-v1";
 import { semanticPrompt } from "./semantic-prompt";
 
@@ -15,7 +16,8 @@ import { semanticPrompt } from "./semantic-prompt";
 export const bookLarsonAlglinRespuestasV1: CaptureProfile = {
   ...bookLarsonCalculoRespuestasV1,
   id: "book-larson-alglin-respuestas-v1",
-  version: 1,
+  version: 2,
+  decodeSpanText: decodeLarsonAlglinText,
   label: "Larson — Fundamentos de Álgebra Lineal (respostas)",
   description:
     'As "Respuestas a los ejercicios impares seleccionados" do fim dos Fundamentos de Álgebra Lineal de Larson: cada resposta é lida pela chave "conjunto + número" ("1.1", 7) e gravada, na aprovação, como a Resposta da questão já aprovada do mesmo livro. Rode sobre as páginas das respostas, na publicação do próprio livro.',
@@ -33,7 +35,7 @@ export const bookLarsonAlglinRespuestasV1: CaptureProfile = {
       evidence: `${cabecalhos} páginas com o cabeçalho das respostas e ${rotulos} rótulos "Sección N.M" em ${paginas} páginas`,
     };
   },
-  buildItems: (pages) => algebraPrompts(answerItems(withoutWatermark(pages), { algebra: true })),
+  buildItems: (pages) => withLarsonSymbols(algebraPrompts(answerItems(withoutWatermark(pages), { algebra: true }))),
   buildSemanticPrompt: (input) =>
     semanticPrompt(input, 'O documento são as páginas de respostas dos ímpares dos Fundamentos de Álgebra Lineal de Larson: cada resposta (ANSWER) leva o conjunto ("Sección 1.1") e o número do exercício.'),
 };

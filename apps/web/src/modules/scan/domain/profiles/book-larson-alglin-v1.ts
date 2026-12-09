@@ -1,5 +1,6 @@
 import type { CaptureProfile, DraftItem } from "../capture-profile";
 import type { PageModel, TextLine, TextSpan } from "../page";
+import { decodeLarsonAlglinText, withLarsonSymbols } from "./alglin-sl-kit";
 import { bookLarsonCalculoV1 } from "./book-larson-calculo-v1";
 import { semanticPrompt } from "./semantic-prompt";
 
@@ -12,7 +13,8 @@ import { semanticPrompt } from "./semantic-prompt";
  * muda o que a Álgebra tem de diferente:
  *
  * - a **marca d'água** de links (`https://t.me/…`, `www.jamarana.com`) sai da página antes da leitura;
- * - as fontes de matemática perdem os símbolos (o "=" e o "−" somem): toda conta vai à visão, que lê o recorte do
+ * - as fontes de matemática perdem os símbolos (o "=" e o "−" somem): `decodeLarsonAlglinText` os lê pelo nome do glifo (a
+ *   instrução do grupo, que vem da camada, sai com "con x = 0" em vez de "\fbox{?}"), mas toda conta vai à visão, que lê o recorte do
  *   item com os prompts da Álgebra (`larson-al-item`, `larson-al-texto`), em vez dos do Cálculo;
  * - as respostas dos ímpares do fim (A7 em diante) são de outra varredura, na mesma publicação:
  *   `book-larson-alglin-respuestas-v1`.
@@ -73,7 +75,8 @@ export function algebraPrompts(drafts: readonly DraftItem[]): DraftItem[] {
 export const bookLarsonAlglinV1: CaptureProfile = {
   ...bookLarsonCalculoV1,
   id: "book-larson-alglin-v1",
-  version: 1,
+  version: 2,
+  decodeSpanText: decodeLarsonAlglinText,
   label: "Larson — Fundamentos de Álgebra Lineal",
   description:
     'Os Fundamentos de Álgebra Lineal de Larson (7ª ed., Cengage, em espanhol), lidos do PDF digital: capítulos, seções "N.M" com a teoria e os exemplos (aba "EJEMPLO N", com "SOLUCIÓN") como corpo, conjuntos "N.M Ejercicios" e "Ejercicios de repaso", cada exercício numerado uma questão. Prosa da camada; a conta, que a camada perde, vai à visão. As respostas dos ímpares são de outra varredura.',
@@ -93,7 +96,7 @@ export const bookLarsonAlglinV1: CaptureProfile = {
       evidence: `${cabecalhos} cabeçalhos em Univers, ${exemplos} abas "EJEMPLO" e ${marcas} páginas com a marca d'água de links em ${paginas} páginas`,
     };
   },
-  buildItems: (pages) => algebraPrompts(bookLarsonCalculoV1.buildItems!(withoutWatermark(pages))),
+  buildItems: (pages) => withLarsonSymbols(algebraPrompts(bookLarsonCalculoV1.buildItems!(withoutWatermark(pages)))),
   buildSemanticPrompt: (input) =>
     semanticPrompt(
       input,
