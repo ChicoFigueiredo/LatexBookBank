@@ -160,8 +160,23 @@ const shownOf = (item: Pick<ScanItem, "metadata">, number: string): string => {
   return group === null ? number : `${group}-${number}`;
 };
 
-const sameChapter = (a: string | null, b: string | null): boolean =>
-  a !== null && b !== null && foldText(a).replace(/\s+/g, "") === foldText(b).replace(/\s+/g, "");
+/** O primeiro número arábico de um rótulo de capítulo: "Capítulo 5", "5" e "5 Energia" dão 5. */
+const chapterNumberOf = (label: string): string | null => {
+  const digits = /(?<!\d)(\d{1,2})(?!\d)/.exec(label)?.[1];
+  return digits === undefined ? null : String(Number.parseInt(digits, 10));
+};
+
+/**
+ * Os dois rótulos são do mesmo capítulo: iguais sem acento nem espaço ("II") ou, quando os dois trazem um
+ * número arábico, o mesmo número — o livro de resoluções escreve "5" e o livro resolvido, "Capítulo 5"
+ * (o Halliday: a chave é `<capítulo>:<número>`).
+ */
+const sameChapter = (a: string | null, b: string | null): boolean => {
+  if (a === null || b === null) return false;
+  if (foldText(a).replace(/\s+/g, "") === foldText(b).replace(/\s+/g, "")) return true;
+  const numberA = chapterNumberOf(a);
+  return numberA !== null && numberA === chapterNumberOf(b);
+};
 
 /**
  * O plano da aprovação cruzada, com o que sobra: toda figura que nenhuma resolução escrita leva
