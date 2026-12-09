@@ -25,7 +25,7 @@ import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
  */
 const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   // O manual de soluções de Young e Freedman (física, inglês): a resolução de um exercício, com unidades e vetores.
-  "young-resolucao": youngResolucaoPrompt,
+  "young-solutions-resolucao": youngResolucaoPrompt,
   "aritmetica-item": aritmeticaItemPrompt,
   // A recaptura aditiva da Aritmética: um pedaço da caixa de exercícios, com vários itens separados pelo número.
   "aritmetica-caja": aritmeticaCajaPrompt,

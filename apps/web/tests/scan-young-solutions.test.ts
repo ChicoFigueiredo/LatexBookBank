@@ -136,7 +136,7 @@ describe("o Solutions Manual de Young e Freedman em miniatura", () => {
     const one = get("1.1")!;
     expect(one.needsMath).toBe(true);
     expect(one.latex).toBeNull();
-    expect(one.metadata["visionPrompt"]).toBe("young-resolucao");
+    expect(one.metadata["visionPrompt"]).toBe("young-solutions-resolucao");
     expect(get("1.3")!.needsMath).toBe(true);
     const two = get("1.2")!;
     expect(two.needsMath).toBe(false);
@@ -161,7 +161,7 @@ describe("o Solutions Manual de Young e Freedman em miniatura", () => {
   });
 
   it("o prompt de visão do manual está registrado e pede unidades em \\mathrm e o rótulo em negrito", () => {
-    const prompt = visionPromptFor("young-resolucao", "2.15")!;
+    const prompt = visionPromptFor("young-solutions-resolucao", "2.15")!;
     expect(prompt).toBe(youngResolucaoPrompt("2.15"));
     expect(prompt).toContain("2.15");
     expect(prompt).toContain("\\mathrm{}");

@@ -11,7 +11,7 @@
  * Passos:
  *   1. varrer: uma varredura do manual (as páginas de `--paginas`, ou o livro inteiro: 3.788 resoluções nos
  *      capítulos 1 a 44). A camada de texto perde o ponto decimal e os símbolos, então a visão lê o recorte de
- *      TODAS as resoluções (uma chamada por página que a resolução ocupa, com o prompt `young-resolucao`). Cada
+ *      TODAS as resoluções (uma chamada por página que a resolução ocupa, com o prompt `young-solutions-resolucao`). Cada
  *      leitura fica no cache (`--cache`), chaveada pelo conteúdo da imagem. Sem `--ia`, o script só lê o cache e
  *      PARA na primeira leitura que faltar; só `--ia` chama o modelo. `--sem-visao` varre sem ler nada.
  *   2. aprovar: liga o manual ao livro (`resolvesPublicationId` = `--livro`) e aprova. Antes, confere as chaves:

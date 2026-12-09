@@ -329,7 +329,7 @@ function buildItems(source: readonly PageModel[]): readonly DraftItem[] {
             : "a camada de texto perdeu o ponto decimal e os símbolos"
           : "resolução em prosa, lida da camada de texto",
       ],
-      metadata: { resolutionGroup: String(raw.chapter), chapter: String(raw.chapter), printed, ...(needsMath ? { visionPrompt: "young-resolucao" } : {}) },
+      metadata: { resolutionGroup: String(raw.chapter), chapter: String(raw.chapter), printed, ...(needsMath ? { visionPrompt: "young-solutions-resolucao" } : {}) },
       lines: raw.lines,
     });
   }
