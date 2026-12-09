@@ -15,9 +15,9 @@
  *      leitura fica no cache (`--cache`), chaveada pelo conteúdo da imagem. Sem `--ia`, o script só lê o cache e
  *      PARA na primeira leitura que faltar; só `--ia` chama o modelo. `--sem-visao` varre sem ler nada.
  *   2. aprovar: liga o manual ao livro (`resolvesPublicationId` = `--livro`) e aprova. Antes, confere as chaves:
- *      quantas resoluções têm questão de mesmo rótulo no livro (o relatório traz as que não têm). Com menos de
- *      metade casando o script PARA (`--forcar` aprova assim mesmo): é o sinal de que o livro rotulou as
- *      questões de outro jeito (só "15", sem o capítulo).
+ *      quantas resoluções têm questão de mesmo capítulo (grupo) e número no livro (o relatório traz as que não
+ *      têm). Com menos de metade casando o script PARA (`--forcar` aprova assim mesmo): é o sinal de que o livro
+ *      rotulou as questões de outro jeito.
  *
  * Sem `--aplicar` o script recusa um banco que não tenha "copia" no nome: é o ensaio.
  *
@@ -219,43 +219,55 @@ async function varrer(): Promise<string> {
 
 // ─── A conferência das chaves e a aprovação ─────────────────────────────────
 
-/** "2.15." e "2.15" são o mesmo rótulo. */
-const labelOf = (label: string | null | undefined): string | null => label?.trim().replace(/\.$/, "") || null;
+/** O número de um rótulo: "15", "2.15" e "2.15." dão 15 (o capítulo é o grupo). */
+const numberOfLabel = (label: string | null | undefined): string | null => {
+  const text = label?.trim() ?? "";
+  const digits = /^\d{1,3}\.(\d{1,4})\.?$/.exec(text)?.[1] ?? /\d+/.exec(text)?.[0];
+  return digits === undefined ? null : String(Number.parseInt(digits, 10));
+};
+const groupOfLabel = (label: string | null | undefined): string | null => {
+  const digits = /\d+/.exec(label ?? "")?.[0];
+  return digits === undefined ? null : String(Number.parseInt(digits, 10));
+};
 
 /**
- * Quantas resoluções da varredura têm questão de mesmo rótulo no livro (só leitura). O relatório diz as chaves
- * sem questão, as questões sem resolução (por capítulo) e a forma dos rótulos do livro, para o caso de ele ter
- * rotulado "15" em vez de "2.15".
+ * Quantas resoluções da varredura têm questão de mesmo capítulo e número no livro (só leitura), como a aprovação
+ * as procura (`resolution-approval-plan.ts`). O relatório diz as chaves sem questão e as questões sem resolução.
  */
 async function conferirChaves(runIds: readonly string[]): Promise<Record<string, unknown>> {
   const book = await readResolvedBook(BOOK!);
   if (book === null) throw new Error(`o livro ${BOOK} não existe neste banco`);
-  const labels = new Map<string, number>();
+  const questions = new Set<string>();
+  let semGrupo = 0;
   for (const question of book.questions) {
-    if (!question.inExercises) continue;
-    const label = labelOf(question.label);
-    if (label !== null) labels.set(label, (labels.get(label) ?? 0) + 1);
+    const group = groupOfLabel(question.group);
+    const number = numberOfLabel(question.label);
+    if (group === null || number === null) {
+      semGrupo++;
+      continue;
+    }
+    questions.add(`${group}:${number}`);
   }
   const items = (await Promise.all(runIds.map((runId) => store.listItems(runId)))).flat().filter((item) => item.kind === "RESOLUTION" && item.reviewState !== "REJECTED");
-  const numbers = new Set(items.map((item) => labelOf(item.number ?? item.originalLabel)).filter((n): n is string => n !== null));
-  const matched = items.filter((item) => labels.has(labelOf(item.number ?? item.originalLabel) ?? ""));
-  const noQuestion = items.filter((item) => !labels.has(labelOf(item.number ?? item.originalLabel) ?? "")).map((item) => item.key);
-  const noResolution = [...labels.keys()].filter((label) => !numbers.has(label));
-  const chapterDotted = [...labels.keys()].filter((label) => /^\d{1,2}\.\d{1,3}$/.test(label)).length;
+  const keyOf = (item: (typeof items)[number]) => `${groupOfLabel(String(item.metadata["resolutionGroup"] ?? ""))}:${numberOfLabel(item.number ?? item.originalLabel)}`;
+  const resolutions = new Set(items.map(keyOf));
+  const noQuestion = items.filter((item) => !questions.has(keyOf(item))).map((item) => item.key);
+  const noResolution = [...questions].filter((key) => !resolutions.has(key));
+  const matched = items.length - noQuestion.length;
   const summary = {
     resolucoes: items.length,
-    questoesDoLivro: labels.size,
-    rotulosComCapitulo: chapterDotted,
-    casam: matched.length,
+    questoesDoLivro: questions.size,
+    questoesSemGrupoOuNumero: semGrupo,
+    casam: matched,
     resolucoesSemQuestao: noQuestion.length,
     questoesSemResolucao: noResolution.length,
     exemplosSemQuestao: noQuestion.slice(0, 40),
     exemplosSemResolucao: noResolution.slice(0, 40),
   };
-  log(`chaves: ${matched.length} de ${items.length} resoluções casam com as ${labels.size} questões do livro (${chapterDotted} rótulos "capítulo.número")`);
-  if (items.length > 0 && matched.length < items.length / 2 && !FORCE) {
+  log(`chaves: ${matched} de ${items.length} resoluções casam com as ${questions.size} questões do livro (${semGrupo} questões sem grupo ou número)`);
+  if (items.length > 0 && matched < items.length / 2 && !FORCE) {
     throw new Error(
-      `só ${matched.length} de ${items.length} resoluções casam com um rótulo do livro (${[...labels.keys()].slice(0, 8).join(", ")}…): o livro rotulou as questões de outro jeito; use --forcar para aprovar assim mesmo`,
+      `só ${matched} de ${items.length} resoluções casam com uma questão do livro (grupo = capítulo, número dentro do capítulo): confira como o livro rotulou as questões; --forcar aprova assim mesmo`,
     );
   }
   return summary;

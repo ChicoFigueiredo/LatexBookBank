@@ -13,17 +13,19 @@ import { semanticPrompt } from "./semantic-prompt";
  * (Young e Freedman, 13ª ed.; Calibre 1919, 1.401 páginas): o livro de resoluções (ADR 0013) do livro de
  * Young e Freedman (Calibre 1918).
  *
- * **A chave de casamento** é a numeração do próprio livro, por capítulo: o exercício "2.15" (capítulo 2,
- * número 15) é o mesmo nos dois livros, e vai de 1 a N em cada capítulo, sem recomeçar entre exercícios,
- * problemas e problemas desafio:
+ * **A chave de casamento** é a do livro de Young e Freedman (`book-young-fisica-v1`): o capítulo é o grupo, e o
+ * número corre de 1 a N dentro do capítulo, sem recomeçar entre exercícios, problemas e problemas desafio (o
+ * "2.15" é o item 15 do capítulo 2 nos dois livros):
  *
- *     key                        "RESOLUTION:2:15"       `<capítulo>:<número>`
- *     number / originalLabel     "2.15" / "2.15."        o rótulo impresso, como o livro das questões o traz
- *     metadata.chapter           "2"
+ *     key                        "RESOLUTION:2:15"   `<capítulo>:<número>` (a do livro: `QUESTION:2:15`)
+ *     metadata.resolutionGroup   "2"                 o capítulo (o rótulo do grupo de exercícios do livro)
+ *     number                     "15"                o número dentro do capítulo
+ *     originalLabel              "2.15."             o rótulo impresso
  *
- * Não há `resolutionGroup`: o número impresso já leva o capítulo, e a aprovação (`resolution-approval-plan.ts`)
- * procura a questão de mesmo rótulo na zona de exercícios do livro resolvido. As partes "(a)", "(b)" ficam no
- * texto da resolução e a aprovação as reparte pelas subquestões.
+ * A aprovação (`resolution-approval-plan.ts`, chave de dois níveis) procura a questão de número 15 dentro do
+ * grupo "2" do livro resolvido — as três listas do capítulo levam o mesmo "2" — e entende o rótulo "2.15" da
+ * questão como o número 15. As partes "(a)", "(b)" ficam no texto da resolução e a aprovação as reparte pelas
+ * subquestões.
  *
  * Medido no PDF real:
  *
@@ -309,7 +311,7 @@ function buildItems(source: readonly PageModel[]): readonly DraftItem[] {
       parentKey: null,
       kind: "RESOLUTION",
       originalLabel: `${printed}.`,
-      number: printed,
+      number: String(raw.number),
       title: null,
       pageNumber: raw.lines[0]!.pageNumber,
       printedPage: null,
@@ -327,7 +329,7 @@ function buildItems(source: readonly PageModel[]): readonly DraftItem[] {
             : "a camada de texto perdeu o ponto decimal e os símbolos"
           : "resolução em prosa, lida da camada de texto",
       ],
-      metadata: { chapter: String(raw.chapter), printed, ...(needsMath ? { visionPrompt: "young-resolucao" } : {}) },
+      metadata: { resolutionGroup: String(raw.chapter), chapter: String(raw.chapter), printed, ...(needsMath ? { visionPrompt: "young-resolucao" } : {}) },
       lines: raw.lines,
     });
   }

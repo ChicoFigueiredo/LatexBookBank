@@ -110,21 +110,21 @@ const p2 = page(3, [
 
 describe("o Solutions Manual de Young e Freedman em miniatura", () => {
   const items = buildProposal([p1, p2], profile).items;
-  const get = (printed: string) => items.find((item) => item.number === printed);
+  const get = (printed: string) => items.find((item) => item.metadata["printed"] === printed);
 
   it("a chave é capítulo:número, e o rótulo impresso é o número do item", () => {
-    expect(items.map((item) => [item.key, item.number, item.originalLabel])).toEqual([
-      ["RESOLUTION:1:1", "1.1", "1.1."],
-      ["RESOLUTION:1:2", "1.2", "1.2."],
-      ["RESOLUTION:1:3", "1.3", "1.3."],
-      ["RESOLUTION:1:4", "1.4", "1.4."],
-      ["RESOLUTION:2:1", "2.1", "2.1."],
+    expect(items.map((item) => [item.key, item.metadata["resolutionGroup"], item.number, item.originalLabel])).toEqual([
+      ["RESOLUTION:1:1", "1", "1", "1.1."],
+      ["RESOLUTION:1:2", "1", "2", "1.2."],
+      ["RESOLUTION:1:3", "1", "3", "1.3."],
+      ["RESOLUTION:1:4", "1", "4", "1.4."],
+      ["RESOLUTION:2:1", "2", "1", "2.1."],
     ]);
     expect(items.every((item) => item.kind === "RESOLUTION" && item.parentKey === null)).toBe(true);
     expect(get("1.1")!.metadata["chapter"]).toBe("1");
     expect(get("2.1")!.metadata["chapter"]).toBe("2");
-    // Sem `resolutionGroup`: o número "1.1" e o "2.1" são rótulos do livro, e o capítulo já está neles.
-    expect(items.some((item) => "resolutionGroup" in item.metadata)).toBe(false);
+    // O capítulo é o grupo, e o número recomeça em 1 em cada um: a chave "capítulo:número" é única.
+    expect(new Set(items.map((item) => item.key)).size).toBe(items.length);
   });
 
   it("o texto não leva o número, o cabeçalho, o copyright nem a marca d'água", () => {
@@ -195,7 +195,7 @@ describe.skipIf(!existsSync(PDF))("o Solutions Manual de Young, contra o PDF rea
       await pdf.close();
     }
     const items = buildProposal(pages, profile).items;
-    const numbers = (chapter: string) => items.filter((item) => item.metadata["chapter"] === chapter).map((item) => Number(item.number!.split(".")[1]));
+    const numbers = (chapter: string) => items.filter((item) => item.metadata["chapter"] === chapter).map((item) => Number(item.number));
     const sequence = (count: number) => Array.from({ length: count }, (_, i) => i + 1);
 
     expect(numbers("1")).toEqual(sequence(102));
@@ -226,6 +226,6 @@ describe.skipIf(!existsSync(PDF))("o Solutions Manual de Young, contra o PDF rea
     expect(figures.every((figure) => figure.draft.kind === "FIGURE")).toBe(true);
     // A decoração da página de abertura do capítulo (o número em corpo 70) não tem resolução que a cubra.
     expect(figures.filter((figure) => figure.ownerKey === null).every((figure) => figure.pageNumber === 2)).toBe(true);
-    expect(letterRows(items.find((item) => item.number === "1.67")!).map((row) => row.letter)).toEqual(["a", "b"]);
+    expect(letterRows(items.find((item) => item.metadata["printed"] === "1.67")!).map((row) => row.letter)).toEqual(["a", "b"]);
   });
 });
