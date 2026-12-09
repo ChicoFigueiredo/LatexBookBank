@@ -430,7 +430,8 @@ export function refineRamalho(drafts: readonly DraftItem[], pages: readonly Page
     }
     const reasons = ramalhoReasons(draft);
     const needsMath = draft.needsMath || reasons.length > 0;
-    if (!needsMath) return current;
+    // Sem visão o LaTeX sai do texto: o `latex` que o motor montou traz o rótulo ("P. 2") e a hifenização de fim de linha.
+    if (!needsMath) return { ...current, latex: null };
     return {
       ...current,
       needsMath: true,
