@@ -52,6 +52,15 @@ describe("Lições de Física (vols. I a III)", () => {
     expect(items.some((item) => item.kind === "FIGURE" && /O CM de um objeto composto/.test(`${item.title ?? ""} ${item.text} ${item.latex ?? ""}`))).toBe(true);
   });
 
+  it("expoentes e índices seguidos na mesma base viram um só, e nenhuma linha em destaque leva `$` dentro de `\\[ \\]`", () => {
+    const items = itemsOf(id, "licoes-abertura", "licoes-equacoes");
+    for (const item of items) {
+      const latex = item.latex ?? "";
+      expect(latex).not.toMatch(/\^\{[^{}]*\}\^\{|_\{[^{}]*\}_\{/);
+      for (const display of latex.match(/\\\[[\s\S]*?\\\]/g) ?? []) expect(display).not.toContain("$");
+    }
+  });
+
   it("o gráfico da página 96 vira figura", () => {
     const items = itemsOf(id, "licoes-abertura", "licoes-tabela");
     expect(items.some((item) => item.kind === "FIGURE" && item.pageNumber === 96)).toBe(true);

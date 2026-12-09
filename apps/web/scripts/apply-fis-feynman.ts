@@ -145,7 +145,26 @@ const callLog = path.join(CACHE_DIR, "chamadas.jsonl");
 const stats = { hits: 0, calls: 0, misses: 0, ms: 0 };
 
 /** O conserto determinístico do que a visão leu (tabular com mais células que colunas, `\\left` sem `\\right`, `&` solto): o cache guarda a leitura crua. */
-const repaired = <T extends { readonly latex: string }>(result: T): T => ({ ...result, latex: repairLatex(result.latex) });
+const repaired = <T extends { readonly latex: string }>(result: T, prompt?: string): T => ({ ...result, latex: feynmanClean(repairLatex(result.latex), prompt) });
+
+/**
+ * O que a visão devolve que o LaTeX não compila, sem tocar no cache (a leitura crua fica nele):
+ * - a equação em destaque vem às vezes entre `$ $`, entre `\$ \$` (cifrão escapado) ou com `$` em cada célula do `aligned`: vira `\[ … \]` limpo;
+ * - o parágrafo que traz `\$` em par (o cifrão escapado no lugar do `$` da conta) volta a ser `$`.
+ */
+function feynmanClean(latex: string, prompt: string | undefined): string {
+  const text = latex.trim();
+  if (text === "") return latex;
+  // O que o pacote do livro não tem: `\mathscr` vira `\mathcal`; o travessão no índice ("C_–") é o sinal de menos.
+  const fonts = (value: string): string => value.replace(/\\mathscr\b/g, "\\mathcal").replace(/([_^])\s*[–−]/g, "$1-");
+  const environment = /^\s*\\begin\{(?:aligned|cases|array|align|gathered|matrix|pmatrix|bmatrix|split)\*?\}/.test(text);
+  if (prompt?.includes("ONE displayed equation") || environment) {
+    const body = text.replace(/\\\$/g, "").replace(/\$/g, "").replace(/^\\\[/, "").replace(/\\\]\s*$/, "").trim();
+    return body === "" ? "" : fonts(`\\[ ${body} \\]`);
+  }
+  const escaped = text.match(/\\\$/g)?.length ?? 0;
+  return fonts(escaped >= 2 && escaped % 2 === 0 ? text.replace(/\\\$/g, "$") : latex);
+}
 
 /** O custo já registrado pelo provedor nesta fila (uma linha por chamada, com `cost`). */
 function spent(): number {
@@ -172,7 +191,7 @@ function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitio
       const file = path.join(CACHE_DIR, `${key}.json`);
       if (existsSync(file)) {
         stats.hits++;
-        return repaired(JSON.parse(readFileSync(file, "utf8")).result);
+        return repaired(JSON.parse(readFileSync(file, "utf8")).result, request.prompt);
       }
       stats.misses++;
       if (COUNT_ONLY) {
@@ -211,7 +230,7 @@ function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitio
       writeFileSync(file, JSON.stringify({ key, mode: request.mode, prompt: request.prompt ?? null, bytes: request.image.length, at: new Date().toISOString(), ms, result }));
       appendFileSync(callLog, `${JSON.stringify({ key, ms, at: new Date().toISOString() })}\n`);
       await sleep(Number(process.env["AI_AFTER_CALL_MS"] ?? 700));
-      return repaired(result);
+      return repaired(result, request.prompt);
     },
   };
 }

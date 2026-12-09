@@ -17,7 +17,7 @@ const GREEK: Readonly<Record<string, string>> = {
   Γ: "\\Gamma", Δ: "\\Delta", Θ: "\\Theta", Λ: "\\Lambda", Ξ: "\\Xi", Π: "\\Pi", Σ: "\\Sigma", Φ: "\\Phi", Ψ: "\\Psi", Ω: "\\Omega",
   "∑": "\\sum", "∏": "\\prod", "∫": "\\int", "∂": "\\partial", "∇": "\\nabla", "∞": "\\infty", "±": "\\pm", "∓": "\\mp", "×": "\\times", "·": "\\cdot", "•": "\\cdot", "⋅": "\\cdot",
   "≈": "\\approx", "⬇": "\\approx", "≠": "\\neq", "≤": "\\leq", "≥": "\\geq", "→": "\\to", "←": "\\leftarrow", "↔": "\\leftrightarrow", "∝": "\\propto", "⊥": "\\perp", "∥": "\\parallel",
-  "∈": "\\in", "∼": "\\sim", "≡": "\\equiv", "ℏ": "\\hbar", "°": "^{\\circ}", "′": "'", "″": "''", "⟨": "\\langle ", "⟩": "\\rangle ", "〈": "\\langle ", "〉": "\\rangle ", "∙": "\\cdot",
+  "∈": "\\in", "∼": "\\sim", "≡": "\\equiv", "ℏ": "\\hbar", "°": "^{\\circ}", "′": "'", "″": "''", "⟨": "\\langle ", "⟩": "\\rangle ", "〈": "\\langle ", "〉": "\\rangle ", "∙": "\\cdot", "⏐": "|", "⎜": "|", "⎟": "|", "⎢": "|", "⎥": "|", "⎯": "\\text{---}",
   "½": "\\frac{1}{2}", "¼": "\\frac{1}{4}", "¾": "\\frac{3}{4}", "⫻": "\\times", "⫹": "+", "⬀": "\\propto",
 };
 
@@ -46,6 +46,7 @@ function mapSymbols(text: string): { tex: string; bad: boolean } {
     if (mapped !== undefined) tex += mapped.startsWith("\\") && !/[}]$/.test(mapped) ? `${mapped} ` : mapped;
     else if (ch === UNREADABLE_SYMBOL || /[\u0000-\u001f\u00ad\ufffd\p{Co}]/u.test(ch)) bad = true;
     else if (ch === "–" || ch === "−") tex += "-";
+    else if (ch === "^" || ch === "~") bad = true;
     else if (/[#$%&_{}~^\\]/.test(ch)) tex += `\\${ch}`;
     else tex += ch;
   }
@@ -256,7 +257,7 @@ export function renderFeynmanBand(band: Band, column: { readonly left: number; r
   const flush = () => {
     if (run === "") return;
     // O parêntese que abre sem fechar na conta (ou fecha sem abrir) volta para a prosa.
-    const edge = /^(\s*)([\s\S]*?)(\s*)$/.exec(run)!;
+    const edge = /^(\s*)([\s\S]*?)(\s*)$/.exec(mergeScripts(run))!;
     const wsBefore = edge[1]!;
     const wsAfter = edge[3]!;
     let core = edge[2]!;
@@ -317,7 +318,7 @@ export function renderFeynmanBand(band: Band, column: { readonly left: number; r
   // Só conta, centrada na coluna: é uma equação em destaque.
   const mathOnly = proseChars <= 2 && runs.some((r) => r.kind === "math") && band.x0 >= column.left + 28 && band.x1 <= column.right - 30;
   if (mathOnly) {
-    const bare = runs.map((r) => (r.kind === "math" ? r.tex : r.tex)).join("").replace(/\s+/g, " ").trim().replace(/[.,;:]+$/, (m) => m);
+    const bare = mergeScripts(runs.map((r) => r.tex).join("")).replace(/\s+/g, " ").trim().replace(/[.,;:]+$/, (m) => m);
     return { plain, latex: `$${bare}$`, bare, onlyMath: true, failed: false, result: false };
   }
   return { plain, latex, onlyMath: false, failed: false, result: false };
