@@ -66,6 +66,7 @@ describe("registro de perfis", () => {
       "book-bronson-edo-v1@1",
       "book-devore-estatistica-respostas-v1@1",
       "book-devore-estatistica-v1@1",
+      "book-djairo-edo-v1@1",
       "book-edo-kroton-v1@1",
       "book-edo-medeiros-v1@1",
       "book-edo-motta-respostas-v1@1",
@@ -121,6 +122,8 @@ describe("registro de perfis", () => {
       "book-strang-respostas-v1@2",
       "book-v1@1",
       "book-young-solutions-v1@1",
+      "book-zill-edo-respostas-v1@1",
+      "book-zill-edo-v1@1",
       "exam-enem-v1@1",
       "exam-v1@1",
     ]);
