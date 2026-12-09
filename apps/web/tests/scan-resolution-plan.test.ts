@@ -187,6 +187,26 @@ describe("planResolutionApproval", () => {
     expect(plan(items, resolved, true).steps.map((step) => step.number)).toEqual(["49"]);
   });
 
+  it("o rótulo impresso capítulo.número (Young e Freedman) casa pelo número, dentro do grupo do capítulo", () => {
+    // As três listas do capítulo (Exercises, Problems, Challenge) levam o mesmo grupo "2", e a numeração é contínua.
+    const resolved = book(
+      question("2.15", { group: "2", inExercises: false }),
+      question("2.16.", { group: "2", inExercises: false }),
+      question("3.15", { group: "3", inExercises: false }),
+    );
+    const items = [
+      resolution("15", "do capítulo 2", { originalLabel: "2.15.", metadata: { resolutionGroup: "2", chapter: "2" } }),
+      resolution("15", "do capítulo 3", { originalLabel: "3.15.", key: "RESOLUTION:3:15", metadata: { resolutionGroup: "3", chapter: "3" } }),
+      resolution("99", "sem questão", { originalLabel: "2.99.", key: "RESOLUTION:2:99", metadata: { resolutionGroup: "2", chapter: "2" } }),
+    ];
+    const result = plan(items, resolved);
+    expect(result.steps.map((step) => [step.number, step.nodeId])).toEqual([
+      ["2-15", "n2.15"],
+      ["3-15", "n3.15"],
+    ]);
+    expect(result.skipped.map((entry) => entry.reason)).toEqual([expect.stringMatching(/não tem o item 99/)]);
+  });
+
   describe("as letras", () => {
     const texto = "Antes das letras.\n\na) 12\n\nb) 34\n\nc) 56";
 
