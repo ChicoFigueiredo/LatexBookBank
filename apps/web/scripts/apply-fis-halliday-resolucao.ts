@@ -50,6 +50,7 @@ import { reviewScan } from "@modules/scan/application/review-scan";
 import { runScan } from "@modules/scan/application/run-scan";
 import { startScan } from "@modules/scan/application/start-scan";
 import { repairLatex } from "@modules/scan/domain/latex-repair";
+import { HALLIDAY_VISION_PROMPT, repairDisplayMath } from "@modules/scan/domain/profiles/book-halliday-resolucao-v1";
 import { PdfFigureCropper } from "@modules/scan/infrastructure/pdf-figure-cropper";
 import { PdfjsDocumentReader } from "@modules/scan/infrastructure/pdfjs-document-reader";
 import { PrismaFigureAssets } from "@modules/scan/infrastructure/prisma-figure-assets";
@@ -144,7 +145,7 @@ const REFUSAL_CUES = /n[ãa]o (?:cont[ée]m|traz|mostra|apresenta|h[áa]|foi pos
 
 /** O que o cache guarda é a leitura crua: a recusa do modelo vira vazio, e o resto passa pelo conserto determinístico. */
 const repaired = <T extends { readonly latex: string }>(result: T): T =>
-  REFUSAL_START.test(result.latex) && REFUSAL_CUES.test(result.latex.slice(0, 400)) ? { ...result, latex: "" } : { ...result, latex: repairLatex(result.latex) };
+  REFUSAL_START.test(result.latex) && REFUSAL_CUES.test(result.latex.slice(0, 400)) ? { ...result, latex: "" } : { ...result, latex: repairLatex(repairDisplayMath(result.latex)) };
 
 function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitionProvider {
   return {
@@ -191,7 +192,15 @@ function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitio
 
 const aiModel = process.env["AI_VISION_MODEL"] ?? "google/gemma-4-31b-it";
 const visionProvider = ALLOW_AI ? aiProvider({ timeoutMs: 900_000 }) : null;
-const recognizer = cachedRecognizer(visionProvider === null ? null : new VisionMathRecognizer(visionProvider, aiModel));
+/**
+ * O pedido de leitura é o do perfil (gabarito com unidade, `12\\,\\mathrm{m/s}`): entra na chave do cache, e o que o cache tem de
+ * outro pedido não vale. Só vale onde o passe não pede um prompt próprio.
+ */
+const withProfilePrompt = (inner: MathRecognitionProvider): MathRecognitionProvider => ({
+  id: inner.id,
+  recognize: (request) => inner.recognize(request.prompt === undefined ? { ...request, prompt: HALLIDAY_VISION_PROMPT } : request),
+});
+const recognizer = withProfilePrompt(cachedRecognizer(visionProvider === null ? null : new VisionMathRecognizer(visionProvider, aiModel)));
 const store = new PrismaScanStore();
 
 // ─── 1. Capturar ────────────────────────────────────────────────────────────

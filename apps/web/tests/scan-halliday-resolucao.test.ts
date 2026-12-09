@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 
 import { buildLinesWith, type PageModel, type TextLine, type TextSpan } from "@modules/scan/domain/page";
 import { captureProfile } from "@modules/scan/domain/profiles";
+import { segmentProblem } from "@modules/scan/domain/latex-guard";
+import { HALLIDAY_VISION_PROMPT, repairDisplayMath } from "@modules/scan/domain/profiles/book-halliday-resolucao-v1";
 import { hallidayFigures } from "@modules/scan/domain/profiles/halliday-resolucao-figures";
 import { planResolutionApproval, type ResolvedBook } from "@modules/scan/domain/resolution-approval-plan";
 import type { ScanItem } from "@modules/scan/domain/scan-item";
@@ -149,6 +151,31 @@ describe("a Resolução do Halliday em miniatura", () => {
   it("toda resolução tem de onde recortar e a leitura da visão é a 300 dpi", () => {
     expect(items.every((item) => item.regions.length > 0)).toBe(true);
     expect(items.every((item) => item.metadata["visionDpi"] === 300)).toBe(true);
+  });
+
+  it("o pedido de leitura traz o formato do gabarito com unidade: número, unidade em letra reta, sem converter", () => {
+    expect(HALLIDAY_VISION_PROMPT).toContain("12\\,\\mathrm{m/s}");
+    expect(HALLIDAY_VISION_PROMPT).toContain("3{,}0 \\times 10^{5}\\,\\mathrm{N}");
+    expect(HALLIDAY_VISION_PROMPT).toMatch(/sem converter nem arredondar/);
+  });
+
+  it("conserta a conta em destaque: $$ esquecido (abre, fecha ou os dois), $$ por linha de aligned, e sai como \\[ \\]", () => {
+    const fecha = "(a) a distância é\n\nd = 4{,}0\\,\\mathrm{m} = 160\\,\\mathrm{varas}$$\n\ntexto";
+    expect(repairDisplayMath(fecha)).toContain("\n\\[d = 4{,}0\\,\\mathrm{m} = 160\\,\\mathrm{varas}\\]\n");
+    expect(repairDisplayMath("$$z = 3\\,\\mathrm{m} = 2")).toBe("\\[z = 3\\,\\mathrm{m} = 2\\]");
+    expect(repairDisplayMath("r = 2\\,\\mathrm{km} \\frac{1}{2} = 3")).toBe("\\[r = 2\\,\\mathrm{km} \\frac{1}{2} = 3\\]");
+    const junk = "$$$$\n\\begin{aligned}\n$$A &= 1 \\\\$$\n$$&= 2$$\n\\end{aligned}\n$$$$";
+    const fixed = repairDisplayMath(junk);
+    expect(fixed).not.toContain("$");
+    expect(fixed).toContain("\\begin{aligned}");
+    expect(fixed.startsWith("\\[")).toBe(true);
+    const certo = "Como $x = 1\\,\\mathrm{m}$ e\n\nNote que o valor é grande.";
+    expect(repairDisplayMath(certo)).toBe(certo);
+  });
+
+  it("o \u00D7 da camada de texto não conta como letra acentuada que a visão perdeu", () => {
+    expect(segmentProblem("$F = 3{,}0 \\times 10^{5}\\,\\mathrm{N}$", "F = 3,0 \u00D7 10 5 N")).toBeNull();
+    expect(segmentProblem("a for\u00E7a e", "a for\u00E7a e a for\u00E7a \u00E9")).not.toBeNull();
   });
 
   it("reconhece a Resolução pelo cabeçalho, pelos capítulos e pelos números", () => {

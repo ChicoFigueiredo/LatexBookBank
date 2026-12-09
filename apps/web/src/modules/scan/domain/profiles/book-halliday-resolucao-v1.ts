@@ -259,6 +259,51 @@ function nextEvent(events: readonly Position[], from: Position): Position | null
   return best;
 }
 
+/**
+ * O pedido de leitura da visão para a Resolução (o modo "misto" de sempre, mais o formato do gabarito com unidade combinado com
+ * o Math Derive, #209/#210): número primeiro e a unidade em letra reta logo depois (`12\,\mathrm{m/s}`), escrita como no livro, sem
+ * converter nem arredondar; a variável fica em itálico; a constante física, como símbolo. Quem lê o recorte (o script de captura)
+ * manda este texto; ele entra na chave do cache da leitura.
+ */
+export const HALLIDAY_VISION_PROMPT =
+  "Transcreva a imagem em LaTeX: texto em português, fórmulas entre `$` (a conta em destaque, entre `$$`). Só a transcrição, sem explicação. " +
+  "Física: número e, logo depois, a unidade em letra reta (`12\\,\\mathrm{m/s}`, `3{,}0 \\times 10^{5}\\,\\mathrm{N}`; nunca `\\text`); " +
+  "os mesmos algarismos da imagem, sem converter nem arredondar; vírgula decimal como `{,}`; variável (m, v, t) em itálico e constante " +
+  "(`c`, `G`, `\\hbar`, `k_B`, `g`) como símbolo. Imagem cortada: só o que está visível.";
+
+/**
+ * Conserto determinístico da leitura da visão, para as contas em destaque. (1) O modelo põe `$$` em cada linha de um `aligned`:
+ * tira os de dentro e deixa o ambiente num `\\[ ... \\]`. (2) Esquece o `$$` que abre (ou o que fecha) a linha: a linha com número
+ * ímpar de `$$` ganha o que falta, e a linha só de matemática, sem nenhum `$`, é embrulhada. (3) As travas do scan não conhecem
+ * `$$` (tratam como dois `$`), então a conta em destaque sai como `\\[ ... \\]`. Prosa e linhas já balanceadas não são tocadas.
+ */
+export function repairDisplayMath(latex: string): string {
+  const aligned = latex.replace(
+    /(?:\$\$\s*)+\\begin\{(aligned|align\*?|gathered|cases|array)\}([\s\S]*?)\\end\{\1\}(?:\s*\$\$)*/g,
+    (_all, env: string, body: string) => `\\[\n\\begin{${env}}${body.replace(/\$\$/g, "")}\\end{${env}}\n\\]`,
+  );
+  const balanced = aligned
+    .split("\n")
+    .map((line) => {
+      const t = line.trim();
+      if (t === "") return line;
+      const marks = (t.match(/\$\$/g) ?? []).length;
+      const singles = (t.replace(/\$\$/g, "").match(/\$/g) ?? []).length;
+      if (marks % 2 === 1 && singles % 2 === 0) {
+        if (t.startsWith("$$")) return `${t}$$`;
+        if (t.endsWith("$$")) return `$$${t}`;
+        return line;
+      }
+      if (marks === 0 && singles === 0 && /\\(?:mathrm|frac|left|times|vec|sqrt|Delta|cdot)/.test(t) && /=/.test(t)) {
+        const rest = t.replace(/\\[A-Za-z]+/g, " ").replace(/\{[^{}]*\}/g, " ");
+        if (!/[A-Za-zÀ-ÿ]{4,}/.test(rest)) return `$$${t}$$`;
+      }
+      return line;
+    })
+    .join("\n");
+  return balanced.replace(/\$\$([\s\S]+?)\$\$/g, (_all, body: string) => `\\[${body.trim()}\\]`);
+}
+
 export const bookHallidayResolucaoV1: CaptureProfile = {
   id: "book-halliday-resolucao-v1",
   version: 1,
