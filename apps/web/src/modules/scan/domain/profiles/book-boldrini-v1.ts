@@ -3,7 +3,7 @@ import type { PageModel, TextLine } from "../page";
 import type { ScanKind } from "../proposal";
 import { stripAccents } from "../text";
 import { measureStyle, relativeSize } from "../typography";
-import { stretchRegions, titleOf, withVisionAlways } from "./alglin-kit";
+import { bandExercises, stretchRegions, titleOf, withVisionAlways } from "./alglin-kit";
 import { rekey } from "./estat-kit-morgado-ross";
 import { semanticPrompt } from "./semantic-prompt";
 
@@ -65,8 +65,9 @@ function chapterOpening(context: WalkContext): AnchorMatch | null {
   const text = line.text.trim().normalize("NFC");
   if (relativeSize(line, style) < 1.5 || !UPPER(text) || /^\d/.test(text)) return null;
   const title = [text];
-  let next = 1;
-  for (; next <= 6; next++) {
+  let titleEnds = false;
+  // O título pode ter duas linhas, e o parágrafo de abertura vem entre ele e a seção N.1 (até 18 linhas abaixo).
+  for (let next = 1; next <= 18; next++) {
     const peeked = context.peek(next);
     if (!peeked || peeked.pageNumber !== line.pageNumber) return null;
     const peekedText = peeked.text.trim().normalize("NFC");
@@ -79,13 +80,13 @@ function chapterOpening(context: WalkContext): AnchorMatch | null {
         number,
         title: titleOf(title.join(" ")),
         extent: "heading",
-        lines: next,
+        lines: title.length,
         confidence: { pattern: 0.9, typography: 0.9 },
         evidence: ["título do capítulo em corpo grande, com a seção N.1 logo abaixo"],
       };
     }
-    if (relativeSize(peeked, style) >= 1.3 && UPPER(peekedText)) title.push(peekedText);
-    else return null;
+    if (!titleEnds && relativeSize(peeked, style) >= 1.3 && UPPER(peekedText)) title.push(peekedText);
+    else titleEnds = true;
   }
   return null;
 }
@@ -97,7 +98,8 @@ function classify(context: WalkContext): AnchorMatch | null {
   const opening = chapterOpening(context);
   if (opening) return opening;
 
-  const sub = SUBSECTION.exec(text);
+  // Dentro do bloco de exercícios, "4.2.2 Exemplo 3 …" é remissão do enunciado, não subseção: o bloco só fecha na seção seguinte.
+  const sub = openOf(context, "EXERCISE_GROUP") && !/^[^\p{L}\d]{0,3}\d{1,2}\.\s?\d{1,2}\.\s?\d{1,2}\s+Respostas\b/iu.test(text) ? null : SUBSECTION.exec(text);
   if (sub) {
     const code = [sub[1], sub[2], sub[3]].map((part) => String(Number.parseInt(part!, 10))).join(".");
     const { title, extent } = runIn(sub[4]!);
@@ -144,7 +146,9 @@ function classify(context: WalkContext): AnchorMatch | null {
     const numbered = NUMBERED.exec(text);
     if (numbered) {
       const number = Number.parseInt(numbered[1]!, 10);
-      if (number === before + 1 || (number > before && number <= before + 3)) {
+      // O número solto na margem ("10.", sozinho na linha) é um marcador seguro: aceita pular até 25 (o OCR perdeu os do meio).
+      const loneMarker = /^\d{1,3}\s*\.$/.test(text) && line.x0 - context.columnLeft < 12;
+      if (number === before + 1 || (number > before && number <= before + 3) || (loneMarker && number > before && number <= before + 25)) {
         return {
           kind: "EXERCISE",
           label: `${number}.`,
@@ -156,6 +160,28 @@ function classify(context: WalkContext): AnchorMatch | null {
           evidence: ["número seguido de ponto, no bloco de exercícios", before === 0 ? "primeiro do bloco" : `segue o ${before}`],
         };
       }
+    }
+    // O número que o OCR comeu: a linha começa com ". Texto" (só o ponto ficou), ou é um parágrafo novo (respiro em cima, maiúscula,
+    // não é letra a), b)): conta como o seguinte.
+    const above = context.peek(-1);
+    const height = Math.max(1, line.y1 - line.y0);
+    const spaced = above !== undefined && above.pageNumber === line.pageNumber && line.y0 - above.y1 >= height * 0.7;
+    const dotted = /^[.,·]\s*\p{Lu}/u.test(text);
+    // Parágrafo novo sem número NÃO conta: "Faça uma crítica…" é continuação do enunciado, e um exercício falso desloca a numeração.
+    const paragraph = false && spaced;
+    if ((dotted || paragraph) && !NUMBERED.test(text)) {
+      const number = before + 1;
+      return {
+        kind: "EXERCISE",
+        label: `${number}.`,
+        number: String(number),
+        extent: "until-boundary",
+        title: null,
+        lines: 1,
+        confidence: { pattern: 0.55, continuity: 0.75, layout: 0.8 },
+        evidence: [dotted ? "o número não foi lido: só o ponto ficou" : "o número não foi lido: parágrafo novo no bloco de exercícios", `conta como o ${number}`],
+        metadata: { numberInferred: 1 },
+      };
     }
     // O número que o OCR não leu: a linha sai à esquerda das seguintes (o número pendura), começa em maiúscula e não é letra nem apresentação.
     const lone = /^[^\p{L}\d(]{0,2}\s*(\p{Lu}.*)$/u.exec(text);
@@ -203,7 +229,13 @@ function classify(context: WalkContext): AnchorMatch | null {
 /** A abertura do livro (capa, sumário, prefácio) e o fim (bibliografia e índice) ficam de fora. */
 export function zonesOf(pages: readonly PageModel[]): DocumentZone[] {
   const style = measureStyle(pages.flatMap((page) => page.lines));
-  const first = pages.find((page) => page.lines.some((line) => /^[^\p{L}\d]{0,4}1\.\s?1\s+\p{Lu}/u.test(line.text.trim().normalize("NFC"))));
+  // A seção "1.1 INTRODUÇÃO" em maiúsculas (o sumário a lista em caixa mista, com o número da página no fim).
+  const first = pages.find((page) =>
+    page.lines.some((line) => {
+      const match = SECTION.exec(line.text.trim().normalize("NFC"));
+      return match !== null && Number.parseInt(match[1]!, 10) === 1 && Number.parseInt(match[2]!, 10) === 1 && UPPER(match[3]!);
+    }),
+  );
   const start = pages[0]?.pageNumber ?? 1;
   // O título do capítulo 1 pode estar na página anterior à seção 1.1.
   const from = first === undefined ? start : first.pageNumber;
@@ -217,7 +249,7 @@ export function zonesOf(pages: readonly PageModel[]): DocumentZone[] {
 
 export const bookBoldriniV1: CaptureProfile = {
   id: "book-boldrini-v1",
-  version: 1,
+  version: 2,
   label: "Boldrini e outros — Álgebra Linear",
   documentKind: "BOOK",
   description:
@@ -272,7 +304,7 @@ export const bookBoldriniV1: CaptureProfile = {
         return null;
       },
     );
-    return stretchRegions(keyed, context.pages).map((draft) => {
+    return bandExercises(drafts, stretchRegions(keyed, context.pages), context.pages).map((draft) => {
       const prompt = draft.kind === "EXERCISE" ? "alglin-escan-item" : "alglin-escan-teoria";
       const withCriterion = draft.kind === "EXERCISE_GROUP" ? { ...draft, needsMath: false } : withVisionAlways(draft, prompt);
       return draft.kind === "EXERCISE_GROUP" && draft.number !== null ? { ...withCriterion, metadata: { ...withCriterion.metadata, exercise: draft.number } } : withCriterion;

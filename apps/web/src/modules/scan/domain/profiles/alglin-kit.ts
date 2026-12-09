@@ -220,6 +220,124 @@ export function stretchRegions(drafts: readonly DraftItem[], pages: readonly Pag
   });
 }
 
+const BAND_X = 0.03;
+const BAND_W = 0.94;
+const BODY_TOP = 0.085;
+
+/**
+ * O OCR do Boldrini lê o número do exercício ("2.", "3.") como uma linha solta na margem, e o texto como outras linhas: o
+ * recorte feito das linhas do exercício sai com a largura do número. Aqui o recorte do exercício é a FAIXA da página, de ponta a
+ * ponta, que vai do número até o próximo âncora (outro exercício, título, exemplo…) ou o fim do corpo; se a faixa chega ao fim
+ * da página, ela continua no alto da seguinte, até o primeiro âncora de lá.
+ *
+ * Os números que o OCR não leu (de 6 a 10, faltam 7, 8 e 9) são recuperados quando o respiro entre os parágrafos da faixa
+ * mostra onde um exercício acaba e outro começa: com `k` números perdidos, as `k` maiores folgas viram as divisas.
+ *
+ * `anchors` são todos os itens da varredura (inclusive os das respostas, que o perfil descarta): o topo deles fecha a faixa.
+ */
+export function bandExercises(anchors: readonly DraftItem[], drafts: readonly DraftItem[], pages: readonly PageModel[]): DraftItem[] {
+  const pageOf = new Map(pages.map((page) => [page.pageNumber, page]));
+  const tops = new Map<number, number[]>();
+  for (const item of anchors) {
+    if (item.kind === "CONTENT" || item.kind === "FIGURE") continue;
+    const first = item.regions[0];
+    if (first) tops.set(first.pageNumber, [...(tops.get(first.pageNumber) ?? []), first.box.y]);
+  }
+  const bodyEnd = (pageNumber: number): number => {
+    const page = pageOf.get(pageNumber);
+    const body = page ? bodyLinesOf(page) : [];
+    return body.length === 0 || !page ? 0.93 : Math.min(0.95, Math.max(...body.map((line) => line.y1)) / page.height + 0.015);
+  };
+  const nextTop = (pageNumber: number, y: number): number | undefined => {
+    const below = (tops.get(pageNumber) ?? []).filter((top) => top > y + 0.004);
+    return below.length === 0 ? undefined : Math.min(...below);
+  };
+  const band = (pageNumber: number, from: number, to: number, role: "PRIMARY" | "CONTINUATION"): ProposedRegion => ({
+    pageNumber,
+    box: { x: BAND_X, y: Math.max(0, from), width: BAND_W, height: Math.max(0.01, to - Math.max(0, from)) },
+    role,
+  });
+  /** As linhas da faixa agrupadas em fileiras, para achar o respiro entre parágrafos. */
+  const rowsBetween = (pageNumber: number, from: number, to: number) => {
+    const page = pageOf.get(pageNumber);
+    if (!page) return [];
+    const rows: { y0: number; y1: number }[] = [];
+    for (const line of bodyLinesOf(page)) {
+      const y0 = line.y0 / page.height;
+      const y1 = line.y1 / page.height;
+      if (y0 < from + 0.012 || y0 > to - 0.004) continue;
+      const last = rows[rows.length - 1];
+      if (last && y0 - last.y0 < 0.006) last.y1 = Math.max(last.y1, y1);
+      else rows.push({ y0, y1 });
+    }
+    return rows;
+  };
+
+  const out: DraftItem[] = [];
+  const done = new Set<string>();
+  for (const draft of drafts) {
+    if (draft.kind !== "EXERCISE" || draft.parentKey === null || draft.regions.length === 0 || done.has(draft.key)) {
+      if (!done.has(draft.key)) out.push(draft);
+      continue;
+    }
+    const mates = drafts.filter((other) => other.kind === "EXERCISE" && other.parentKey === draft.parentKey && other.regions.length > 0);
+    const index = mates.indexOf(draft);
+    const next = mates[index + 1];
+    const first = draft.regions[0]!;
+    const start = first.box.y - 0.006;
+    const following = nextTop(first.pageNumber, first.box.y);
+    const end = following !== undefined ? following - 0.002 : bodyEnd(first.pageNumber);
+    const number = Number.parseInt(draft.number ?? "", 10);
+    const nextNumber = next?.number ? Number.parseInt(next.number, 10) : Number.NaN;
+    const missing = Number.isFinite(number) && Number.isFinite(nextNumber) && next?.regions[0]?.pageNumber === first.pageNumber ? nextNumber - number - 1 : 0;
+
+    // Divisas dos números perdidos: as maiores folgas entre fileiras.
+    const cuts: number[] = [];
+    if (missing > 0 && missing <= 6) {
+      const rows = rowsBetween(first.pageNumber, start, end);
+      const heights = rows.map((row) => row.y1 - row.y0).sort((a, b) => a - b);
+      const median = heights.length === 0 ? 0.01 : heights[Math.floor(heights.length / 2)]!;
+      const gaps = rows.slice(1).map((row, at) => ({ at: row.y0, gap: row.y0 - rows[at]!.y1 })).filter((entry) => entry.gap >= median * 0.7);
+      if (gaps.length >= missing) cuts.push(...gaps.sort((a, b) => b.gap - a.gap).slice(0, missing).map((entry) => entry.at - 0.004).sort((a, b) => a - b));
+    }
+    const edges = [start, ...cuts, end];
+    const regionsOf = (pieceStart: number, pieceEnd: number, pageNumber: number, last: boolean): ProposedRegion[] => {
+      const regions = [band(pageNumber, pieceStart, pieceEnd, "PRIMARY")];
+      if (!last || following !== undefined) return regions;
+      // O exercício chega ao fim da página: continua no alto da seguinte, até o primeiro âncora de lá.
+      for (let q = pageNumber + 1; q <= pageNumber + 2 && pageOf.has(q); q++) {
+        const top = Math.min(...(tops.get(q) ?? [Number.POSITIVE_INFINITY]));
+        const limit = Number.isFinite(top) ? top - 0.002 : bodyEnd(q);
+        if (limit - BODY_TOP > 0.04) regions.push(band(q, BODY_TOP, limit, "CONTINUATION"));
+        if (Number.isFinite(top)) break;
+      }
+      return regions;
+    };
+    out.push({ ...draft, regions: regionsOf(edges[0]!, edges[1]!, first.pageNumber, cuts.length === 0) });
+    done.add(draft.key);
+    cuts.forEach((cut, at) => {
+      const num = number + at + 1;
+      const group = draft.key.split(":")[1] ?? "";
+      const key = `QUESTION:${group}:${num}`;
+      const last = at === cuts.length - 1;
+      out.push({
+        ...draft,
+        key,
+        number: String(num),
+        originalLabel: `${num}.`,
+        text: "",
+        lines: [],
+        regions: regionsOf(cut, edges[at + 2]!, first.pageNumber, last),
+        confidence: 0.5,
+        evidence: ["o número não foi lido pelo OCR: separado do anterior pelo respiro entre os parágrafos"],
+        metadata: { ...draft.metadata, numberInferred: 1 },
+      });
+      done.add(key);
+    });
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // As respostas: uma página por bloco
 // ---------------------------------------------------------------------------------------------------------------

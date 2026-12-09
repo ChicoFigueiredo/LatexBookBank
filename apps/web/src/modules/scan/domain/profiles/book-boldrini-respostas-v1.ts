@@ -3,7 +3,7 @@ import type { PageModel, TextLine } from "../page";
 import { stripAccents } from "../text";
 import { measureStyle, relativeSize } from "../typography";
 import { answerBlockItem, answerPagesOf } from "./alglin-kit";
-import { isAnswersHeading } from "./book-boldrini-v1";
+import { isAnswersHeading, zonesOf } from "./book-boldrini-v1";
 import { semanticPrompt } from "./semantic-prompt";
 
 /**
@@ -22,9 +22,10 @@ const BACK = /^(BIBLIOGRAFIA|[IÍ]NDICE REMISSIVO)/iu;
 /** Os blocos de exercícios a que os títulos "1.7.1 Respostas de 1.4" da página respondem: ["1.4", "1.6"]. */
 const groupsOf = (page: PageModel): string[] =>
   page.lines
-    .map((line) => /^[^\p{L}\d]{0,3}\d{1,2}\.\s?\d{1,2}(?:\.\s?\d{1,2})?\s+Respostas\s+de\s+(\d{1,2})\s*\.\s*(\d{1,2})\b/iu.exec(line.text.trim().normalize("NFC")))
-    .filter((match): match is RegExpExecArray => match !== null)
-    .map((match) => `${Number.parseInt(match[1]!, 10)}.${Number.parseInt(match[2]!, 10)}`);
+    .map((line) => /^[^\p{L}\d]{0,3}(\d{1,2})\.\s?(\d{1,2})(?:\.\s?\d{1,2})?\s+Respostas\b(?:\s+de\s+(\d{1,2})\s*\.\s*(\d{1,2})\b)?/iu.exec(line.text.trim().normalize("NFC")))
+    .filter((match): match is RegExpExecArray => match !== null && !/^\d{1,2}\.\s?\d{1,2}\s+RESPOSTAS\s*$/iu.test(match[0]!.trim()))
+    // "1.7.1 Respostas de 1.4" responde ao 1.4; "2.6.1 Respostas" (sem "de"), ao bloco 2.6 que o número abre.
+    .map((match) => (match[3] !== undefined ? `${Number.parseInt(match[3], 10)}.${Number.parseInt(match[4]!, 10)}` : `${Number.parseInt(match[1]!, 10)}.${Number.parseInt(match[2]!, 10)}`));
 
 function buildItems(pages: readonly PageModel[]): DraftItem[] {
   const style = measureStyle(pages.flatMap((page) => page.lines));
@@ -35,7 +36,9 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
     const letters = text.replace(/[^\p{L}]/gu, "");
     return isBackMatter(line) || (relativeSize(line, style) >= 1.5 && !/^\d/.test(text) && letters.length >= 3 && letters.replace(/[^\p{Lu}]/gu, "").length / letters.length >= 0.7);
   };
-  const inside = answerPagesOf(pages, isAnswersHeading, isCloser);
+  // O sumário também lista "1.7 RESPOSTAS": só vale a partir do texto (a zona que não é a abertura).
+  const start = zonesOf(pages).find((zone) => zone.skip !== true)?.from ?? 0;
+  const inside = answerPagesOf(pages.filter((page) => page.pageNumber >= start), isAnswersHeading, isCloser);
   let last: string | null = null;
   const items: DraftItem[] = [];
   for (const page of [...pages].sort((a, b) => a.pageNumber - b.pageNumber)) {
@@ -52,7 +55,7 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
 
 export const bookBoldriniRespostasV1: CaptureProfile = {
   id: "book-boldrini-respostas-v1",
-  version: 2,
+  version: 3,
   label: "Boldrini e outros — Respostas dos exercícios",
   documentKind: "BOOK",
   description:
