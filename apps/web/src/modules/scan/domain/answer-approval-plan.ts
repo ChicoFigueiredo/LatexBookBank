@@ -108,7 +108,7 @@ export interface BlockAnswer {
 }
 
 const SECTION_START = /^\s*\$?\s*(\d{1,2}\.\d{1,2})\s*\$?\s+(?=\$?\s*\d{1,3}\s*\.\s)/;
-/** A seção sozinha numa linha: o "Exercícios 10.5" que o vol. 4 imprime onde a seção das respostas começa. */
+/** A seção sozinha numa linha: o "Exercícios 10.5" que o vol. 4 imprime onde a seção das respostas começa (ou, nos livros de física, só o capítulo: "Exercises 5"). */
 const SECTION_ALONE = /^\s*(?:Exerc(?:[íi]cios|ises)\s+)?\$?\s*(\d{1,2}(?:\.(?:\d{1,2}(?:VF|T|P)?|S|RE|T|P))?)\s*\$?\s*$/;
 const EXERCISE_START = /^\s*(\$?)\s*(\d{1,3})\s*\.\s*(.*)$/;
 

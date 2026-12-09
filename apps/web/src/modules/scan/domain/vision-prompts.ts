@@ -23,6 +23,7 @@ import { youngResolucaoPrompt } from "./profiles/young-solutions-prompts";
 import { edoescItemPrompt, edoescRespostaPrompt, edoescTeoriaPrompt } from "./profiles/edoesc-prompts";
 import { feynmanEquacaoPrompt, feynmanItemPrompt, feynmanRespostaPrompt, feynmanTeoriaPrompt } from "./profiles/feynman-prompts";
 import { apostilasExemploPrompt, apostilasItemPrompt, apostilasRespostaPrompt, apostilasTextoPrompt } from "./profiles/apostilas-prompts";
+import { youngExemploPrompt, youngItemPrompt, youngRespostaPrompt, youngTeoriaPrompt } from "./profiles/young-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
 import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
@@ -171,6 +172,11 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "apostilas-exemplo": () => apostilasExemploPrompt(),
   "apostilas-resposta-patricia": () => apostilasRespostaPrompt("O capítulo 10 da apostila: cada lista abre com `Exercícios N.M` (por exemplo `Exercícios 3.11`), e as respostas vêm numeradas `1.`, `2.`, com as partes `a.`, `b.` (escreva `a)`, `b)`). Pode haver gráficos, que não entram."),
   "apostilas-resposta-motta": () => apostilasRespostaPrompt("O fim da apostila (`Respostas dos Exercícios`): `Capítulo N` e `Exercícios N.M` abrem os blocos (escreva só `Exercícios N.M`), e as respostas vêm numeradas `1.`, `3.`, `5.`, com as partes `a)`, `b)`. `Capítulo N` NÃO é título de lista: ignore-o."),
+  // Física (Young e Freedman): o exercício, o trecho de teoria, o exemplo e as respostas dos ímpares do fim.
+  "young-item": youngItemPrompt,
+  "young-teoria": () => youngTeoriaPrompt(),
+  "young-exemplo": () => youngExemploPrompt(),
+  "young-resposta": () => youngRespostaPrompt(),
 };
 
 export function visionPromptFor(key: unknown, number: string | null): string | undefined {
