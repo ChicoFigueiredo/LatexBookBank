@@ -241,8 +241,10 @@ export async function recognizeItem(
       latex.push(piece);
     }
     // Todos os pedaços da região em branco: nada a ler, e o item não pode sair como "lido".
-    if (last === null) throw new BlankRegionError(region.pageNumber, region.box);
-    const result = { ...last!, latex: latex.filter((piece) => piece !== "").join("\n\n") };
+    // `last` só muda dentro de `recognizeChunk`: o TS não vê a atribuição e o estreitaria para `never`.
+    const read = last as Awaited<ReturnType<MathRecognitionProvider["recognize"]>> | null;
+    if (read === null) throw new BlankRegionError(region.pageNumber, region.box);
+    const result = { ...read, latex: latex.filter((piece) => piece !== "").join("\n\n") };
     parts.push({
       latex: result.latex,
       confidence: result.confidence,
