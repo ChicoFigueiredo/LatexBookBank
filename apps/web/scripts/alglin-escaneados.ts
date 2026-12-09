@@ -168,6 +168,11 @@ async function runStage(stage: Stage, vision: boolean, cached: readonly ScanItem
     const carry = carryRecognition(cached as ScanItem[], items);
     if (carry.changed.length > 0) await deps.store.saveItemChanges(run.id, { upserts: carry.changed, deletedIds: [] });
     items = await deps.store.listItems(run.id);
+    // A leitura que ficou vazia (o recorte não tinha o item) não vira questão sem enunciado: o item é rejeitado.
+    const empty = items.filter((item) => item.mathResult !== null && (item.mathResult.latex ?? "").trim() === "" && item.needsMath && ["EXERCISE", "EXAMPLE", "CONTENT"].includes(item.kind) && item.reviewState !== "REJECTED");
+    if (empty.length > 0) await deps.store.saveItemChanges(run.id, { upserts: empty.map((item) => ({ ...item, reviewState: "REJECTED" as const })), deletedIds: [] });
+    log(`${stage.id}: ${empty.length} itens de leitura vazia rejeitados`);
+    items = await deps.store.listItems(run.id);
     log(`${stage.id}: leituras devolvidas ${carry.carried}, sem item que as receba ${carry.dropped}`);
   }
   const needing = items.filter((item) => item.needsMath);
@@ -193,7 +198,7 @@ if (mode === "ocr") {
   for (const stage of stages) await runStage(stage, flag("visao"), null, flag("aprovar"));
 } else if (mode === "limpar") {
   // Tira da leitura da visão o comentário sobre a imagem ("A imagem fornecida não contém…"), que não é texto do livro.
-  const META = /^\s*(A imagem|O recorte|Esta imagem|Na imagem|Não há (nenhum )?(texto|item)|Nenhum item)\b.*$/i;
+  const META = /^\s*(A imagem|O recorte|Esta imagem|Na imagem|Não há (nenhum )?(texto|item)|Nenhum item)\b.*$|imagem fornecida|recorte fornecido|não contém (o )?(número|item|enunciado)|transcrevo o conteúdo/i;
   for (const stage of stages) {
     const runs = (await deps.store.listRuns(book.publicationId)).filter((run) => run.profileId === stage.profile);
     const run = runs.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
@@ -201,9 +206,13 @@ if (mode === "ocr") {
     const changed: ScanItem[] = [];
     for (const item of await deps.store.listItems(run.id)) {
       const result = item.mathResult;
+      if (result !== null && (result.latex ?? "").trim() === "" && item.needsMath && ["EXERCISE", "EXAMPLE", "CONTENT"].includes(item.kind) && item.reviewState !== "REJECTED") {
+        changed.push({ ...item, reviewState: "REJECTED" as const });
+        continue;
+      }
       if (!result?.latex) continue;
       const kept = result.latex.split("\n").filter((line) => !META.test(line)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
-      if (kept !== result.latex) changed.push({ ...item, mathResult: { ...result, latex: kept } });
+      if (kept !== result.latex) changed.push({ ...item, mathResult: { ...result, latex: kept }, ...(kept === "" ? { reviewState: "REJECTED" as const } : {}) });
     }
     if (changed.length > 0) await deps.store.saveItemChanges(run.id, { upserts: changed, deletedIds: [] });
     log(`${stage.id}: ${changed.length} leituras limpas de comentário sobre a imagem`);
