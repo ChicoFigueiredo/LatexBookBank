@@ -60,7 +60,7 @@ const between = (value: number, low: number, high: number): boolean => value >= 
 
 /** O algarismo de abertura do capítulo: 88 pt, sozinho, no alto da página. */
 const isOpenerDigit = (line: TextLine): boolean => line.size >= 80 && /^\d{1,2}$/.test(textOf(line));
-const isOpenerTitle = (line: TextLine): boolean => between(line.size, 20, 22) && /ExtendedTwo/i.test(line.fontName) && line.x0 < 100;
+const isOpenerTitle = (line: TextLine): boolean => between(line.size, 20, 22) && /ExtendedTwo/i.test(line.fontName) && line.y0 < 140;
 const isOpener = (page: PageModel): boolean => page.lines.some(isOpenerDigit);
 
 export function zonesOf(pages: readonly PageModel[]): DocumentZone[] {

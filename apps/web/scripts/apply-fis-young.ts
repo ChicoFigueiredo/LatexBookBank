@@ -127,7 +127,7 @@ const log = (...parts: unknown[]) => console.log(new Date().toISOString().slice(
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const callLog = path.join(CACHE_DIR, "chamadas.jsonl");
-const stats = { hits: 0, calls: 0, misses: 0, ms: 0 };
+const stats = { hits: 0, calls: 0, misses: 0, ms: 0, overBudget: 0 };
 
 /** O teto de gasto da nuvem (US$): o custo medido pelo registro da fila (`AI_COST_LOG`) para a passada quando o teto chega. */
 const BUDGET_USD = Number(process.env["AI_BUDGET_USD"] ?? "1.35");
@@ -155,7 +155,9 @@ const repaired = <T extends { readonly latex: string }>(result: T, prompt: strin
   if (REFUSAL.test(result.latex)) return { ...result, latex: "" };
   // Formato do gabarito com unidade (Math Derive): número, espaço fino, unidade em letra reta (`12\,\mathrm{m/s}`).
   const thin = (text: string): string => text.replace(/(\d)\s*(?:\\ |~|\\;|\\:)?\s*(?=\\mathrm\{)/g, "$1\\,").replace(/\\ (?=\\mathrm\{)/g, "\\,");
-  const cleaned = thin(cleanReading(repairLatex(result.latex)) ?? "");
+  // O validador do app não conhece \imath e \jmath (vetores unitários do livro): `\hat{\imath}` vira `\hat{\mathrm{i}}`.
+  const unitVectors = (text: string): string => text.replace(/\\imath\b/g, "\\mathrm{i}").replace(/\\jmath\b/g, "\\mathrm{j}");
+  const cleaned = unitVectors(thin(cleanReading(repairLatex(result.latex)) ?? ""));
   const kind = kindOfRequest(prompt);
   if (kind === "resposta") return { ...result, latex: youngAnswersToBlocks(cleaned) };
   if (kind !== "questao") return { ...result, latex: cleaned };
@@ -182,7 +184,11 @@ function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitio
         // aprovação deixa esse item de fora (e o conta no relatório), em vez de derrubar a varredura ou aprovar a camada quebrada.
         return { latex: "", confidence: null, alternatives: [], providerId: "cache", model: "sem-cache", durationMs: 0 };
       }
-      if (spentUsd() >= BUDGET_USD) throw new Error(`FREIO: o teto de gasto de US$ ${BUDGET_USD} foi atingido (${spentUsd().toFixed(4)})`);
+      // O teto de gasto não derruba a varredura: o item fica sem leitura (o relatório o conta) e o que está no cache segue de graça.
+      if (spentUsd() >= BUDGET_USD) {
+        stats.overBudget++;
+        throw new MathRecognitionError(`leitura adiada: o teto de gasto de US$ ${BUDGET_USD} foi atingido`, "teto", undefined);
+      }
       const started = Date.now();
       let result;
       try {

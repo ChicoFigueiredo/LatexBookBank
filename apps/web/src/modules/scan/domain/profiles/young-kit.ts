@@ -67,6 +67,26 @@ function withoutWatermark(line: TextLine): TextLine[] {
   }));
 }
 
+/** Na abertura de capítulo o algarismo de 88 pt às vezes cai na mesma linha do título (mesmo y): separa os dois, o algarismo numa linha só. */
+function withoutOpenerDigit(line: TextLine): TextLine[] {
+  const isDigit = (span: TextSpan): boolean => span.size >= 80 && /^\d{1,2}$/.test(span.text.trim());
+  if (line.spans.length < 2 || !line.spans.some(isDigit)) return [line];
+  const parts = [line.spans.filter(isDigit), line.spans.filter((span) => !isDigit(span))].filter((run) => run.length > 0);
+  return parts.map((run, index) => ({
+    ...line,
+    id: `${line.id}.d${index}`,
+    spans: run,
+    text: joinSpans(run),
+    x0: Math.min(...run.map((span) => span.x0)),
+    x1: Math.max(...run.map((span) => span.x1)),
+    y0: Math.min(...run.map((span) => span.y0)),
+    y1: Math.max(...run.map((span) => span.y1)),
+    size: Math.max(...run.map((span) => span.size)) >= 80 ? Math.max(...run.map((span) => span.size)) : run[0]!.size,
+    fontName: run[0]!.fontName,
+    bold: run.every((span) => span.bold),
+  }));
+}
+
 /** A nota de margem de mídia (ActivPhysics, PhET, MasteringPhysics) e as metas do capítulo: não são texto do livro. */
 const NOISE_FONT = /HelveticaNeue|Helvetica-?Condensed|HelveticaNeue-Light/i;
 const isNoise = (line: TextLine): boolean => NOISE_FONT.test(line.spans[0]?.fontName ?? line.fontName) && line.size <= 9.5;
@@ -90,7 +110,7 @@ export const isExampleEnd = (line: TextLine): boolean => line.fontName === MARKE
  */
 export function prepareYoung(rawPages: readonly PageModel[]): PageModel[] {
   return rawPages.flatMap((raw) => {
-    const lines = raw.lines.flatMap(withoutWatermark).filter((line) => !isNoise(line));
+    const lines = raw.lines.flatMap(withoutWatermark).flatMap(withoutOpenerDigit).filter((line) => !isNoise(line));
     const page: PageModel = { ...raw, lines };
     const rules = page.graphics.filter(isRule);
     const wide = page.graphics.filter(isWide);
@@ -101,13 +121,20 @@ export function prepareYoung(rawPages: readonly PageModel[]): PageModel[] {
     const edges: number[] = [];
     for (const y of cuts) if (edges.length === 0 || y - edges.at(-1)! >= 12) edges.push(y);
     if (edges.length === 0) return [page];
+    // O rótulo azul "Answers" fica logo acima da régua que o separa do texto das respostas: vai para a faixa de baixo, senão
+    // o percurso o lê entre as colunas e as questões da coluna da direita (acima dele) caem fora.
+    const labelled = page.lines.map((line) => {
+      if (line.text.trim() !== "Answers" || line.size < 13.5 || line.size > 14.5) return line;
+      const edge = edges.find((y) => y >= line.y0 && y - line.y0 <= 40);
+      return edge === undefined ? line : { ...line, y0: edge + 0.5, y1: edge + 14 };
+    });
     const furniture = (y0: number): boolean => y0 < 52 || y0 > page.height - 36;
     const bounds = [Number.NEGATIVE_INFINITY, ...edges, Number.POSITIVE_INFINITY];
     const bands = bounds.slice(0, -1).map((top, index) => {
       const bottom = bounds[index + 1]!;
       const inBand = (y0: number): boolean => (index === 0 && furniture(y0)) || (!furniture(y0) && y0 >= top - 1 && y0 < bottom - 1);
       const endRule = rules.find((rule) => Math.abs(Math.round(rule.y0) - bottom) < 12);
-      const bandLines = page.lines.filter((line) => inBand(line.y0));
+      const bandLines = labelled.filter((line) => inBand(line.y0));
       const extra = endRule ? [markerLine(page, bottom, `${page.pageNumber}-end-${index}`)] : [];
       return {
         ...page,
