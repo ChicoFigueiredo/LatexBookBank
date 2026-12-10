@@ -74,8 +74,10 @@ export function composePage(page: PageModel): PageModel {
     const host = hosts.find((line) => line.y0 < ordinal.y1 + 14 && line.y1 > ordinal.y0 - 14 && line.x1 >= ordinal.x0 - 6 && line.x0 <= ordinal.x0 && /\d/.test(line.text));
     if (host) ordinalAt.set(host.id, [...(ordinalAt.get(host.id) ?? []), ordinal.x0]);
   }
-  const lines = hosts.map((line): TextLine => {
+  const lines = hosts.flatMap((line): TextLine[] => {
     let spans = composeAccents(withoutInlineOrdinals(line.spans)).filter((span) => span.text !== "");
+    // A linha que só tinha acento solto ou "ª" some inteira da composição: sem trecho não há linha (e `lineOf` precisa de um).
+    if (spans.length === 0) return [];
     const marks = ordinalAt.get(line.id);
     if (marks) {
       spans = spans.map((span) => {
@@ -88,7 +90,7 @@ export function composePage(page: PageModel): PageModel {
         if (last) spans = spans.map((span) => (span === last ? { ...span, text: `${span.text.trimEnd()}ª ` } : span));
       }
     }
-    return lineOf(line, spans, line.id);
+    return [lineOf(line, spans, line.id)];
   });
   return { ...page, lines };
 }

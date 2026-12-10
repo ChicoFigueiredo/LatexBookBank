@@ -131,7 +131,9 @@ export function lineOf(base: TextLine, spans: readonly TextSpan[], id: string): 
     previous = span;
   }
   const chars = spans.reduce((sum, span) => sum + Math.max(1, span.text.length), 0);
-  const first = spans[0]!;
+  const first = spans[0];
+  // Sem trecho não há linha para medir: devolve-se vazia, na caixa da base, em vez de derrubar a varredura inteira.
+  if (first === undefined) return { ...base, id, text: "", spans: [] };
   return {
     ...base,
     id,
