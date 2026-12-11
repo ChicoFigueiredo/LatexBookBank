@@ -15,6 +15,9 @@ const CSS = `
 .lbb-toast-body{flex:1;min-width:0}
 .lbb-toast-title{font-weight:var(--weight-medium);color:var(--text-strong)}
 .lbb-toast-desc{color:var(--text-secondary);font-size:var(--text-body-sm);margin-top:1px}
+.lbb-toast-action{flex-shrink:0;align-self:center;height:var(--control-h-sm);padding:0 10px;border:1px solid var(--border-default);border-radius:var(--radius-md);background:var(--surface);color:var(--accent-text);font:inherit;font-size:var(--text-body-sm);font-weight:var(--weight-medium);cursor:pointer}
+.lbb-toast-action:hover{border-color:var(--border-strong);background:var(--surface-raised)}
+.lbb-toast-action:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
 `;
 
 const TONES = {
@@ -27,10 +30,17 @@ const TONES = {
 
 export type ToastTone = keyof typeof TONES;
 
+/** Uma ação do aviso — o "Desfazer" de quem acabou de fazer algo que dá para desfazer. */
+export interface ToastAction {
+  readonly label: string;
+  readonly onClick: () => void;
+}
+
 export interface ToastProps {
   readonly tone?: ToastTone;
   readonly title: ReactNode;
   readonly description?: ReactNode;
+  readonly action?: ToastAction;
   readonly onDismiss?: () => void;
 }
 
@@ -41,12 +51,13 @@ export interface ToastProps {
  * `Banner` ou `Modal`: um toast some sozinho, e o que some sozinho não pode ser a única vez que o
  * sistema avisou (spec §22).
  */
-export function Toast({ tone = "ok", title, description, onDismiss }: ToastProps) {
+export function Toast({ tone = "ok", title, description, action, onDismiss }: ToastProps) {
   injectCss("lbb-toast-css", CSS);
   const t = TONES[tone];
 
   return (
-    <div className="lbb-toast" role="status" style={{ borderLeftColor: t.fg }}>
+    // Erro é `alert` (o leitor de tela interrompe); o resto é `status` (espera a frase acabar).
+    <div className="lbb-toast" role={tone === "danger" ? "alert" : "status"} style={{ borderLeftColor: t.fg }}>
       <span style={{ color: t.fg, display: "flex", marginTop: 1 }}>
         <Icon name={t.icon} size={15} />
       </span>
@@ -54,6 +65,11 @@ export function Toast({ tone = "ok", title, description, onDismiss }: ToastProps
         <div className="lbb-toast-title">{title}</div>
         {description && <div className="lbb-toast-desc">{description}</div>}
       </div>
+      {action && (
+        <button type="button" className="lbb-toast-action" onClick={action.onClick}>
+          {action.label}
+        </button>
+      )}
       {onDismiss && <IconButton icon="x" size="sm" aria-label="Dispensar" onClick={onDismiss} />}
     </div>
   );
@@ -63,6 +79,7 @@ export interface ToastRequest {
   readonly tone?: ToastTone;
   readonly title: ReactNode;
   readonly description?: ReactNode;
+  readonly action?: ToastAction;
   /** Milissegundos até sumir. `0` mantém até dispensa manual. Default: 4500. */
   readonly duration?: number;
 }
@@ -141,6 +158,7 @@ export function ToastViewport({ controller }: ToastViewportProps) {
           {...(t.tone ? { tone: t.tone } : {})}
           title={t.title}
           {...(t.description ? { description: t.description } : {})}
+          {...(t.action ? { action: t.action } : {})}
           onDismiss={() => controller.dismiss(t.id)}
         />
       ))}

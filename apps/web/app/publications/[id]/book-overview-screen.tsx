@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { Banner, Button, Icon, type IconName } from "@/design-system";
+import type { HumanReviewWait } from "@modules/publications/domain/human-review";
 
 import { useAcervoStyles } from "../../acervo-styles";
 import { AppShell } from "../../app-shell";
+import { useHumanReviewMarks } from "../../human-review/use-human-review-marks";
 import { OcrBlock } from "./ocr-block";
 import { ResolutionBlock, type ResolutionBlockData } from "./resolution-block";
 import type { OcrStatusView } from "@modules/ocr/ui/ocr-client";
@@ -90,6 +92,8 @@ export interface BookOverviewScreenProps {
     readonly isEmpty: boolean;
     /** "Livro criado agora" — só enquanto for verdade. Resolvido no servidor. */
     readonly justCreated: boolean;
+    /** A marca "Pronto Revisão Humana" e a espera, já ditas pelo servidor; `null` sem a marca. */
+    readonly humanReviewWait: HumanReviewWait | null;
   };
 }
 
@@ -99,6 +103,12 @@ export function BookOverviewScreen({ book, resolution = null, ocr = null }: Book
 
   const [criando, setCriando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+
+  // É aqui, e não só na estante, que o dono dá o parecer — então é aqui que a marca sai.
+  const marks = useHumanReviewMarks(
+    useMemo(() => new Map([[book.id, book.humanReviewWait]]), [book.id, book.humanReviewWait]),
+  );
+  const espera = marks.waitOf(book.id);
 
   const editor = `/publications/${book.id}/editor`;
   const captura = `/publications/${book.id}/ingestao`;
@@ -160,6 +170,34 @@ export function BookOverviewScreen({ book, resolution = null, ocr = null }: Book
       ]}
     >
       <div className="lbb-acervo">
+        {/*
+          A faixa rosa é a primeira coisa da página: quem chega por "Revisão humana" ou pela estante
+          veio dar o parecer, e o botão que o encerra tem de estar onde o olho já está. Aparece e
+          some no clique (otimista) — o "Desfazer" fica no aviso.
+        */}
+        {espera && (
+          <section className="lbb-ready-band" aria-label="Pronto Revisão Humana">
+            <span className="lbb-ready-band-icon" aria-hidden>
+              <Icon name="user-check" size={16} />
+            </span>
+            <div className="lbb-ready-band-body">
+              <div className="lbb-ready-band-title">{espera.phrase}</div>
+              <div className="lbb-ready-band-sub">
+                Captura, aprovação, Conferência, revisão e conserto estão feitos — falta o seu
+                parecer.
+              </div>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="check"
+              onClick={() => marks.unmark(book.id, book.title)}
+            >
+              Parecer dado — tirar a marca
+            </Button>
+          </section>
+        )}
+
         <div className="lbb-book-head">
           {/* A lombada desenhada, não a capa real: o acervo importado quase nunca traz imagem, e
               um retângulo cinza escrito "sem capa" identifica menos que o título na lombada. */}
@@ -225,6 +263,16 @@ export function BookOverviewScreen({ book, resolution = null, ocr = null }: Book
                 <Button variant="ghost" icon="settings-2" href={`${editor}?metadados=1`}>
                   Metadados
                 </Button>
+                {/* Sem a marca, a ação de marcar mora aqui; com ela, a faixa de cima é a ação. */}
+                {!espera && (
+                  <Button
+                    variant="ghost"
+                    icon="user-check"
+                    onClick={() => marks.mark(book.id, book.title)}
+                  >
+                    Marcar pronto para revisão humana
+                  </Button>
+                )}
               </div>
             )}
           </div>
@@ -500,6 +548,7 @@ export function BookOverviewScreen({ book, resolution = null, ocr = null }: Book
         </div>
         )}
       </div>
+      {marks.viewport}
     </AppShell>
   );
 }

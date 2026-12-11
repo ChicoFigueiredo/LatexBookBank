@@ -14,6 +14,8 @@ export interface LibrarySummary {
   readonly description: string | null;
   /** Quantos livros a biblioteca tem — o que a Home mostra sem abrir nada. */
   readonly publicationCount: number;
+  /** Quantos desses livros estão "Pronto Revisão Humana", esperando o parecer do dono. */
+  readonly humanReviewReadyCount: number;
   readonly updatedAt: Date;
 }
 

@@ -47,6 +47,7 @@ class FakeLibraries implements LibraryRepository {
       slug,
       description,
       publicationCount: 0,
+      humanReviewReadyCount: 0,
       updatedAt: new Date(0),
     };
     this.rows.push(row);

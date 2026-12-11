@@ -20,12 +20,13 @@ import type { RailSummary } from "@modules/workspaces/domain/rail-summary";
 
 
 export async function readRailSummary(): Promise<RailSummary> {
-  const [libraries, publications, captureQueue, trash] = await Promise.all([
+  const [libraries, publications, captureQueue, trash, humanReview] = await Promise.all([
     prisma.workspace.count(),
     prisma.publication.count(),
     prisma.sourceAnchor.count({ where: { questions: { none: {} } } }),
     prisma.documentNode.count({ where: { deletedAt: { not: null } } }),
+    prisma.publication.count({ where: { humanReviewReadyAt: { not: null } } }),
   ]);
 
-  return { libraries, publications, captureQueue, trash };
+  return { libraries, publications, captureQueue, trash, humanReview };
 }

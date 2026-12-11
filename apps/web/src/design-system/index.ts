@@ -41,6 +41,7 @@ export {
   ToastViewport,
   useToasts,
   type ToastProps,
+  type ToastAction,
   type ToastTone,
   type ToastRequest,
   type ToastController,

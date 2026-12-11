@@ -6,6 +6,7 @@ import { ocrDeps } from "@modules/ocr/infrastructure/ocr-deps";
 import { readResolution } from "@modules/publications/application/manage-resolution";
 import { looksLikeResolutionTitle } from "@modules/publications/domain/resolution-link";
 import { PrismaResolutionBooks } from "@modules/publications/infrastructure/prisma-resolution-books";
+import { describeHumanReviewWait } from "@modules/publications/domain/human-review";
 import { readBookOverview } from "@modules/publications/infrastructure/prisma-book-overview";
 
 import { BookOverviewScreen } from "./book-overview-screen";
@@ -50,5 +51,14 @@ export default async function PublicationOverviewPage({
   // O "Reconhecer texto (OCR)" só existe com PDF fonte para reconhecer.
   const ocr = book.source ? ocrStatusDto(await getOcrStatus(ocrDeps(), id)) : null;
 
-  return <BookOverviewScreen book={book} resolution={resolution} ocr={ocr} />;
+  // `Date` fica no servidor: a tela recebe a frase da espera já pronta, que é o que a hidratação
+  // precisa para concordar com o HTML.
+  const { humanReviewReadyAt, ...rest } = book;
+  const humanReviewWait = humanReviewReadyAt
+    ? describeHumanReviewWait(humanReviewReadyAt, new Date())
+    : null;
+
+  return (
+    <BookOverviewScreen book={{ ...rest, humanReviewWait }} resolution={resolution} ocr={ocr} />
+  );
 }

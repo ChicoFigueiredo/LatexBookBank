@@ -86,6 +86,7 @@ const LIBRARY: LibrarySummary = {
   slug: "acervo",
   description: null,
   publicationCount: 0,
+  humanReviewReadyCount: 0,
   updatedAt: new Date(0),
 };
 
