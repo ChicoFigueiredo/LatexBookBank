@@ -82,13 +82,20 @@ export async function markHumanReviewReady(
   { publications }: Pick<Deps, "publications">,
   id: string,
   now: Date,
+  /**
+   * A data a restaurar, no "Desfazer" de quem tirou a marca por engano: o livro volta à fila no
+   * lugar onde estava, e não no fim dela. Nunca no futuro — uma data adiante de `now` empurraria o
+   * livro para o fim da fila para sempre.
+   */
+  restoreAt?: Date,
 ): Promise<HumanReviewMark> {
   const current = await publications.findById(id);
   if (!current) throw new PublicationNotFoundError(id);
   if (current.humanReviewReadyAt) return toHumanReviewMark(current);
 
-  if (!(await publications.setHumanReviewReadyAt(id, now))) throw new PublicationNotFoundError(id);
-  return { id, title: current.title, humanReviewReadyAt: now };
+  const at = restoreAt && restoreAt.getTime() <= now.getTime() ? restoreAt : now;
+  if (!(await publications.setHumanReviewReadyAt(id, at))) throw new PublicationNotFoundError(id);
+  return { id, title: current.title, humanReviewReadyAt: at };
 }
 
 /** O dono (ou o agente, por engano desfeito) tira a marca. Idempotente: sem marca, nada muda. */

@@ -87,6 +87,8 @@ export interface BookOverview {
    * virada do minuto. Aqui o relógio é lido uma vez e o que atravessa é um booleano.
    */
   readonly justCreated: boolean;
+  /** Desde quando o livro espera o parecer do dono ("Pronto Revisão Humana"); `null` sem a marca. */
+  readonly humanReviewReadyAt: Date | null;
 }
 
 /** Dez minutos. Passado isso, "criado agora" vira ruído e o eyebrow volta a ser o endereço. */
@@ -109,6 +111,7 @@ export async function readBookOverview(publicationId: string): Promise<BookOverv
       series: true,
       importedAt: true,
       createdAt: true,
+      humanReviewReadyAt: true,
       sourcePdfAssetId: true,
       workspace: { select: { name: true, slug: true } },
       authors: {
@@ -221,6 +224,7 @@ export async function readBookOverview(publicationId: string): Promise<BookOverv
     reviewedRange: describeReviewedRange(chapters),
     isEmpty: chapters.length === 0 && questionCount === 0,
     justCreated: Date.now() - publication.createdAt.getTime() < RECEM_CRIADO_MS,
+    humanReviewReadyAt: publication.humanReviewReadyAt,
   };
 }
 

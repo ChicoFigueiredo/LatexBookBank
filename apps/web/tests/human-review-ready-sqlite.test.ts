@@ -92,11 +92,86 @@ describe("a rota da marca Pronto Revisão Humana", () => {
     const { PUT } = await rota();
 
     const antes = (await readLibraryShelf(workspace.id)).books[0];
-    expect(antes).toMatchObject({ id: publication.id, humanReviewReady: false });
+    expect(antes).toMatchObject({ id: publication.id, humanReviewReadyAt: null });
 
     await PUT(jsonRequest("PUT"), paramsOf({ id: publication.id }));
 
     const depois = (await readLibraryShelf(workspace.id)).books[0];
-    expect(depois).toMatchObject({ humanReviewReady: true, state: antes?.state });
+    expect(depois).toMatchObject({ humanReviewReadyAt: expect.any(Date), state: antes?.state });
+  });
+
+  it("PUT com { readyAt } devolve a marca à data de antes (o Desfazer do 'tirar')", async () => {
+    const { prisma, publication } = await seedLibrary("marca-restaurada");
+    const { PUT, DELETE } = await rota();
+    const params = paramsOf({ id: publication.id });
+    const antes = "2026-12-01T08:00:00.000Z";
+
+    await PUT(jsonRequest("PUT", { readyAt: antes }), params);
+    expect(
+      (await prisma.publication.findUniqueOrThrow({ where: { id: publication.id } }))
+        .humanReviewReadyAt?.toISOString(),
+    ).toBe(antes);
+
+    // Já marcado: um corpo novo não move a data.
+    await PUT(jsonRequest("PUT", { readyAt: "2026-12-05T08:00:00.000Z" }), params);
+    expect(
+      (await prisma.publication.findUniqueOrThrow({ where: { id: publication.id } }))
+        .humanReviewReadyAt?.toISOString(),
+    ).toBe(antes);
+
+    await DELETE(jsonRequest("DELETE"), params);
+
+    // Data no futuro ou lixo no corpo: marca agora, em vez de empurrar o livro para o fim da fila.
+    for (const corpo of [{ readyAt: "2999-01-01T00:00:00.000Z" }, { readyAt: "nao-e-data" }]) {
+      await PUT(jsonRequest("PUT", corpo), params);
+      const gravada = (await prisma.publication.findUniqueOrThrow({ where: { id: publication.id } }))
+        .humanReviewReadyAt;
+      expect(gravada && gravada.getTime() <= Date.now()).toBe(true);
+      await DELETE(jsonRequest("DELETE"), params);
+    }
+  });
+
+  it("a fila lê os livros marcados de todas as bibliotecas, do mais antigo ao mais novo", async () => {
+    const um = await seedLibrary("fila-a");
+    const dois = await seedLibrary("fila-b");
+    const { readHumanReviewQueue } = await import(
+      "@modules/publications/infrastructure/prisma-human-review-queue"
+    );
+    const { PUT } = await rota();
+
+    await PUT(jsonRequest("PUT", { readyAt: "2026-12-05T08:00:00.000Z" }), paramsOf({ id: um.publication.id }));
+    await PUT(jsonRequest("PUT", { readyAt: "2026-12-02T08:00:00.000Z" }), paramsOf({ id: dois.publication.id }));
+
+    const fila = (await readHumanReviewQueue()).filter((item) =>
+      [um.publication.id, dois.publication.id].includes(item.id),
+    );
+    expect(fila.map((item) => item.id)).toEqual([dois.publication.id, um.publication.id]);
+    expect(fila[0]).toMatchObject({
+      libraryName: dois.workspace.name,
+      librarySlug: dois.workspace.slug,
+      invalidCount: 0,
+    });
+  });
+
+  it("a lista de bibliotecas e o rail contam os marcados", async () => {
+    const { workspace, publication } = await seedLibrary("contagem-marcados");
+    const { PrismaLibraryRepository } = await import(
+      "@modules/workspaces/infrastructure/prisma-library-repository"
+    );
+    const { readRailSummary } = await import("@modules/workspaces/infrastructure/prisma-rail-summary");
+    const { PUT, DELETE } = await rota();
+    const doLivro = async () =>
+      (await new PrismaLibraryRepository().findById(workspace.id))?.humanReviewReadyCount;
+
+    const railAntes = (await readRailSummary()).humanReview;
+    expect(await doLivro()).toBe(0);
+
+    await PUT(jsonRequest("PUT"), paramsOf({ id: publication.id }));
+    expect(await doLivro()).toBe(1);
+    expect((await readRailSummary()).humanReview).toBe(railAntes + 1);
+
+    await DELETE(jsonRequest("DELETE"), paramsOf({ id: publication.id }));
+    expect(await doLivro()).toBe(0);
+    expect((await readRailSummary()).humanReview).toBe(railAntes);
   });
 });

@@ -22,6 +22,9 @@ import type { RailSummary } from "@modules/workspaces/domain/rail-summary";
  * `Captura` é a única com tom de aviso, e é assim no protótipo: as outras duas são tamanho do
  * acervo — informação —, e a fila de captura é trabalho parado esperando alguém. Um número em
  * âmbar que não pede ação nenhuma ensina a ignorar o âmbar.
+ *
+ * `Revisão humana` ganha o rosa, o mesmo da marca "Pronto Revisão Humana" na estante: é a fila do
+ * dono, e a cor liga o número do rail ao chip do livro.
  */
 export function railModules(counts?: RailSummary): readonly WorkbenchModule[] {
   if (!counts) return RAIL_MODULES;
@@ -34,6 +37,8 @@ export function railModules(counts?: RailSummary): readonly WorkbenchModule[] {
         return badge(entry, counts.publications);
       case "captura":
         return badge(entry, counts.captureQueue, "warn");
+      case "revisao-humana":
+        return badge(entry, counts.humanReview, "pink");
       case "lixeira":
         return badge(entry, counts.trash);
       default:
@@ -45,7 +50,7 @@ export function railModules(counts?: RailSummary): readonly WorkbenchModule[] {
 const badge = (
   entry: WorkbenchModule,
   valor: number,
-  tone?: "warn",
+  tone?: "warn" | "pink",
 ): WorkbenchModule =>
   valor > 0
     ? { ...entry, badge: valor, ...(tone ? { badgeTone: tone } : {}) }
@@ -57,6 +62,7 @@ export const RAIL_MODULES: readonly WorkbenchModule[] = [
   { id: "publicacoes", label: "Livros", icon: "book-open", group: "Acervo" },
   { id: "editor", label: "Editor do livro", icon: "list-tree", group: "Acervo" },
   { id: "captura", label: "Captura", icon: "scan-text", group: "Produção" },
+  { id: "revisao-humana", label: "Revisão humana", icon: "user-check", group: "Produção" },
   { id: "avaliacoes", label: "Avaliações", icon: "clipboard-list", group: "Produção" },
   { id: "importar", label: "Importar / exportar", icon: "download-cloud", group: "Sistema" },
   { id: "lixeira", label: "Lixeira", icon: "archive", group: "Sistema" },
@@ -87,6 +93,8 @@ export function railHref(id: string, publicationId?: string | null): string {
       return publicationId ? `/publications/${publicationId}/editor` : "/publicacoes";
     case "captura":
       return publicationId ? `/publications/${publicationId}/ingestao` : "/publicacoes";
+    case "revisao-humana":
+      return "/revisao-humana";
     case "avaliacoes":
       return "/avaliacoes";
     case "importar":

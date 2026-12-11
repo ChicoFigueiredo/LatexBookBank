@@ -184,6 +184,10 @@ const SELECT = {
   description: true,
   updatedAt: true,
   _count: { select: { publications: true } },
+  // Só os ids dos marcados "Pronto Revisão Humana": são poucos, e a mesma consulta já traz a
+  // contagem — um `count` por biblioteca seria o N+1 da lista. (`_count` não dá duas contagens
+  // da mesma relação, uma total e uma filtrada.)
+  publications: { where: { humanReviewReadyAt: { not: null } }, select: { id: true } },
 } as const;
 
 interface Row {
@@ -193,6 +197,7 @@ interface Row {
   description: string | null;
   updatedAt: Date;
   _count: { publications: number };
+  publications: readonly { id: string }[];
 }
 
 const toSummary = (row: Row): LibrarySummary => ({
@@ -201,5 +206,6 @@ const toSummary = (row: Row): LibrarySummary => ({
   slug: row.slug,
   description: row.description,
   publicationCount: row._count.publications,
+  humanReviewReadyCount: row.publications.length,
   updatedAt: row.updatedAt,
 });

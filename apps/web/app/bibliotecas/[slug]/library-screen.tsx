@@ -1,12 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useMemo, useState } from "react";
 
 import {
   Button,
-  Callout,
   EmptyState,
   Icon,
   IconButton,
@@ -16,7 +15,17 @@ import {
   type IconName,
 } from "@/design-system";
 
+import {
+  byHumanReviewAge,
+  type HumanReviewWait,
+} from "@modules/publications/domain/human-review";
+
 import { DeleteBookDialog } from "../../delete-book-dialog";
+import {
+  HUMAN_REVIEW_CHIP,
+  useHumanReviewMarks,
+  type HumanReviewMarks,
+} from "../../human-review/use-human-review-marks";
 import { useAcervoStyles } from "../../acervo-styles";
 import { AppShell } from "../../app-shell";
 
@@ -47,8 +56,9 @@ export interface ShelfBook {
   /**
    * A marca manual "Pronto Revisão Humana": o agente terminou tudo e só falta o parecer do dono.
    * Convive com `state` — o livro marcado segue "a revisar", que é o que o dono vai revisar.
+   * `null` sem a marca. O texto da espera já vem montado do servidor.
    */
-  readonly humanReviewReady: boolean;
+  readonly humanReviewWait: HumanReviewWait | null;
   /** Já formatado no servidor: formatar no cliente quebra a hidratação na virada do minuto. */
   readonly updatedLabel: string;
 }
@@ -77,6 +87,11 @@ const STATE_LOOK: Readonly<
   "sem-questoes": { label: "sem questões", tone: "neutral", icon: "circle-help" },
 };
 
+/** Os recortes que cabem na URL. Valor desconhecido (link velho, erro de digitação) vira "todos". */
+const RECORTES_NA_URL: ReadonlySet<string> = new Set(["pendencias", "sem-estrutura", "prontos"]);
+const recorteDaUrl = (valor: string | null): string =>
+  valor !== null && RECORTES_NA_URL.has(valor) ? valor : "todos";
+
 export function LibraryScreen({
   library,
   books,
@@ -97,7 +112,20 @@ export function LibraryScreen({
    *
    * Do lado do cliente, sobre o `state` que o read model já calcula: nada disto é consulta nova.
    */
-  const [recorte, setRecorte] = useState("todos");
+  const recorte = recorteDaUrl(useSearchParams().get("filtro"));
+  /**
+   * O recorte mora na URL (`?filtro=prontos`), e não só no estado: dá para voltar com o botão do
+   * navegador e para mandar o link da fila a outra aba. `pushState` é o caminho que o Next
+   * integra a `useSearchParams` sem refazer a página no servidor — o recorte é do cliente.
+   */
+  const setRecorte = (id: string) => {
+    const next = new URLSearchParams(window.location.search);
+    if (id === "todos") next.delete("filtro");
+    else next.set("filtro", id);
+
+    const query = next.toString();
+    window.history.pushState(null, "", query ? `?${query}` : window.location.pathname);
+  };
   /**
    * O livro cuja exclusão está sendo confirmada.
    *
@@ -106,19 +134,21 @@ export function LibraryScreen({
    * acervo para sempre.
    */
   const [excluindo, setExcluindo] = useState<ShelfBook | null>(null);
-  /** A falha de marcar ou desmarcar, dita em cima da lista: o menu fecha e não deixa onde dizer. */
-  const [erroMarca, setErroMarca] = useState<string | null>(null);
+  /** Marcar e tirar a marca "Pronto Revisão Humana": otimista, com "Desfazer" (ver o hook). */
+  const marks = useHumanReviewMarks(
+    useMemo(() => new Map(books.map((book) => [book.id, book.humanReviewWait])), [books]),
+  );
+  const prontos = books.filter((book) => marks.waitOf(book.id) !== null).length;
 
   const alvo = filtro.trim().toLowerCase();
 
   // O recorte "Prontos para revisão" só existe enquanto algum livro tem a marca. Quem tira a última
   // com o recorte aberto cairia num segmento que sumiu — sem botão pressionado e lista vazia —,
   // então a lista volta a "Todos" sozinha.
-  const haProntos = books.some((b) => b.humanReviewReady);
-  const recorteAtivo = recorte === "prontos" && !haProntos ? "todos" : recorte;
+  const recorteAtivo = recorte === "prontos" && prontos === 0 ? "todos" : recorte;
 
   const noRecorte = (book: ShelfBook) => {
-    if (recorteAtivo === "prontos") return book.humanReviewReady;
+    if (recorteAtivo === "prontos") return marks.waitOf(book.id) !== null;
     if (recorte === "pendencias") return book.state === "a-revisar" || book.state === "em-captura";
     if (recorte === "sem-estrutura") return book.state === "sem-questoes";
 
@@ -126,7 +156,7 @@ export function LibraryScreen({
   };
   // Os dois filtros se compõem: recortar por estado e depois procurar dentro do recorte é como a
   // pessoa pensa — "entre os que precisam de mim, onde está o de Iezzi?".
-  const visiveis = books.filter(
+  const filtrados = books.filter(
     (book) =>
       noRecorte(book) &&
       (alvo === "" ||
@@ -134,6 +164,18 @@ export function LibraryScreen({
           .filter((campo): campo is string => campo !== null)
           .some((campo) => campo.toLowerCase().includes(alvo))),
   );
+  // Dentro de "Prontos para revisão" a estante vira fila: quem espera há mais tempo vem primeiro.
+  // Nos outros recortes a ordem é a do servidor (última edição).
+  const visiveis =
+    recorteAtivo === "prontos"
+      ? [...filtrados].sort((a, b) =>
+          byHumanReviewAge(
+            { readyAt: marks.waitOf(a.id)?.readyAt ?? "" },
+            { readyAt: marks.waitOf(b.id)?.readyAt ?? "" },
+          ),
+        )
+      : filtrados;
+  const fila = recorteAtivo === "prontos";
 
   return (
     <AppShell
@@ -162,7 +204,7 @@ export function LibraryScreen({
         </>
       }
     >
-      <div className="lbb-acervo">
+      <div className="lbb-acervo lbb-acervo-wide">
         <div>
           <div className="lbb-greet">Biblioteca</div>
           <h1 className="lbb-greet-title">{library.name}</h1>
@@ -226,7 +268,9 @@ export function LibraryScreen({
                   ...(books.some((b) => b.state === "sem-questoes")
                     ? [{ id: "sem-estrutura", label: "Sem estrutura" }]
                     : []),
-                  ...(haProntos ? [{ id: "prontos", label: "Prontos para revisão" }] : []),
+                  ...(prontos > 0
+                    ? [{ id: "prontos", label: `Prontos para revisão · ${prontos}` }]
+                    : []),
                 ]}
               />
 
@@ -238,10 +282,14 @@ export function LibraryScreen({
               </span>
             </div>
 
-            {erroMarca && (
-              <div style={{ marginTop: "var(--space-4)" }}>
-                <Callout tone="danger">{erroMarca}</Callout>
-              </div>
+            {fila && (
+              <p className="lbb-queue-note">
+                <Icon name="user-check" size={13} />
+                <span>
+                  Do que espera há mais tempo ao mais recente — a ordem em que vale dar o parecer.{" "}
+                  <Link href="/revisao-humana">Ver a fila de todas as bibliotecas</Link>
+                </span>
+              </p>
             )}
 
             {visiveis.length === 0 ? (
@@ -296,7 +344,7 @@ export function LibraryScreen({
                       Questões
                     </span>
                     <span role="columnheader">Estado</span>
-                    <span role="columnheader">Última edição</span>
+                    <span role="columnheader">{fila ? "Aguardando" : "Última edição"}</span>
                     <span />
                   </div>
 
@@ -304,8 +352,9 @@ export function LibraryScreen({
                     <ShelfRow
                       key={book.id}
                       book={book}
+                      marks={marks}
+                      fila={fila}
                       onDelete={setExcluindo}
-                      onMarkError={setErroMarca}
                     />
                   ))}
                 </div>
@@ -367,6 +416,8 @@ export function LibraryScreen({
         </div>
       </Modal>
 
+      {marks.viewport}
+
       <DeleteBookDialog
         target={excluindo ? { id: excluindo.id, title: excluindo.title } : null}
         onClose={() => setExcluindo(null)}
@@ -380,30 +431,19 @@ export function LibraryScreen({
 
 function ShelfRow({
   book,
+  marks,
+  fila,
   onDelete,
-  onMarkError,
 }: {
   readonly book: ShelfBook;
+  readonly marks: HumanReviewMarks;
+  /** No recorte "Prontos para revisão" a última coluna diz há quanto tempo o livro espera. */
+  readonly fila: boolean;
   readonly onDelete: (book: ShelfBook) => void;
-  readonly onMarkError: (message: string | null) => void;
 }) {
   const router = useRouter();
   const look = STATE_LOOK[book.state];
-
-  /** Alterna a marca "Pronto Revisão Humana": `PUT` marca, `DELETE` tira. */
-  const alternarMarca = async () => {
-    onMarkError(null);
-    try {
-      const resposta = await fetch(`/api/publications/${book.id}/human-review-ready`, {
-        method: book.humanReviewReady ? "DELETE" : "PUT",
-      });
-      if (!resposta.ok) throw new Error(`HTTP ${resposta.status}`);
-      // A estante é Server Component: sem o refresh, o chip continuaria como estava.
-      router.refresh();
-    } catch {
-      onMarkError(`Não deu para ${book.humanReviewReady ? "tirar" : "pôr"} a marca de “${book.title}”.`);
-    }
-  };
+  const wait = marks.waitOf(book.id);
 
   return (
     <Link className="lbb-shelf-row" href={`/publications/${book.id}`} role="row">
@@ -433,12 +473,22 @@ function ShelfRow({
         {book.questionCount}
       </span>
 
-      <span role="cell" style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-        {/* Antes do chip de estado, e os dois aparecem: "N a revisar" é o que o dono vai revisar. */}
-        {book.humanReviewReady && (
-          <span className="lbb-acervo-pill lbb-acervo-pill-icon" data-tone="pink">
-            <Icon name="circle-check" size={11} />
-            Pronto Revisão Humana
+      <span className="lbb-shelf-states" role="cell">
+        {/*
+          Antes do chip de estado, e os dois aparecem: "N a revisar" é o que o dono vai revisar. A
+          frase completa (desde quando, há quantos dias) vai no `title` e no `aria-label`: o chip
+          cabe em uma linha só porque diz pouco, e o resto se lê ao apontar.
+        */}
+        {wait && (
+          <span
+            className="lbb-acervo-pill lbb-acervo-pill-icon"
+            data-tone="pink"
+            role="img"
+            title={wait.phrase}
+            aria-label={wait.phrase}
+          >
+            <Icon name="user-check" size={11} />
+            {HUMAN_REVIEW_CHIP}
           </span>
         )}
         <span className="lbb-acervo-pill lbb-acervo-pill-icon" data-tone={look.tone}>
@@ -449,7 +499,7 @@ function ShelfRow({
       </span>
 
       <span className="lbb-shelf-cell" role="cell">
-        {book.updatedLabel}
+        {fila && wait ? wait.relative : book.updatedLabel}
       </span>
 
       {/*
@@ -477,11 +527,10 @@ function ShelfRow({
             [
               {
                 id: "pronto-revisao",
-                label: book.humanReviewReady
-                  ? "Tirar a marca de pronto"
-                  : "Marcar pronto para revisão humana",
-                icon: "circle-check",
-                onSelect: () => void alternarMarca(),
+                label: wait ? "Tirar a marca de pronto" : "Marcar pronto para revisão humana",
+                icon: "user-check",
+                onSelect: () =>
+                  wait ? marks.unmark(book.id, book.title) : marks.mark(book.id, book.title),
               },
             ],
             [

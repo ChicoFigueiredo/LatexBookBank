@@ -14,6 +14,8 @@ export interface RailSummary {
   readonly captureQueue: number;
   /** O que está na lixeira, em objetos. `0` esconde o badge — lixeira vazia não é pendência. */
   readonly trash: number;
+  /** Livros marcados "Pronto Revisão Humana", esperando o parecer do dono. `0` esconde o badge. */
+  readonly humanReview: number;
 }
 
 export const EMPTY_RAIL_SUMMARY: RailSummary = {
@@ -21,4 +23,5 @@ export const EMPTY_RAIL_SUMMARY: RailSummary = {
   publications: 0,
   captureQueue: 0,
   trash: 0,
+  humanReview: 0,
 };

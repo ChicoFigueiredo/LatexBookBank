@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 
+import { describeHumanReviewWait } from "@modules/publications/domain/human-review";
 import { readLibraryShelf } from "@modules/publications/infrastructure/prisma-library-shelf";
 import { PrismaLibraryRepository } from "@modules/workspaces/infrastructure/prisma-library-repository";
 import { relativeTime } from "@/shared/format/relative-time";
@@ -39,9 +40,11 @@ export default async function LibraryPage({
         slug: library.slug,
         description: library.description,
       }}
-      books={shelf.books.map((book) => ({
+      books={shelf.books.map(({ humanReviewReadyAt, updatedAt, ...book }) => ({
         ...book,
-        updatedLabel: relativeTime(book.updatedAt, agora),
+        // `Date` não atravessa a fronteira servidor/cliente: o texto da espera sai pronto daqui.
+        humanReviewWait: humanReviewReadyAt ? describeHumanReviewWait(humanReviewReadyAt, agora) : null,
+        updatedLabel: relativeTime(updatedAt, agora),
       }))}
       questionTotal={shelf.questionTotal}
       lastActivityLabel={shelf.lastActivity ? relativeTime(shelf.lastActivity, agora) : null}

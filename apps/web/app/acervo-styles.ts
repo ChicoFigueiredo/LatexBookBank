@@ -22,6 +22,7 @@ const CSS = `
 .lbb-card-slot>.lbb-card{flex:1;min-width:0;padding-right:calc(var(--space-4) + var(--control-h-sm))}
 .lbb-card-actions{position:absolute;top:calc(var(--space-4) - 4px);right:calc(var(--space-4) - 6px)}
 .lbb-card-title{display:flex;align-items:center;gap:6px;font-weight:var(--weight-medium);color:var(--text-strong)}
+.lbb-card-ready{display:flex;margin-top:var(--space-1)}
 .lbb-card-meta{font-family:var(--font-mono);font-size:var(--text-meta);color:var(--text-muted)}
 .lbb-acervo-actions{display:flex;gap:var(--space-2);flex-wrap:wrap;margin-top:var(--space-4)}
 /* ── Home recorrente: cartão de retomada ── */
@@ -78,7 +79,7 @@ const CSS = `
 .lbb-search:focus-within{outline:2px solid var(--focus-ring);outline-offset:-1px}
 .lbb-shelf{margin-top:var(--space-4);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);overflow:hidden}
 /* Uma grade só, repetida no cabeçalho e na linha: é o que garante o alinhamento das colunas. */
-.lbb-shelf-row{display:grid;grid-template-columns:40px minmax(0,1fr) 8.5rem 6rem 5rem 8.5rem 7rem 32px;gap:var(--space-3);align-items:center;padding:9px var(--space-4);border-bottom:1px solid var(--border-subtle)}
+.lbb-shelf-row{display:grid;grid-template-columns:40px minmax(0,1fr) 8.5rem 6rem 5rem 11rem 7rem 32px;gap:var(--space-3);align-items:center;padding:9px var(--space-4);border-bottom:1px solid var(--border-subtle)}
 .lbb-shelf-head{padding:8px var(--space-4);border-bottom:1px solid var(--border-default);background:var(--surface-raised);font-family:var(--font-mono);font-size:var(--text-micro);letter-spacing:var(--tracking-wide);text-transform:uppercase;color:var(--text-muted)}
 .lbb-shelf-body{display:contents}
 a.lbb-shelf-row{color:inherit;text-decoration:none}
@@ -95,9 +96,39 @@ a.lbb-shelf-row:focus-visible{outline:2px solid var(--focus-ring);outline-offset
 .lbb-shelf-num{font-family:var(--font-mono);font-size:var(--text-body-sm);text-align:right;color:var(--text-primary)}
 .lbb-shelf-hint{display:flex;align-items:center;gap:7px;margin-top:var(--space-3);font-size:var(--text-body-sm);color:var(--text-muted)}
 .lbb-acervo-pill-icon{display:inline-flex;align-items:center;gap:5px}
+/* Os chips do ESTADO: uma linha só quando a coluna deixa, e quebram para baixo quando não deixam. */
+.lbb-shelf-states{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0}
+.lbb-shelf-states>.lbb-acervo-pill{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+/* A estante usa a largura que a tela dá: a tabela de 72rem deixava mais da metade de um monitor de 1920 px em branco. */
+.lbb-acervo.lbb-acervo-wide{max-width:112rem}
+@media (min-width:1500px){
+  /* Larga o bastante para "Pronto Revisão Humana" e "N a revisar" lado a lado. */
+  .lbb-shelf-row{grid-template-columns:40px minmax(0,1fr) 12rem 7rem 5rem 19.5rem 8rem 32px}
+}
+/* A fila global: uma grade só, como a estante. A linha inteira é do link; o botão fica por cima. */
+.lbb-queue-row{position:relative;display:grid;grid-template-columns:2rem minmax(0,1fr) 14rem 8rem 10rem 9rem;gap:var(--space-3);align-items:center;padding:9px var(--space-4);border-bottom:1px solid var(--border-subtle)}
+.lbb-queue-row.lbb-shelf-head{padding:8px var(--space-4);border-bottom-color:var(--border-default)}
+.lbb-queue-row:not(.lbb-shelf-head):hover{background:var(--hover-overlay)}
+.lbb-queue-row:not(.lbb-shelf-head):focus-within{background:var(--hover-overlay)}
+.lbb-queue-link{display:flex;flex-direction:column;color:inherit;text-decoration:none}
+.lbb-queue-link:hover{text-decoration:none}
+.lbb-queue-link::after{content:"";position:absolute;inset:0}
+.lbb-queue-link:focus-visible{outline:none}
+.lbb-queue-link:focus-visible::after{outline:2px solid var(--focus-ring);outline-offset:-2px}
+.lbb-queue-pos{font-family:var(--font-mono);font-size:var(--text-body-sm);color:var(--text-muted);text-align:right}
+.lbb-queue-wait{display:flex;flex-direction:column;line-height:var(--leading-tight)}
+.lbb-queue-wait-rel{font-weight:var(--weight-medium);color:var(--text-strong)}
+.lbb-queue-wait-date{font-family:var(--font-mono);font-size:var(--text-meta);color:var(--text-muted)}
+.lbb-queue-action{position:relative;z-index:1;display:flex;justify-content:flex-end}
+@media (max-width:900px){
+  .lbb-queue-row{grid-template-columns:2rem minmax(0,1fr) 7rem 8rem 9rem}
+  .lbb-queue-row>[data-col="biblioteca"]{display:none}
+}
+.lbb-queue-note a{color:var(--accent-text);font-weight:var(--weight-medium)}
+.lbb-queue-note{display:flex;align-items:center;gap:7px;margin:var(--space-3) 0 0;font-size:var(--text-body-sm);color:var(--text-secondary)}
 @media (max-width:1100px){
   /* Autor e edição são os primeiros a sair: a decisão se sustenta com título, questões e estado. */
-  .lbb-shelf-row{grid-template-columns:40px minmax(0,1fr) 5rem 8.5rem 7rem 32px}
+  .lbb-shelf-row{grid-template-columns:40px minmax(0,1fr) 5rem 11rem 7rem 32px}
   .lbb-shelf-row>[data-col="autor"],.lbb-shelf-row>[data-col="edicao"]{display:none}
 }
 
@@ -128,6 +159,13 @@ a.lbb-shelf-row:focus-visible{outline:2px solid var(--focus-ring);outline-offset
 .lbb-book-meta dt{font-family:var(--font-mono);font-size:var(--text-micro);letter-spacing:var(--tracking-wide);text-transform:uppercase;color:var(--text-muted)}
 .lbb-book-meta dd{margin:2px 0 0;font-size:var(--text-body-sm);color:var(--text-primary)}
 /* "Precisa da sua atenção": faixa warn, uma linha por pendência, CTA no fim de cada uma. */
+/* A faixa "Pronto para o seu parecer": rosa, a mesma cor do chip da estante. */
+.lbb-ready-band{display:flex;align-items:center;gap:var(--space-3);margin-bottom:var(--space-5);padding:var(--space-3) var(--space-4);border:1px solid var(--pink-border);border-radius:var(--radius-md);background:var(--pink-surface);color:var(--pink-text)}
+.lbb-ready-band-icon{display:grid;place-items:center;flex-shrink:0;width:28px;height:28px;border-radius:999px;border:1px solid var(--pink-border);background:var(--surface);color:var(--pink)}
+.lbb-ready-band-body{flex:1;min-width:0}
+.lbb-ready-band-title{font-weight:var(--weight-medium)}
+.lbb-ready-band-sub{margin-top:1px;font-size:var(--text-body-sm);color:var(--text-secondary)}
+@media (max-width:760px){.lbb-ready-band{flex-wrap:wrap}.lbb-ready-band-body{flex-basis:calc(100% - 44px)}}
 .lbb-attention{margin-top:var(--space-6);border:1px solid var(--warn-border);border-radius:var(--radius-md);background:var(--warn-surface);overflow:hidden}
 .lbb-attention-head{display:flex;align-items:center;gap:var(--space-2);padding:9px var(--space-4);border-bottom:1px solid var(--warn-border);font-weight:var(--weight-medium);color:var(--warn-text)}
 .lbb-attention-count{font-family:var(--font-mono);font-size:var(--text-meta);font-weight:var(--weight-regular);opacity:.85}

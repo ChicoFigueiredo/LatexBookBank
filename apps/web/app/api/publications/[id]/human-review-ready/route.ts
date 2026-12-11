@@ -28,11 +28,30 @@ const body = (mark: HumanReviewMark) => ({
   },
 });
 
-export async function PUT(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+/**
+ * O corpo é opcional: `{ "readyAt": "<ISO>" }` restaura a data de quem tirou a marca e se
+ * arrependeu (o "Desfazer"), para o livro voltar à fila onde estava. Corpo ausente, malformado ou
+ * com data inválida cai no caso comum — marcar agora —, porque o pedido sem corpo é o contrato
+ * original e o script do agente o usa.
+ */
+async function restoreDate(request: Request): Promise<Date | undefined> {
+  try {
+    const payload = (await request.json()) as { readyAt?: unknown };
+    if (typeof payload.readyAt !== "string") return undefined;
+
+    const at = new Date(payload.readyAt);
+    return Number.isNaN(at.getTime()) ? undefined : at;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
   try {
-    return NextResponse.json(body(await markHumanReviewReady(deps(), id, new Date())));
+    const restoreAt = await restoreDate(request);
+    return NextResponse.json(body(await markHumanReviewReady(deps(), id, new Date(), restoreAt)));
   } catch (error) {
     return toErrorResponse(error);
   }

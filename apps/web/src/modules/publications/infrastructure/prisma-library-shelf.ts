@@ -43,10 +43,11 @@ export interface ShelfBook {
   readonly invalidCount: number;
   readonly state: ShelfState;
   /**
-   * A marca manual "Pronto Revisão Humana". Ortogonal ao `state`: o livro marcado continua
-   * "a revisar" — é justamente o que o dono vai revisar —, então a marca não entra na cascata.
+   * Desde quando vale a marca manual "Pronto Revisão Humana"; `null` sem a marca. Ortogonal ao
+   * `state`: o livro marcado continua "a revisar" — é justamente o que o dono vai revisar —, então
+   * a marca não entra na cascata.
    */
-  readonly humanReviewReady: boolean;
+  readonly humanReviewReadyAt: Date | null;
   readonly updatedAt: Date;
 }
 
@@ -104,7 +105,7 @@ export async function readLibraryShelf(workspaceId: string): Promise<LibraryShel
       questionCount,
       invalidCount,
       state: estadoDe({ questionCount, invalidCount, pendentes }),
-      humanReviewReady: row.humanReviewReadyAt !== null,
+      humanReviewReadyAt: row.humanReviewReadyAt,
       updatedAt: row.updatedAt,
     };
   });
@@ -134,7 +135,7 @@ function estadoDe(facts: {
   return "pronto";
 }
 
-async function contarPorPublicacao(
+export async function contarPorPublicacao(
   ids: readonly string[],
   where: Record<string, unknown>,
 ): Promise<Map<string, number>> {

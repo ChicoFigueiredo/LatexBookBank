@@ -17,6 +17,7 @@ export default async function LibrariesPage() {
         name: library.name,
         slug: library.slug,
         publicationCount: library.publicationCount,
+        humanReviewReadyCount: library.humanReviewReadyCount,
         updatedLabel: relativeTime(library.lastActivityAt, agora),
       }))}
     />

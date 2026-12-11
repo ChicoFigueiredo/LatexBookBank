@@ -31,8 +31,15 @@ _Avoid_: catálogo (é o do Calibre), lista de publicações
 **Pronto Revisão Humana**:
 Marca manual num livro: o agente terminou tudo nele — captura, aprovação, Conferência, revisão e
 conserto — e só falta o parecer do dono. Quem marca é o agente; quem a tira, depois do parecer, é o
-dono. Aparece na estante e não substitui o estado do livro.
+dono. Aparece na estante, na página do livro e na **Fila de revisão humana**, e não substitui o
+estado do livro.
 _Avoid_: aprovado, concluído, pronto (sozinho, que já nomeia o estado de um livro sem pendência)
+
+**Fila de revisão humana**:
+Os livros com a marca "Pronto Revisão Humana" de todas as bibliotecas, do que espera há mais tempo
+ao mais recente (a ordem é a data da marca). O dono a percorre livro a livro; "Parecer dado" tira a
+marca, e o "Desfazer" devolve o livro ao mesmo lugar da fila.
+_Avoid_: caixa de entrada, pendências (que são questões a revisar dentro de um livro)
 
 **Apelido** (`nickname`):
 Nome curto pelo qual a pessoa se refere a um livro ou a uma questão no dia a dia.

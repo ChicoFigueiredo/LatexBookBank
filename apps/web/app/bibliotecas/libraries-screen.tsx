@@ -15,6 +15,8 @@ export interface LibrariesScreenLibrary {
   readonly name: string;
   readonly slug: string;
   readonly publicationCount: number;
+  /** Livros "Pronto Revisão Humana" desta biblioteca, esperando o parecer do dono. */
+  readonly humanReviewReadyCount: number;
   /** Já formatado no servidor: formatar no cliente quebra a hidratação na virada do minuto. */
   readonly updatedLabel: string;
 }
@@ -72,6 +74,7 @@ export function LibrariesScreen({
                 meta={`${library.publicationCount} ${
                   library.publicationCount === 1 ? "livro" : "livros"
                 } · ${library.updatedLabel}`}
+                readyCount={library.humanReviewReadyCount}
                 onDelete={() => setDeleting({ id: library.id, name: library.name })}
               />
             ))}

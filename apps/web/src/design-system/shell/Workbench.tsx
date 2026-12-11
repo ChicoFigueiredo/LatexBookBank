@@ -31,6 +31,7 @@ const CSS = `
 .lbb-wb-item-badge{font-family:var(--font-mono);font-size:var(--text-meta);color:var(--text-muted)}
 .lbb-wb-item[data-active="true"] .lbb-wb-item-badge{color:var(--accent-text)}
 .lbb-wb-item-badge[data-tone="warn"]{color:var(--warn-text);font-weight:var(--weight-medium)}
+.lbb-wb-item-badge[data-tone="pink"]{color:var(--pink-text);font-weight:var(--weight-medium)}
 .lbb-wb-rail-foot{border-top:1px solid var(--border-subtle);padding:8px}
 
 .lbb-wb-sidebar{flex-shrink:0;background:var(--surface);border-right:1px solid var(--border-default);display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden}
@@ -71,13 +72,14 @@ export interface WorkbenchModule {
   readonly icon?: IconName;
   readonly badge?: ReactNode;
   /**
-   * Tom do badge. Só `warn`, e de propósito.
+   * Tom do badge. Só `warn` e `pink`, e de propósito.
    *
    * O rail aparece em toda tela, então um número em âmbar que não pede ação nenhuma ensina a
    * ignorar o âmbar exatamente onde ele precisaria funcionar. Tamanho de acervo é informação e
-   * fica neutro; fila esperando alguém é trabalho parado e é o que ganha o tom.
+   * fica neutro; fila esperando alguém é trabalho parado e é o que ganha o tom. `pink` é a
+   * fila do dono — os livros "Pronto Revisão Humana" —, a mesma cor da marca na estante.
    */
-  readonly badgeTone?: "warn";
+  readonly badgeTone?: "warn" | "pink";
   readonly group?: string;
 }
 
