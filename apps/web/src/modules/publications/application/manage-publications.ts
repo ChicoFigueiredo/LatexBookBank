@@ -64,6 +64,56 @@ export async function updatePublication(
   return updated;
 }
 
+/** O estado da marca depois de uma operação — o que o script e a tela mostram. */
+export interface HumanReviewMark {
+  readonly id: string;
+  readonly title: string;
+  /** `null` sem a marca. */
+  readonly humanReviewReadyAt: Date | null;
+}
+
+/**
+ * O agente declara o livro "Pronto Revisão Humana": terminou tudo e só falta o parecer do dono.
+ *
+ * Idempotente: marcar de novo um livro já marcado devolve o mesmo estado e **não** move a data —
+ * ela diz desde quando o livro espera o dono, e remarcar em lote não pode apagar essa espera.
+ */
+export async function markHumanReviewReady(
+  { publications }: Pick<Deps, "publications">,
+  id: string,
+  now: Date,
+): Promise<HumanReviewMark> {
+  const current = await publications.findById(id);
+  if (!current) throw new PublicationNotFoundError(id);
+  if (current.humanReviewReadyAt) return toHumanReviewMark(current);
+
+  if (!(await publications.setHumanReviewReadyAt(id, now))) throw new PublicationNotFoundError(id);
+  return { id, title: current.title, humanReviewReadyAt: now };
+}
+
+/** O dono (ou o agente, por engano desfeito) tira a marca. Idempotente: sem marca, nada muda. */
+export async function clearHumanReviewReady(
+  { publications }: Pick<Deps, "publications">,
+  id: string,
+): Promise<HumanReviewMark> {
+  const current = await publications.findById(id);
+  if (!current) throw new PublicationNotFoundError(id);
+  if (!current.humanReviewReadyAt) return toHumanReviewMark(current);
+
+  if (!(await publications.setHumanReviewReadyAt(id, null))) throw new PublicationNotFoundError(id);
+  return { id, title: current.title, humanReviewReadyAt: null };
+}
+
+const toHumanReviewMark = (publication: {
+  id: string;
+  title: string;
+  humanReviewReadyAt: Date | null;
+}): HumanReviewMark => ({
+  id: publication.id,
+  title: publication.title,
+  humanReviewReadyAt: publication.humanReviewReadyAt,
+});
+
 /**
  * Excluir um livro — a segunda operação sem volta do produto.
  *

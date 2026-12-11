@@ -22,6 +22,11 @@ export interface PublicationSummary {
   readonly publisher: string | null;
   /** Quantos nós a árvore tem, para a lista dizer algo útil sem carregar a árvore inteira. */
   readonly nodeCount: number;
+  /**
+   * Quando o agente marcou o livro como "Pronto Revisão Humana"; `null` sem a marca.
+   * Declaração manual — nenhuma contagem a deriva.
+   */
+  readonly humanReviewReadyAt: Date | null;
 }
 
 /**
@@ -83,6 +88,12 @@ export interface PublicationRepository {
   findDetailById(id: string): Promise<PublicationDetail | null>;
   create(workspaceId: string, write: PublicationWrite): Promise<PublicationDetail>;
   update(id: string, write: PublicationWrite): Promise<PublicationDetail | null>;
+
+  /**
+   * Grava (ou limpa, com `null`) a marca "Pronto Revisão Humana". `false` quando o livro não
+   * existe. Não conta como edição do livro: a data de "última edição" não se mexe.
+   */
+  setHumanReviewReadyAt(id: string, at: Date | null): Promise<boolean>;
 
   /**
    * O que a exclusão levaria junto — buscado **antes** de excluir.

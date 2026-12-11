@@ -42,6 +42,11 @@ export interface ShelfBook {
   readonly questionCount: number;
   readonly invalidCount: number;
   readonly state: ShelfState;
+  /**
+   * A marca manual "Pronto Revisão Humana". Ortogonal ao `state`: o livro marcado continua
+   * "a revisar" — é justamente o que o dono vai revisar —, então a marca não entra na cascata.
+   */
+  readonly humanReviewReady: boolean;
   readonly updatedAt: Date;
 }
 
@@ -64,6 +69,7 @@ export async function readLibraryShelf(workspaceId: string): Promise<LibraryShel
       volume: true,
       edition: true,
       editionYear: true,
+      humanReviewReadyAt: true,
       updatedAt: true,
       authors: {
         orderBy: { position: "asc" },
@@ -98,6 +104,7 @@ export async function readLibraryShelf(workspaceId: string): Promise<LibraryShel
       questionCount,
       invalidCount,
       state: estadoDe({ questionCount, invalidCount, pendentes }),
+      humanReviewReady: row.humanReviewReadyAt !== null,
       updatedAt: row.updatedAt,
     };
   });

@@ -66,6 +66,7 @@ const CSS = `
 .lbb-acervo-pill[data-tone="ok"]{border-color:var(--ok-border);background:var(--ok-surface);color:var(--ok-text)}
 .lbb-acervo-pill[data-tone="warn"]{border-color:var(--warn-border);background:var(--warn-surface);color:var(--warn-text)}
 .lbb-acervo-pill[data-tone="neutral"]{border-color:var(--border-default);background:var(--surface-raised);color:var(--text-muted)}
+.lbb-acervo-pill[data-tone="pink"]{border-color:var(--pink-border);background:var(--pink-surface);color:var(--pink-text)}
 /* O menu de ações só cabe se a linha reservar o lugar dele. */
 .lbb-row-actions{flex-shrink:0;margin:-4px -6px -4px 0}
 

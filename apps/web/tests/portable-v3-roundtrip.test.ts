@@ -123,6 +123,8 @@ const PORTABLE_HOME: Readonly<
       ...RUNTIME_IDENTITY,
       workspaceId: "o workspace é o próprio arquivo",
       importedAt: "quando entrou neste banco — o import grava o instante dele",
+      humanReviewReadyAt:
+        "o parecer pendente é deste acervo — o arquivo é o livro, e quem o recebe não herda a espera do dono",
     },
   },
   DocumentNode: {
