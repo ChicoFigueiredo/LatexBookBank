@@ -109,6 +109,9 @@ class FakePublications implements PublicationRepository {
   contentsOf(): never {
     throw new Error("não usado neste caminho");
   }
+  setHumanReviewReadyAt(): never {
+    throw new Error("não usado neste caminho");
+  }
   delete(): never {
     throw new Error("não usado neste caminho");
   }
@@ -130,6 +133,7 @@ class FakePublications implements PublicationRepository {
       nickname: write.nickname,
       publisher: write.publisher,
       nodeCount: 0,
+      humanReviewReadyAt: null,
       subtitle: write.subtitle,
       authors: write.authors,
       edition: write.edition,

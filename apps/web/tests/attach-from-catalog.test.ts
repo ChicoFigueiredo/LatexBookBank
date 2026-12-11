@@ -85,6 +85,7 @@ const LIVRO: PublicationDetail = {
   nickname: null,
   publisher: null,
   nodeCount: 2,
+  humanReviewReadyAt: null,
   subtitle: null,
   authors: ["Lima, Elon Lages"],
   edition: null,
@@ -107,6 +108,9 @@ class FakePublications implements PublicationRepository {
     throw new Error("anexar não cria publicação");
   }
   contentsOf(): never {
+    throw new Error("não usado neste caminho");
+  }
+  setHumanReviewReadyAt(): never {
     throw new Error("não usado neste caminho");
   }
   delete(): never {

@@ -28,6 +28,12 @@ _Avoid_: publicação (fora de identificadores), obra, coleção
 A tela que lista os livros de uma biblioteca, com o que cada um tem e o que lhe falta.
 _Avoid_: catálogo (é o do Calibre), lista de publicações
 
+**Pronto Revisão Humana**:
+Marca manual num livro: o agente terminou tudo nele — captura, aprovação, Conferência, revisão e
+conserto — e só falta o parecer do dono. Quem marca é o agente; quem a tira, depois do parecer, é o
+dono. Aparece na estante e não substitui o estado do livro.
+_Avoid_: aprovado, concluído, pronto (sozinho, que já nomeia o estado de um livro sem pendência)
+
 **Apelido** (`nickname`):
 Nome curto pelo qual a pessoa se refere a um livro ou a uma questão no dia a dia.
 _Avoid_: alias, nick

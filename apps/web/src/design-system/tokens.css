@@ -105,6 +105,11 @@
   --warn-text: #855708;
   --warn-surface: #fef7e8;
   --warn-border: #f0e2be;
+  /* Rosa: a marca manual "Pronto Revisão Humana" — só falta o parecer do dono. */
+  --pink: #c2417a;
+  --pink-text: #9b2c5e;
+  --pink-surface: #fdeef5;
+  --pink-border: #f1c6da;
   --danger: #c0432f;
   --danger-text: #8c2f21;
   --danger-surface: #fdefec;
@@ -256,6 +261,10 @@
   --warn-text: #f4c14e;
   --warn-surface: #2e2712;
   --warn-border: #5c4e20;
+  --pink: #e879ad;
+  --pink-text: #f2a3c6;
+  --pink-surface: #33172a;
+  --pink-border: #6e2f52;
   --danger: #e16a57;
   --danger-text: #ec8f80;
   --danger-surface: #331a16;
@@ -329,6 +338,10 @@
   --warn-text: #ffd84d;
   --warn-surface: rgba(255, 216, 77, 0.15);
   --warn-border: #ffd84d;
+  --pink: #ff9ccb;
+  --pink-text: #ff9ccb;
+  --pink-surface: rgba(255, 156, 203, 0.16);
+  --pink-border: #ff9ccb;
   --danger: #ff9c86;
   --danger-text: #ff9c86;
   --danger-surface: rgba(255, 156, 134, 0.16);

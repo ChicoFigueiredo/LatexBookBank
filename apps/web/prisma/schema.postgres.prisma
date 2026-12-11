@@ -108,6 +108,14 @@ model Publication {
   /// `PublicationSeries` e `Flags` legados, de semântica desconhecida mas preservados.
   metadataJson    String?
 
+  /// A marca manual "Pronto Revisão Humana": quando o agente deu o livro por terminado — captura,
+  /// aprovação, Conferência, revisão e conserto — e só falta o parecer do dono.
+  ///
+  /// Coluna e não um estado calculado: nenhuma contagem sabe que o agente acabou, é uma
+  /// declaração. `null` é "sem a marca"; marcar grava a data e desmarcar volta a `null`. Quem tira
+  /// a marca, depois do parecer, é o dono pela estante.
+  humanReviewReadyAt DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

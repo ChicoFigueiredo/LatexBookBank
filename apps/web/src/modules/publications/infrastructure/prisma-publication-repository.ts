@@ -111,6 +111,21 @@ export class PrismaPublicationRepository implements PublicationRepository {
   }
 
   /**
+   * A marca não é edição do livro: `updatedAt` volta com o valor que tinha, senão marcar em lote
+   * jogaria os livros para o topo da estante e mudaria a "última edição" que ninguém editou.
+   */
+  async setHumanReviewReadyAt(id: string, at: Date | null): Promise<boolean> {
+    const row = await prisma.publication.findUnique({ where: { id }, select: { updatedAt: true } });
+    if (!row) return false;
+
+    const { count } = await prisma.publication.updateMany({
+      where: { id },
+      data: { humanReviewReadyAt: at, updatedAt: row.updatedAt },
+    });
+    return count > 0;
+  }
+
+  /**
    * O que a exclusão levaria junto.
    *
    * Quatro contagens numa transação de leitura: o diálogo precisa de números de verdade, e “um
@@ -279,6 +294,7 @@ const SUMMARY_SELECT = {
   title: true,
   nickname: true,
   publisher: true,
+  humanReviewReadyAt: true,
   _count: { select: { nodes: true } },
 } as const;
 
@@ -307,6 +323,7 @@ interface PublicationRow {
   title: string;
   nickname: string | null;
   publisher: string | null;
+  humanReviewReadyAt: Date | null;
   _count: { nodes: number };
 }
 
@@ -331,6 +348,7 @@ const toSummary = (row: PublicationRow): PublicationSummary => ({
   title: row.title,
   nickname: row.nickname,
   publisher: row.publisher,
+  humanReviewReadyAt: row.humanReviewReadyAt,
   nodeCount: row._count.nodes,
 });
 
