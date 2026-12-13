@@ -9,6 +9,8 @@ import type { MathItem } from "@modules/math-derive/domain/item";
 import { BRAZILIAN_CONVENTION } from "@modules/math-derive/domain/numeric-convention";
 import { OUTPUT_FORMAT } from "@modules/math-derive/infrastructure/structured-output";
 import { OpenRouterCellTranscriber } from "@modules/math-derive/infrastructure/openrouter-cell-transcriber";
+import { ReserveCellTranscriber } from "@modules/math-derive/application/reserve-transcriber";
+import { IaHubModelUnavailable, openRouterModelOf } from "@modules/agents/domain/ia-hub";
 
 const KEY = "sk-or-chave-secreta-de-teste";
 
@@ -218,5 +220,58 @@ describe("a IA pelo OpenRouter", () => {
     expect(hit.cached).toBe(true);
     await expect(cacheOnly.transcribe([item("a.e2", "2 + 2")], BRAZILIAN_CONVENTION)).rejects.toThrow(/Sem resposta no cache.*a IA não foi chamada/);
     expect(sent).toHaveLength(1);
+  });
+});
+
+describe("o IA Hub na Conferência", () => {
+  const HUB = "http://100.82.105.82:4000/v1";
+  const hub = (fetchFn: typeof fetch, model = "nuvem-qwen4-35b-a3b") =>
+    new OpenRouterCellTranscriber({
+      apiKey: "sk-hub-teste", model, instructions: "INSTRUÇÕES", cacheDir: null, fetch: fetchFn,
+      baseUrl: HUB, openaiCompatible: true, wait: async () => undefined,
+    });
+  const hubError = (status: number, code: string) =>
+    json({ error: { message: `erro ${code}`, code: String(status), provider_specific_fields: { code } } }, status);
+
+  it("404 model_not_available vira IaHubModelUnavailable na hora, sem gastar tentativas", async () => {
+    const { sent, fn } = fakeFetch(() => hubError(404, "model_not_available"));
+    await expect(hub(fn).transcribe([item("a.e1", "x")], BRAZILIAN_CONVENTION)).rejects.toBeInstanceOf(IaHubModelUnavailable);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("403 é falta de permissão no Hub, e não a chave do OpenRouter", async () => {
+    const { fn } = fakeFetch(() => hubError(403, "cloud_not_allowed"));
+    await expect(hub(fn).transcribe([item("a.e1", "x")], BRAZILIAN_CONVENTION)).rejects.toThrow(/IA Hub recusou.*permissão/);
+  });
+
+  it("503 project_paused espera e tenta de novo", async () => {
+    const { sent, fn } = fakeFetch((s, call) =>
+      call === 1
+        ? new Response(JSON.stringify({ error: { message: "project_paused" } }), { status: 503, headers: { "retry-after": "1" } })
+        : json(completion(JSON.parse(String(s.body.messages[1].content))[0].id)),
+    );
+    const outcome = await hub(fn, "llm-qwen3-14b").transcribe([item("a.e1", "1 + 1")], BRAZILIAN_CONVENTION);
+    expect(outcome.parsed.items).toHaveLength(1);
+    expect(sent).toHaveLength(2);
+  });
+
+  it("a reserva assume no primeiro 404 e fica até o fim da rodada", async () => {
+    const primary = fakeFetch(() => hubError(404, "model_not_available"));
+    const reserve = fakeFetch((s) => json(completion(JSON.parse(String(s.body.messages[1].content))[0].id)));
+    const logs: string[] = [];
+    const both = new ReserveCellTranscriber(hub(primary.fn), make(reserve.fn, "qwen/qwen4-35b-a3b", null), (m) => logs.push(m));
+    expect(both.model).toBe("nuvem-qwen4-35b-a3b");
+    await both.transcribe([item("a.e1", "1 + 1")], BRAZILIAN_CONVENTION);
+    await both.transcribe([item("a.e2", "1 + 1")], BRAZILIAN_CONVENTION);
+    expect(primary.sent).toHaveLength(1);
+    expect(reserve.sent).toHaveLength(2);
+    expect(both.model).toBe("qwen/qwen4-35b-a3b");
+    expect(logs[0]).toContain("modelo indisponível no IA Hub");
+  });
+
+  it("o modelo do OpenRouter de cada nuvem-* conhecido", () => {
+    expect(openRouterModelOf("nuvem-qwen4-35b-a3b")).toBe("qwen/qwen4-35b-a3b");
+    expect(openRouterModelOf("nuvem-glm-5-3-flash")).toBe("z-ai/glm-5.3-flash");
+    expect(openRouterModelOf("nuvem-desconhecido")).toBeNull();
   });
 });

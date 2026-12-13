@@ -32,6 +32,12 @@ describe("aiLocality", () => {
     expect(aiLocality("https://api.openai.com/v1")).toBe("remota");
   });
 
+  it("a tailnet é “rede” — o IA Hub do cerebro —, e não “remota” nem “local”", () => {
+    expect(aiLocality("http://100.82.105.82:4000/v1")).toBe("rede");
+    expect(aiLocality("http://cerebro.tailaf0880.ts.net:4000/v1")).toBe("rede");
+    expect(describeAiLocality("rede", "IA Hub")).toContain("na sua rede (IA Hub)");
+  });
+
   it("sem base url é “sem-ia”, e não “local”", () => {
     // Não há reconhecimento nenhum. Dizer "roda no seu computador" seria prometer um recurso que
     // não existe.

@@ -1,5 +1,7 @@
 import type { AiModelCapabilities } from "@/shared/ports";
 
+import { IA_HUB_BASE_URL, isIaHubUrl } from "./ia-hub";
+
 /**
  * Os perfis de provider.
  *
@@ -13,7 +15,7 @@ import type { AiModelCapabilities } from "@/shared/ports";
  * quê. Declarado, o runner sabe quando cair para JSON estruturado no prompt.
  */
 
-export const AI_PROFILE_IDS = ["openrouter", "openai", "ollama", "custom"] as const;
+export const AI_PROFILE_IDS = ["openrouter", "openai", "ollama", "ia-hub", "custom"] as const;
 export type AiProfileId = (typeof AI_PROFILE_IDS)[number];
 
 export const isAiProfileId = (value: string): value is AiProfileId =>
@@ -79,6 +81,16 @@ export const AI_PROFILES: Readonly<Record<AiProfileId, AiProfile>> = {
     assumedCapabilities: { toolCalling: false, streaming: true, vision: false },
     listsModels: true,
   },
+  // O IA Hub do cerebro (LiteLLM na tailnet): chave por projeto, o `model` é o nome da Capacidade
+  // e `/v1/models` lista o que a chave pode usar. O tool calling do `llm-qwen3-14b` foi testado.
+  "ia-hub": {
+    id: "ia-hub",
+    label: "IA Hub",
+    defaultBaseUrl: IA_HUB_BASE_URL,
+    requiresApiKey: true,
+    assumedCapabilities: TEXT_ONLY,
+    listsModels: true,
+  },
   custom: {
     id: "custom",
     label: "Endpoint compatível",
@@ -107,6 +119,8 @@ export function profileForBaseUrl(baseUrl: string): AiProfile {
   if (url.includes("openrouter.ai")) return AI_PROFILES.openrouter;
   if (url.includes("api.openai.com")) return AI_PROFILES.openai;
   if (url.includes("11434") || url.includes("ollama")) return AI_PROFILES.ollama;
+  // O Hub mora na tailnet (100.64.0.0/10, *.ts.net).
+  if (isIaHubUrl(baseUrl)) return AI_PROFILES["ia-hub"];
   return AI_PROFILES.custom;
 }
 

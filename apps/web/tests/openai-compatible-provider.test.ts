@@ -497,3 +497,88 @@ describe("resposta em JSON Schema (o árbitro de estrutura)", () => {
     expect(bodies[1]).not.toHaveProperty("response_format");
   });
 });
+
+describe("o IA Hub", () => {
+  const HUB = { baseUrl: "http://100.82.105.82:4000/v1", apiKey: "sk-hub-teste" };
+  const hubError = (status: number, code: string) =>
+    new Response(JSON.stringify({ error: { message: `erro ${code}`, code: String(status), provider_specific_fields: { code } } }), { status });
+
+  /** Responde em sequência: cada chamada pega a próxima resposta. */
+  function sequence(...responses: (() => Response)[]) {
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init: RequestInit) => {
+        bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return Promise.resolve(responses[Math.min(bodies.length - 1, responses.length - 1)]!());
+      }),
+    );
+    return bodies;
+  }
+
+  it("sem chave, o Hub falha na construção", () => {
+    expect(() => new OpenAiCompatibleProvider({ ...HUB, apiKey: null })).toThrow(AiCredentialMissingError);
+  });
+
+  it("404 model_not_available: avisa e pede uma vez ao modelo local equivalente", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const bodies = sequence(
+      () => hubError(404, "model_not_available"),
+      () => new Response(JSON.stringify(TEXT_COMPLETION), { status: 200 }),
+    );
+    const result = await new OpenAiCompatibleProvider({ ...HUB, localModels: { text: "llm-qwen3-14b", vision: "llm-visao-qwen3-vl" } }).run({
+      model: "nuvem-claude-haiku-5-5",
+      messages: [{ role: "user", content: "oi" }],
+    });
+    expect(result.text).toContain("alternativa");
+    expect(bodies.map((body) => body["model"])).toEqual(["nuvem-claude-haiku-5-5", "llm-qwen3-14b"]);
+    expect(warn.mock.calls[0]?.[0]).toContain("modelo indisponível no IA Hub");
+    warn.mockRestore();
+  });
+
+  it("com imagem, a reserva é o modelo de visão", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const bodies = sequence(
+      () => hubError(404, "model_not_available"),
+      () => new Response(JSON.stringify(TEXT_COMPLETION), { status: 200 }),
+    );
+    await new OpenAiCompatibleProvider(HUB).run({
+      model: "nuvem-gemini-2-5-flash",
+      messages: [{ role: "user", content: "leia", images: [{ mimeType: "image/png", data: new Uint8Array([1, 2]) }] }],
+    });
+    expect(bodies[1]?.["model"]).toBe("llm-visao-qwen3-vl");
+  });
+
+  it("403 de permissão não tenta de novo, mesmo com retryMax", async () => {
+    const bodies = sequence(() => hubError(403, "cloud_not_allowed"));
+    await expect(
+      new OpenAiCompatibleProvider({ ...HUB, retryMax: 3 }).run({ model: "nuvem-gpt-4o", messages: [{ role: "user", content: "oi" }] }),
+    ).rejects.toThrow(/não tem permissão/);
+    expect(bodies).toHaveLength(1);
+  });
+
+  it("503 project_paused espera o Retry-After e tenta de novo, sem gastar as tentativas do 5xx", async () => {
+    vi.useFakeTimers();
+    try {
+      const bodies = sequence(
+        () => new Response(JSON.stringify({ error: { message: "project_paused" } }), { status: 503, headers: { "retry-after": "5" } }),
+        () => new Response(JSON.stringify(TEXT_COMPLETION), { status: 200 }),
+      );
+      const pending = new OpenAiCompatibleProvider({ ...HUB, retryMax: 0 }).run({ model: "llm-qwen3-14b", messages: [{ role: "user", content: "oi" }] });
+      await vi.advanceTimersByTimeAsync(6_000);
+      await expect(pending).resolves.toMatchObject({ text: expect.stringContaining("alternativa") });
+      expect(bodies).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a mensagem de erro do Hub nunca leva a chave", async () => {
+    sequence(() => hubError(403, "permission_denied"));
+    const error = await new OpenAiCompatibleProvider(HUB)
+      .run({ model: "llm-forte", messages: [{ role: "user", content: "oi" }] })
+      .then(() => null, (caught: unknown) => caught as Error);
+    expect(error).toBeInstanceOf(AiProviderError);
+    expect(String(error?.message)).not.toContain("sk-hub-teste");
+  });
+});

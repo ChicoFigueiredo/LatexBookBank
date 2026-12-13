@@ -12,10 +12,17 @@
  * tão local quanto o Ollama. Perguntar ao perfil daria a resposta errada nos dois casos.
  */
 
+import { isTailnetHost } from "./ia-hub";
+
 /** Os hosts que são, por definição, esta máquina. */
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"]);
 
-export type AiLocality = "local" | "remota" | "sem-ia";
+/**
+ * `rede`: um host da tailnet (100.64.0.0/10, `*.ts.net`) — o IA Hub do cerebro. O recorte sai desta
+ * máquina, mas não sai de casa: vai para a placa da rede, e dizer "sai do seu computador" para um
+ * serviço externo seria alarme falso.
+ */
+export type AiLocality = "local" | "rede" | "remota" | "sem-ia";
 
 export function aiLocality(baseUrl: string | null | undefined): AiLocality {
   if (!baseUrl) return "sem-ia";
@@ -25,7 +32,8 @@ export function aiLocality(baseUrl: string | null | undefined): AiLocality {
     // `hostname` já vem sem colchetes para IPv6 no Node, e com eles em alguns runtimes — os dois
     // formatos estão na lista, porque errar para "remota" assustaria sem motivo e errar para
     // "local" seria a mentira que este módulo existe para evitar.
-    return LOOPBACK.has(hostname.toLowerCase()) ? "local" : "remota";
+    if (LOOPBACK.has(hostname.toLowerCase())) return "local";
+    return isTailnetHost(hostname) ? "rede" : "remota";
   } catch {
     // URL que não parseia: não dá para afirmar que é local, e **não afirmar** é a resposta segura.
     // Entre calar sobre uma garantia e prometer uma que não se pode conferir, cala-se.
@@ -45,6 +53,8 @@ export function describeAiLocality(localidade: AiLocality, providerLabel: string
   switch (localidade) {
     case "local":
       return "O reconhecimento roda no seu computador. Nada é enviado para fora.";
+    case "rede":
+      return "O reconhecimento é feito na sua rede (IA Hub) — o recorte não sai de casa.";
     case "remota":
       return providerLabel
         ? `O reconhecimento é feito por ${providerLabel} — o recorte sai do seu computador.`

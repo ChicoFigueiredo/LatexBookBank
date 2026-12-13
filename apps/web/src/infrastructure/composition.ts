@@ -1,6 +1,7 @@
 import "server-only";
 
 import { capabilitiesFor } from "@modules/agents/domain/ai-profile";
+import { IA_HUB_LOCAL_MODELS, type LocalModels } from "@modules/agents/domain/ia-hub";
 import { VisionMathRecognizer } from "@modules/recognition/infrastructure/vision-math-recognizer";
 import { env as appEnv } from "@/shared/config/env";
 import type {
@@ -33,9 +34,24 @@ export function storage(): StorageProvider {
   return new LocalFileStorageProvider({ rootDir: appEnv().storageRoot });
 }
 
+/**
+ * As Capacidades locais que atendem no IA Hub quando um `nuvem-*` está sem chave: as configuradas,
+ * a menos que elas mesmas sejam da nuvem — aí, as locais padrão do Hub.
+ */
+function hubLocalModels(): LocalModels {
+  const { aiModel, aiVisionModel } = appEnv();
+  const local = (model: string | null, fallback: string | null) =>
+    model !== null && !model.startsWith("nuvem-") ? model : fallback;
+  return {
+    text: local(aiModel, IA_HUB_LOCAL_MODELS.text),
+    vision: local(aiVisionModel, IA_HUB_LOCAL_MODELS.vision),
+  };
+}
+
 /** Os ajustes de IA remota que o provider recebe (nova tentativa, corpo extra, registro de custo). */
 function remoteTuning(tuning: ReturnType<typeof appEnv>["aiTuning"]) {
   return {
+    localModels: hubLocalModels(),
     retryMax: tuning.retryMax,
     ...(tuning.extraBody === null ? {} : { extraBody: tuning.extraBody }),
     ...(tuning.costLog === null ? {} : { costLog: tuning.costLog }),

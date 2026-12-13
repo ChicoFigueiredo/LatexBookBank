@@ -33,6 +33,8 @@ import {
 import { CacheOnlyTranscriber } from "../src/modules/math-derive/application/agent-batches.ts";
 import { exportAgentOrders, importAgentAnswers, readRetranscribeItems } from "../src/modules/math-derive/infrastructure/agent-batch-files.ts";
 import { ThermalGatedTranscriber } from "../src/modules/math-derive/application/thermal-gated-transcriber.ts";
+import { ReserveCellTranscriber } from "../src/modules/math-derive/application/reserve-transcriber.ts";
+import { IA_HUB_LOCAL_MODELS, isIaHubUrl, openRouterModelOf } from "../src/modules/agents/domain/ia-hub.ts";
 import { thermalGuard } from "../src/modules/thermal/infrastructure/thermal-deps.ts";
 import { PrismaConferenceStore } from "../src/modules/math-derive/infrastructure/prisma-conference-store.ts";
 import { sendQueued, type SendReport } from "../src/modules/math-derive/application/send-to-acervo.ts";
@@ -114,6 +116,12 @@ import { RodadaLivroEngine } from "../src/modules/math-derive/infrastructure/rod
  *
  * Com o OpenRouter a chave vem de OPENROUTER_API_KEY (apps/web/.env.local), nunca é impressa; o pedido
  * exige provedor que aceite o JSON Schema e que não guarde nem treine com o texto dos livros.
+ *
+ * `--ia openai` com o IA Hub (AI_BASE_URL=http://100.82.105.82:4000/v1, AI_API_KEY a chave do projeto):
+ * `--modelo` é a Capacidade (`llm-qwen3-14b`, `nuvem-qwen4-35b-a3b`...). Com um `nuvem-*`, se o Hub
+ * responder 404 `model_not_available` (sem a chave da nuvem lá), a rodada passa à reserva: o
+ * OpenRouter direto (OPENROUTER_API_KEY; o modelo vem da tabela de ia-hub.ts ou de
+ * `--modelo-reserva SLUG`), ou, sem essa chave, a Capacidade local `llm-qwen3-14b`.
  *
  * `--ia openai` fala com um servidor OpenAI-compatível (o llama-server local, `lbb-llama`): a base
  * vem de AI_BASE_URL (com o /v1; ex.: http://127.0.0.1:28091/v1) e o modelo de AI_MODEL ou --modelo.
@@ -289,7 +297,34 @@ async function main(): Promise<void> {
       ...(maxTokens ? { maxTokens } : {}),
       ...(exportDir !== undefined ? { cacheOnly: true } : {}),
     });
-    transcriber = exportDir !== undefined ? local : new ThermalGatedTranscriber(local, thermalGuard(), (m) => console.log(m));
+    let chosen: CellTranscriber = local;
+    // O IA Hub com um `nuvem-*`: enquanto o Hub não tiver a chave da nuvem, ele responde 404
+    // `model_not_available`, e a reserva assume — o OpenRouter direto, ou a Capacidade local do Hub.
+    if (isIaHubUrl(env.aiBaseUrl) && model.startsWith("nuvem-") && exportDir === undefined) {
+      const reserveModel = option(args, "--modelo-reserva") ?? openRouterModelOf(model);
+      const openrouterKey = process.env["OPENROUTER_API_KEY"]?.trim();
+      const reserve =
+        openrouterKey && reserveModel !== null
+          ? new OpenRouterCellTranscriber({
+              apiKey: openrouterKey,
+              model: reserveModel,
+              instructions,
+              cacheDir: cacheDir ?? null,
+              ...(maxTokens ? { maxTokens } : {}),
+            })
+          : new OpenRouterCellTranscriber({
+              apiKey: env.aiApiKey ?? "",
+              model: IA_HUB_LOCAL_MODELS.text ?? "llm-qwen3-14b",
+              instructions,
+              cacheDir: cacheDir ?? null,
+              baseUrl: env.aiBaseUrl,
+              openaiCompatible: true,
+              ...(maxTokens ? { maxTokens } : {}),
+            });
+      console.log(`IA Hub: ${model}; reserva se a nuvem do Hub responder 404: ${reserve.model}`);
+      chosen = new ReserveCellTranscriber(local, reserve, (m) => console.log(m));
+    }
+    transcriber = exportDir !== undefined ? chosen : new ThermalGatedTranscriber(chosen, thermalGuard(), (m) => console.log(m));
   } else if (ai === "anthropic") {
     const effort = option(args, "--esforco") ?? env.mathDeriveEffort ?? "medium";
     if (effort !== "low" && effort !== "medium") throw new Error(`--esforco inválido: ${effort} (low ou medium)`);

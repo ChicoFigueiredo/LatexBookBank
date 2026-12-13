@@ -90,3 +90,16 @@ describe("perfil por id", () => {
     expect(isAiProfileId("anthropic")).toBe(false);
   });
 });
+
+describe("o perfil do IA Hub", () => {
+  it("a tailnet é o IA Hub: chave obrigatória, tool calling e lista de modelos", () => {
+    const hub = profileForBaseUrl("http://100.82.105.82:4000/v1");
+    expect(hub.id).toBe("ia-hub");
+    expect(profileForBaseUrl("http://cerebro.tailaf0880.ts.net:4000/v1").id).toBe("ia-hub");
+    expect(hub.requiresApiKey).toBe(true);
+    expect(hub.assumedCapabilities.toolCalling).toBe(true);
+    expect(hub.listsModels).toBe(true);
+    expect(hub.defaultBaseUrl).toBe("http://100.82.105.82:4000/v1");
+    expect(profileById("ia-hub")).toBe(hub);
+  });
+});

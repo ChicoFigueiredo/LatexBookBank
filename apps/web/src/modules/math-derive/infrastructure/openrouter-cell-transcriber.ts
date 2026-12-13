@@ -1,6 +1,15 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 
+import {
+  IA_HUB_PAUSED_RETRIES,
+  IA_HUB_TIMEOUT_MS,
+  IaHubModelUnavailable,
+  iaHubErrorKind,
+  isIaHubUrl,
+  pausedWaitMs,
+} from "@modules/agents/domain/ia-hub";
+
 import { parseItemCells } from "../domain/cell";
 import type { MathItem } from "../domain/item";
 import type { NumericConvention } from "../domain/numeric-convention";
@@ -169,7 +178,13 @@ export class OpenRouterCellTranscriber implements CellTranscriber {
   /** Uma chamada, com novas tentativas para limite de taxa, erro do provedor e rede. */
   private async send(body: Record<string, unknown>): Promise<ChatCompletion> {
     const wait = this.options.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-    const url = `${(this.options.baseUrl ?? OPENROUTER_BASE_URL).replace(/\/+$/, "")}/chat/completions`;
+    const base = this.options.baseUrl ?? OPENROUTER_BASE_URL;
+    const url = `${base.replace(/\/+$/, "")}/chat/completions`;
+    // O IA Hub (na tailnet) segura a chamada enquanto carrega o modelo — até ~2 min na primeira
+    // depois de trocar — e espera até 1800 s; responde com códigos próprios (ver ia-hub.ts).
+    const hub = isIaHubUrl(base);
+    const timeoutMs = this.options.timeoutMs ?? (hub ? IA_HUB_TIMEOUT_MS : 10 * 60_000);
+    let pausedWaits = 0;
     let lastProblem = "";
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
       let response: Response;
@@ -178,12 +193,26 @@ export class OpenRouterCellTranscriber implements CellTranscriber {
           method: "POST",
           headers: { "content-type": "application/json", authorization: `Bearer ${this.options.apiKey}` },
           body: JSON.stringify(body),
-          signal: AbortSignal.timeout(this.options.timeoutMs ?? 10 * 60_000),
+          signal: AbortSignal.timeout(timeoutMs),
         });
       } catch (error) {
         lastProblem = `rede: ${error instanceof Error ? error.message : String(error)}`;
         if (attempt < MAX_ATTEMPTS) await wait(2_000 * attempt);
         continue;
+      }
+      if (hub && (response.status === 403 || response.status === 404 || response.status === 503)) {
+        const text = await response.clone().text().catch(() => "");
+        const kind = iaHubErrorKind(response.status, text);
+        if (kind === "model_not_available") throw new IaHubModelUnavailable(String(body["model"]));
+        if (kind === "not_allowed") {
+          throw new Error(`O IA Hub recusou ${String(body["model"])}: o projeto não tem permissão para esse modelo (HTTP 403).`);
+        }
+        if (kind === "paused" && pausedWaits < IA_HUB_PAUSED_RETRIES) {
+          pausedWaits += 1;
+          await wait(pausedWaitMs(response.headers.get("retry-after")));
+          attempt -= 1;
+          continue;
+        }
       }
       if (response.status === 401 || response.status === 403) {
         throw new Error(
