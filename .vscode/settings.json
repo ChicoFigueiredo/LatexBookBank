@@ -1,3 +1,6 @@
 {
-  "workbench.colorTheme": "Shades Green II"
+  "workbench.browser.openLocalhostLinks": false,
+  "workbench.colorTheme": "Shades Green II",
+  "window.zoomLevel": -2
+
 }
