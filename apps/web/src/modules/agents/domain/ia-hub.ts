@@ -49,7 +49,7 @@ export function isIaHubUrl(baseUrl: string): boolean {
   }
 }
 
-export type IaHubErrorKind = "model_not_available" | "not_allowed" | "paused";
+export type IaHubErrorKind = "model_not_available" | "not_allowed" | "paused" | "generation_timeout";
 
 /**
  * O que o erro do Hub quer dizer, a partir do status e do corpo.
@@ -72,6 +72,8 @@ export function iaHubErrorKind(status: number, body: string): IaHubErrorKind | n
   if (status === 403 && /cloud_not_allowed|permission_denied/.test(codes)) return "not_allowed";
   if (status === 403) return "not_allowed";
   if (status === 503 && /project_paused/.test(codes)) return "paused";
+  // O teto do Hub: um chat local para em 900 s. Repetir o mesmo pedido bate no mesmo teto.
+  if (status === 504 && /generation_timeout/.test(codes)) return "generation_timeout";
   return null;
 }
 
@@ -122,3 +124,46 @@ const OPENROUTER_OF_HUB: Readonly<Record<string, string>> = {
   "nuvem-gemini-2-5-flash": "google/gemini-2.5-flash",
 };
 export const openRouterModelOf = (hubModel: string): string | null => OPENROUTER_OF_HUB[hubModel] ?? null;
+
+/** O Hub parou a geração no teto dele (504 `generation_timeout`, 900 s): o mesmo pedido de novo bate no mesmo teto. */
+export class IaHubGenerationTimeout extends Error {
+  constructor(readonly model: string) {
+    super(`o IA Hub parou a geração de ${model} no teto de 900 s (504 generation_timeout): mande max_tokens menor ou divida o pedido`);
+    this.name = "IaHubGenerationTimeout";
+  }
+}
+
+/** A fila do Hub (o miolo, porta 8010; outra chave, a do miolo do projeto). */
+export const IA_HUB_QUEUE_URL = "http://100.82.105.82:8010/v1/fila";
+
+interface QueueEntry {
+  readonly model?: string;
+  readonly mine?: boolean;
+}
+
+/** `GET /v1/fila`: modelos carregados, o pedido em execução, a fila em ordem e quantos estão à frente. */
+export interface HubQueue {
+  readonly loaded?: readonly (string | { readonly model?: string; readonly id?: string; readonly name?: string })[];
+  readonly running?: QueueEntry | readonly QueueEntry[] | null;
+  readonly queue?: readonly QueueEntry[];
+  readonly ahead_of_you?: number;
+}
+
+/**
+ * O que dizer enquanto se espera o Hub: "na fila (N à frente)", "carregando o modelo" ou "gerando".
+ * `null` quando a fila não fala do nosso pedido (não há o que dizer).
+ */
+export function describeHubQueue(fila: HubQueue, model: string): string | null {
+  const loaded = (fila.loaded ?? []).map((entry) => (typeof entry === "string" ? entry : (entry.model ?? entry.id ?? entry.name ?? "")));
+  const isLoaded = loaded.some((name) => name === model || name.endsWith(model) || model.endsWith(name));
+  const running = fila.running === null || fila.running === undefined ? [] : Array.isArray(fila.running) ? fila.running : [fila.running as QueueEntry];
+  const queue = fila.queue ?? [];
+  const mineAt = queue.findIndex((entry) => entry.mine === true);
+  if (mineAt >= 0) {
+    const ahead = fila.ahead_of_you ?? mineAt;
+    if (ahead > 0) return `na fila (${ahead} à frente)`;
+    return isLoaded ? "a seguir na fila" : "carregando o modelo";
+  }
+  if (running.some((entry) => entry.mine === true)) return isLoaded ? "gerando" : "carregando o modelo";
+  return null;
+}

@@ -10,7 +10,8 @@ import { BRAZILIAN_CONVENTION } from "@modules/math-derive/domain/numeric-conven
 import { OUTPUT_FORMAT } from "@modules/math-derive/infrastructure/structured-output";
 import { OpenRouterCellTranscriber } from "@modules/math-derive/infrastructure/openrouter-cell-transcriber";
 import { ReserveCellTranscriber } from "@modules/math-derive/application/reserve-transcriber";
-import { IaHubModelUnavailable, openRouterModelOf } from "@modules/agents/domain/ia-hub";
+import { SplittingCellTranscriber } from "@modules/math-derive/application/splitting-transcriber";
+import { IaHubGenerationTimeout, IaHubModelUnavailable, openRouterModelOf } from "@modules/agents/domain/ia-hub";
 
 const KEY = "sk-or-chave-secreta-de-teste";
 
@@ -267,6 +268,28 @@ describe("o IA Hub na Conferência", () => {
     expect(reserve.sent).toHaveLength(2);
     expect(both.model).toBe("qwen/qwen4-35b-a3b");
     expect(logs[0]).toContain("modelo indisponível no IA Hub");
+  });
+
+  it("504 generation_timeout vira IaHubGenerationTimeout, sem repetir o mesmo pedido", async () => {
+    const { sent, fn } = fakeFetch(() => hubError(504, "generation_timeout"));
+    await expect(hub(fn, "llm-qwen3-14b").transcribe([item("a.e1", "x")], BRAZILIAN_CONVENTION)).rejects.toBeInstanceOf(IaHubGenerationTimeout);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("o lote que estoura o teto é dividido ao meio; o item sozinho que ainda estoura é erro", async () => {
+    // Estoura com mais de um item; um item por vez passa.
+    const { sent, fn } = fakeFetch((s) => {
+      const ids = JSON.parse(String(s.body.messages[1].content)) as { id: string }[];
+      return ids.length > 1 ? hubError(504, "generation_timeout") : json(completion(ids[0]!.id));
+    });
+    const logs: string[] = [];
+    const split = new SplittingCellTranscriber(hub(fn, "llm-qwen3-14b"), (m) => logs.push(m));
+    const outcome = await split.transcribe([item("a.e1", "1"), item("a.e2", "2"), item("a.e3", "3")], BRAZILIAN_CONVENTION);
+    expect(outcome.parsed.items.map((cells) => cells.id)).toEqual(["a.e1", "a.e2", "a.e3"]);
+    expect(sent.length).toBe(5);
+    expect(logs[0]).toContain("dividindo o lote de 3");
+    const alone = fakeFetch(() => hubError(504, "generation_timeout"));
+    await expect(new SplittingCellTranscriber(hub(alone.fn, "llm-qwen3-14b")).transcribe([item("a.e1", "1")], BRAZILIAN_CONVENTION)).rejects.toBeInstanceOf(IaHubGenerationTimeout);
   });
 
   it("o modelo do OpenRouter de cada nuvem-* conhecido", () => {

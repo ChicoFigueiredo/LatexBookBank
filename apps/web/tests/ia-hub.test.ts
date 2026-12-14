@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+import { watchHubQueue } from "@infrastructure/ai/ia-hub-queue";
 
 import {
+  describeHubQueue,
   iaHubErrorKind,
   isIaHubUrl,
   isTailnetHost,
@@ -60,5 +63,45 @@ describe("o modelo local de reserva", () => {
     expect(localEquivalent("nuvem-qwen4-35b-a3b", true)).toBe("llm-visao-qwen3-vl");
     expect(localEquivalent("nuvem-x", true, { text: "a", vision: "b" })).toBe("b");
     expect(localEquivalent("llm-qwen3-14b", false)).toBeNull();
+  });
+});
+
+describe("o teto e a fila do Hub", () => {
+  it("504 generation_timeout é o teto de 900 s; 504 sem esse código é erro comum", () => {
+    expect(iaHubErrorKind(504, JSON.stringify({ error: { code: "generation_timeout" } }))).toBe("generation_timeout");
+    expect(iaHubErrorKind(504, "Gateway Timeout")).toBeNull();
+  });
+
+  it("descreve a espera: na fila, carregando o modelo, gerando", () => {
+    expect(describeHubQueue({ loaded: ["llm-qwen3-14b"], queue: [{ mine: false }, { mine: false }, { mine: true }], ahead_of_you: 2 }, "llm-visao-qwen3-vl")).toBe("na fila (2 à frente)");
+    expect(describeHubQueue({ loaded: ["llm-qwen3-14b"], queue: [{ mine: true }], ahead_of_you: 0 }, "llm-visao-qwen3-vl")).toBe("carregando o modelo");
+    expect(describeHubQueue({ loaded: [{ model: "llm-visao-qwen3-vl" }], running: { mine: true }, queue: [] }, "llm-visao-qwen3-vl")).toBe("gerando");
+    expect(describeHubQueue({ loaded: [], running: { mine: true }, queue: [] }, "llm-visao-qwen3-vl")).toBe("carregando o modelo");
+    expect(describeHubQueue({ loaded: [], running: { mine: false }, queue: [] }, "x")).toBeNull();
+  });
+});
+
+describe("o vigia da fila", () => {
+  it("diz só quando muda, e para em silêncio quando a fila não existe (404)", async () => {
+    vi.useFakeTimers();
+    try {
+      const filas = [
+        { queue: [{ mine: false }, { mine: true }], ahead_of_you: 1 },
+        { queue: [{ mine: false }, { mine: true }], ahead_of_you: 1 },
+        { loaded: [], running: { mine: true }, queue: [] },
+      ];
+      let call = 0;
+      const fakeFetch = (async () => {
+        const fila = filas[call++];
+        return fila ? new Response(JSON.stringify(fila), { status: 200 }) : new Response("{}", { status: 404 });
+      }) as unknown as typeof fetch;
+      const seen: string[] = [];
+      watchHubQueue({ url: "http://hub/v1/fila", key: "k", onStatus: (s) => seen.push(s) }, "m", { firstDelayMs: 10, everyMs: 10, fetch: fakeFetch });
+      await vi.advanceTimersByTimeAsync(200);
+      expect(seen).toEqual(["na fila (1 à frente)", "carregando o modelo"]);
+      expect(call).toBe(4);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

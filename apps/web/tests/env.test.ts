@@ -17,7 +17,12 @@ describe("configuração de ambiente", () => {
   });
 
   it("os ajustes da IA remota valem o comportamento de sempre quando não há nada configurado", () => {
-    expect(loadEnv(base).aiTuning).toEqual({ concurrency: 1, saveBatch: 1, retryMax: 6, extraBody: null, costLog: null, itemLog: null });
+    expect(loadEnv(base).aiTuning).toEqual({ concurrency: 1, saveBatch: 1, retryMax: 6, extraBody: null, costLog: null, itemLog: null, hubQueue: null });
+  });
+
+  it("a fila do IA Hub só é consultada com a chave do miolo; o endereço tem padrão", () => {
+    expect(loadEnv({ ...base, AI_HUB_QUEUE_KEY: "miolo" }).aiTuning.hubQueue).toEqual({ url: "http://100.82.105.82:8010/v1/fila", key: "miolo" });
+    expect(loadEnv({ ...base, AI_HUB_QUEUE_KEY: "miolo", AI_HUB_QUEUE_URL: "http://outro/v1/fila" }).aiTuning.hubQueue?.url).toBe("http://outro/v1/fila");
   });
 
   it("lê os ajustes da IA remota, limita o pool a 64 e recusa corpo extra que não é objeto JSON", () => {

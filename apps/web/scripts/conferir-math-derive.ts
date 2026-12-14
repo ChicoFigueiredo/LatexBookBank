@@ -34,6 +34,7 @@ import { CacheOnlyTranscriber } from "../src/modules/math-derive/application/age
 import { exportAgentOrders, importAgentAnswers, readRetranscribeItems } from "../src/modules/math-derive/infrastructure/agent-batch-files.ts";
 import { ThermalGatedTranscriber } from "../src/modules/math-derive/application/thermal-gated-transcriber.ts";
 import { ReserveCellTranscriber } from "../src/modules/math-derive/application/reserve-transcriber.ts";
+import { SplittingCellTranscriber } from "../src/modules/math-derive/application/splitting-transcriber.ts";
 import { IA_HUB_LOCAL_MODELS, isIaHubUrl, openRouterModelOf } from "../src/modules/agents/domain/ia-hub.ts";
 import { thermalGuard } from "../src/modules/thermal/infrastructure/thermal-deps.ts";
 import { PrismaConferenceStore } from "../src/modules/math-derive/infrastructure/prisma-conference-store.ts";
@@ -286,9 +287,11 @@ async function main(): Promise<void> {
     const model = option(args, "--modelo") ?? env.mathDeriveModel ?? env.aiModel;
     if (model === null || model === undefined) throw new Error("Sem modelo: use --modelo, MATH_DERIVE_MODEL ou AI_MODEL.");
     // A placa local esquenta: a autopausa térmica (ADR 0016; THERMAL_PAUSE=off a desliga) espera antes de cada chamada.
+    const queue = env.aiTuning.hubQueue === null ? {} : { queue: { ...env.aiTuning.hubQueue, onStatus: (status: string) => console.log(`  [IA Hub] ${status}`) } };
     const local = new OpenRouterCellTranscriber({
       // O llama-server local não pede chave; um servidor que peça a recebe em AI_API_KEY.
       apiKey: env.aiApiKey ?? "local",
+      ...queue,
       model,
       instructions,
       cacheDir: cacheDir ?? null,
@@ -297,7 +300,8 @@ async function main(): Promise<void> {
       ...(maxTokens ? { maxTokens } : {}),
       ...(exportDir !== undefined ? { cacheOnly: true } : {}),
     });
-    let chosen: CellTranscriber = local;
+    // O teto do Hub (504 generation_timeout, 900 s): o lote que não termina é dividido ao meio.
+    let chosen: CellTranscriber = isIaHubUrl(env.aiBaseUrl) ? new SplittingCellTranscriber(local, (m) => console.log(m)) : local;
     // O IA Hub com um `nuvem-*`: enquanto o Hub não tiver a chave da nuvem, ele responde 404
     // `model_not_available`, e a reserva assume — o OpenRouter direto, ou a Capacidade local do Hub.
     if (isIaHubUrl(env.aiBaseUrl) && model.startsWith("nuvem-") && exportDir === undefined) {
@@ -322,7 +326,7 @@ async function main(): Promise<void> {
               ...(maxTokens ? { maxTokens } : {}),
             });
       console.log(`IA Hub: ${model}; reserva se a nuvem do Hub responder 404: ${reserve.model}`);
-      chosen = new ReserveCellTranscriber(local, reserve, (m) => console.log(m));
+      chosen = new ReserveCellTranscriber(chosen, reserve, (m) => console.log(m));
     }
     transcriber = exportDir !== undefined ? chosen : new ThermalGatedTranscriber(chosen, thermalGuard(), (m) => console.log(m));
   } else if (ai === "anthropic") {

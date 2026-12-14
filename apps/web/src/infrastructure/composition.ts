@@ -52,6 +52,9 @@ function hubLocalModels(): LocalModels {
 function remoteTuning(tuning: ReturnType<typeof appEnv>["aiTuning"]) {
   return {
     localModels: hubLocalModels(),
+    ...(tuning.hubQueue === null
+      ? {}
+      : { queue: { ...tuning.hubQueue, onStatus: (status: string) => console.info(`[IA Hub] ${status}`) } }),
     retryMax: tuning.retryMax,
     ...(tuning.extraBody === null ? {} : { extraBody: tuning.extraBody }),
     ...(tuning.costLog === null ? {} : { costLog: tuning.costLog }),

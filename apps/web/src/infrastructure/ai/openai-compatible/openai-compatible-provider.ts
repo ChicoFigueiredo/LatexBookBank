@@ -15,6 +15,7 @@ import {
 } from "@/shared/ports";
 
 import { profileForBaseUrl, type AiProfile } from "@modules/agents/domain/ai-profile";
+import { watchHubQueue, type HubQueueWatch } from "@infrastructure/ai/ia-hub-queue";
 import {
   IA_HUB_LOCAL_MODELS,
   IA_HUB_PAUSED_RETRIES,
@@ -71,6 +72,8 @@ export interface ProviderConfig {
    * (o Hub sem a chave do provedor da nuvem). Sem elas, as padrão do Hub.
    */
   readonly localModels?: LocalModels;
+  /** No IA Hub: a fila consultada enquanto o pedido espera ("na fila (N à frente)", "carregando o modelo"). */
+  readonly queue?: HubQueueWatch;
 }
 
 /**
@@ -78,7 +81,10 @@ export interface ProviderConfig {
  * nada; quem chama troca pelo modelo local equivalente.
  */
 export class IaHubModelUnavailableError extends AiProviderError {
-  constructor(readonly model: string, providerId: string) {
+  constructor(
+    readonly model: string,
+    providerId: string,
+  ) {
     super(modelUnavailableMessage(model), providerId);
   }
 }
@@ -162,7 +168,8 @@ function modelOf(body: RequestInit["body"]): string {
   }
 }
 const sleepMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-const isRemote = (baseUrl: string) => !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(baseUrl);
+const isRemote = (baseUrl: string) =>
+  !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(baseUrl);
 
 /** Espera antes da nova tentativa: o `Retry-After`, ou 2 s dobrando até 60 s, com folga aleatória. */
 function backoffMs(attempt: number, retryAfter: string | null): number {
@@ -174,10 +181,15 @@ function backoffMs(attempt: number, retryAfter: string | null): number {
 /** Uma linha por chamada: o custo que o OpenRouter devolve em `usage.cost`. O registro nunca derruba a leitura. */
 function logCost(file: string | undefined, payload: unknown, model: string): void {
   if (file === undefined) return;
-  const usage = (payload as { usage?: { cost?: number; prompt_tokens?: number; completion_tokens?: number } })?.usage;
+  const usage = (
+    payload as { usage?: { cost?: number; prompt_tokens?: number; completion_tokens?: number } }
+  )?.usage;
   if (usage === undefined) return;
   try {
-    appendFileSync(file, `${JSON.stringify({ t: Date.now(), model, cost: usage.cost ?? null, pt: usage.prompt_tokens ?? null, ct: usage.completion_tokens ?? null })}\n`);
+    appendFileSync(
+      file,
+      `${JSON.stringify({ t: Date.now(), model, cost: usage.cost ?? null, pt: usage.prompt_tokens ?? null, ct: usage.completion_tokens ?? null })}\n`,
+    );
   } catch {
     // o registro de custo nunca derruba a leitura
   }
@@ -233,7 +245,11 @@ export class OpenAiCompatibleProvider implements AiProvider {
         : {
             response_format: {
               type: "json_schema",
-              json_schema: { name: request.jsonSchema.name, strict: true, schema: request.jsonSchema.schema },
+              json_schema: {
+                name: request.jsonSchema.name,
+                strict: true,
+                schema: request.jsonSchema.schema,
+              },
             },
           }),
     };
@@ -276,8 +292,14 @@ export class OpenAiCompatibleProvider implements AiProvider {
     } catch (error) {
       // O `nuvem-*` sem chave no Hub: avisa e pede ao modelo local equivalente, uma vez.
       if (!(error instanceof IaHubModelUnavailableError)) throw error;
-      const withImages = request.messages.some((message) => ((message as { images?: unknown[] }).images ?? []).length > 0);
-      const fallback = localEquivalent(error.model, withImages, this.config.localModels ?? IA_HUB_LOCAL_MODELS);
+      const withImages = request.messages.some(
+        (message) => ((message as { images?: unknown[] }).images ?? []).length > 0,
+      );
+      const fallback = localEquivalent(
+        error.model,
+        withImages,
+        this.config.localModels ?? IA_HUB_LOCAL_MODELS,
+      );
       if (fallback === null || fallback === error.model) throw error;
       console.warn(`${error.message} — usando o modelo local ${fallback}`);
       body["model"] = fallback;
@@ -301,41 +323,60 @@ export class OpenAiCompatibleProvider implements AiProvider {
       : (this.config.timeoutMs ?? DEFAULT_TIMEOUT_MS);
     let pausedWaits = 0;
     let response: Response | undefined;
-    // 429 e 5xx passageiros (nuvem com pedidos em paralelo): espera e tenta de novo. Local nunca devolve esses códigos.
-    for (let attempt = 0; attempt <= retryMax; attempt++) {
-      try {
-        response = await fetch(url, {
-          ...init,
-          headers: {
-            ...(init.headers ?? {}),
-            ...(this.config.apiKey ? { authorization: `Bearer ${this.config.apiKey}` } : {}),
-          },
-          signal: init.signal ?? AbortSignal.timeout(timeoutMs),
-        });
-      } catch (error) {
-        if (attempt < retryMax) {
-          await sleepMs(backoffMs(attempt, null));
-          continue;
+    const stopWatching =
+      hub && this.config.queue
+        ? watchHubQueue(this.config.queue, modelOf(init.body))
+        : () => undefined;
+    try {
+      // 429 e 5xx passageiros (nuvem com pedidos em paralelo): espera e tenta de novo. Local nunca devolve esses códigos.
+      for (let attempt = 0; attempt <= retryMax; attempt++) {
+        try {
+          response = await fetch(url, {
+            ...init,
+            headers: {
+              ...(init.headers ?? {}),
+              ...(this.config.apiKey ? { authorization: `Bearer ${this.config.apiKey}` } : {}),
+            },
+            signal: init.signal ?? AbortSignal.timeout(timeoutMs),
+          });
+        } catch (error) {
+          if (attempt < retryMax) {
+            await sleepMs(backoffMs(attempt, null));
+            continue;
+          }
+          throw new AiProviderError(
+            `Não foi possível falar com ${this.config.baseUrl}.`,
+            this.id,
+            error,
+          );
         }
-        throw new AiProviderError(
-          `Não foi possível falar com ${this.config.baseUrl}.`,
-          this.id,
-          error,
-        );
-      }
-      // O modo foco do Hub (503 `project_paused`) volta sozinho: espera o `Retry-After` e tenta de
-      // novo, sem gastar as tentativas do 5xx passageiro.
-      if (hub && response.status === 503 && pausedWaits < IA_HUB_PAUSED_RETRIES) {
-        const detail = await response.clone().text().catch(() => "");
-        if (iaHubErrorKind(503, detail) === "paused") {
-          pausedWaits++;
-          await sleepMs(pausedWaitMs(response.headers.get("retry-after")));
-          attempt--;
-          continue;
+        // O modo foco do Hub (503 `project_paused`) volta sozinho: espera o `Retry-After` e tenta de
+        // novo, sem gastar as tentativas do 5xx passageiro.
+        if (hub && response.status === 503 && pausedWaits < IA_HUB_PAUSED_RETRIES) {
+          const detail = await response
+            .clone()
+            .text()
+            .catch(() => "");
+          if (iaHubErrorKind(503, detail) === "paused") {
+            pausedWaits++;
+            await sleepMs(pausedWaitMs(response.headers.get("retry-after")));
+            attempt--;
+            continue;
+          }
         }
+        // O teto do Hub (504 generation_timeout): o mesmo pedido de novo bate no mesmo teto.
+        if (hub && response.status === 504) {
+          const detail = await response
+            .clone()
+            .text()
+            .catch(() => "");
+          if (iaHubErrorKind(504, detail) === "generation_timeout") break;
+        }
+        if (!RETRYABLE.has(response.status) || attempt === retryMax) break;
+        await sleepMs(backoffMs(attempt, response.headers.get("retry-after")));
       }
-      if (!RETRYABLE.has(response.status) || attempt === retryMax) break;
-      await sleepMs(backoffMs(attempt, response.headers.get("retry-after")));
+    } finally {
+      stopWatching();
     }
     if (response === undefined) throw new AiProviderError("Sem resposta.", this.id);
 
@@ -346,10 +387,22 @@ export class OpenAiCompatibleProvider implements AiProvider {
         const model = modelOf(init.body);
         if (kind === "model_not_available") throw new IaHubModelUnavailableError(model, this.id);
         if (kind === "not_allowed") {
-          throw new AiProviderError(`O IA Hub recusou ${model}: o projeto não tem permissão para esse modelo (HTTP 403).`, this.id);
+          throw new AiProviderError(
+            `O IA Hub recusou ${model}: o projeto não tem permissão para esse modelo (HTTP 403).`,
+            this.id,
+          );
+        }
+        if (kind === "generation_timeout") {
+          throw new AiProviderError(
+            `O IA Hub parou a geração de ${model} no teto de 900 s (504 generation_timeout). Peça menos (max_tokens) ou divida o pedido.`,
+            this.id,
+          );
         }
         if (kind === "paused") {
-          throw new AiProviderError("O IA Hub está em modo foco (503 project_paused) e não voltou a tempo.", this.id);
+          throw new AiProviderError(
+            "O IA Hub está em modo foco (503 project_paused) e não voltou a tempo.",
+            this.id,
+          );
         }
       }
       throw new AiProviderError(

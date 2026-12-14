@@ -573,6 +573,14 @@ describe("o IA Hub", () => {
     }
   });
 
+  it("504 generation_timeout não repete o mesmo pedido, mesmo com retryMax, e pede para dividir", async () => {
+    const bodies = sequence(() => hubError(504, "generation_timeout"));
+    await expect(
+      new OpenAiCompatibleProvider({ ...HUB, retryMax: 3 }).run({ model: "llm-qwen3-14b", messages: [{ role: "user", content: "oi" }] }),
+    ).rejects.toThrow(/900 s.*divida/);
+    expect(bodies).toHaveLength(1);
+  });
+
   it("a mensagem de erro do Hub nunca leva a chave", async () => {
     sequence(() => hubError(403, "permission_denied"));
     const error = await new OpenAiCompatibleProvider(HUB)

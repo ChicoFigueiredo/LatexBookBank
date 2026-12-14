@@ -61,6 +61,11 @@ export interface AppEnv {
     readonly costLog: string | null;
     /** `AI_ITEM_LOG`: arquivo que recebe uma linha por item lido pela passada de visão. */
     readonly itemLog: string | null;
+    /**
+     * `AI_HUB_QUEUE_KEY` (a chave do **miolo** do projeto no IA Hub, não a do `:4000`) e
+     * `AI_HUB_QUEUE_URL`: com a chave, a espera por um pedido consulta a fila do Hub. `null` sem chave.
+     */
+    readonly hubQueue: { readonly url: string; readonly key: string } | null;
   };
   /**
    * Raiz da biblioteca Calibre desta máquina — a pasta que contém `metadata.db`.
@@ -269,6 +274,9 @@ export function loadEnv(source: EnvSource = process.env): AppEnv {
       extraBody: aiExtraBody,
       costLog: get("AI_COST_LOG"),
       itemLog: get("AI_ITEM_LOG"),
+      hubQueue: get("AI_HUB_QUEUE_KEY")
+        ? { url: get("AI_HUB_QUEUE_URL") ?? "http://100.82.105.82:8010/v1/fila", key: get("AI_HUB_QUEUE_KEY")! }
+        : null,
     },
     calibreLibraryRoot: get("CALIBRE_LIBRARY_ROOT"),
     ocrTessdataDir: get("OCR_TESSDATA_DIR"),

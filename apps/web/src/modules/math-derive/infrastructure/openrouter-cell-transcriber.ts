@@ -4,11 +4,13 @@ import { join } from "node:path";
 import {
   IA_HUB_PAUSED_RETRIES,
   IA_HUB_TIMEOUT_MS,
+  IaHubGenerationTimeout,
   IaHubModelUnavailable,
   iaHubErrorKind,
   isIaHubUrl,
   pausedWaitMs,
 } from "@modules/agents/domain/ia-hub";
+import { watchHubQueue, type HubQueueWatch } from "@infrastructure/ai/ia-hub-queue";
 
 import { parseItemCells } from "../domain/cell";
 import type { MathItem } from "../domain/item";
@@ -56,6 +58,8 @@ export interface OpenRouterTranscriberOptions {
   /** O esforço de raciocínio que o OpenRouter repassa ao modelo (`reasoning.effort`); sem ele, o padrão do modelo. */
   readonly reasoningEffort?: "low" | "medium" | "high";
   readonly timeoutMs?: number;
+  /** No IA Hub: a fila consultada enquanto o pedido espera ("na fila (N à frente)", "carregando o modelo"). */
+  readonly queue?: HubQueueWatch;
   readonly fetch?: typeof fetch;
   /** Espera entre tentativas (o teste troca por uma que não espera). */
   readonly wait?: (ms: number) => Promise<void>;
@@ -188,6 +192,7 @@ export class OpenRouterCellTranscriber implements CellTranscriber {
     let lastProblem = "";
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
       let response: Response;
+      const stopWatching = hub && this.options.queue ? watchHubQueue(this.options.queue, String(body["model"])) : () => undefined;
       try {
         response = await this.doFetch(url, {
           method: "POST",
@@ -196,13 +201,17 @@ export class OpenRouterCellTranscriber implements CellTranscriber {
           signal: AbortSignal.timeout(timeoutMs),
         });
       } catch (error) {
+        stopWatching();
         lastProblem = `rede: ${error instanceof Error ? error.message : String(error)}`;
         if (attempt < MAX_ATTEMPTS) await wait(2_000 * attempt);
         continue;
       }
-      if (hub && (response.status === 403 || response.status === 404 || response.status === 503)) {
+      stopWatching();
+      if (hub && (response.status === 403 || response.status === 404 || response.status === 503 || response.status === 504)) {
         const text = await response.clone().text().catch(() => "");
         const kind = iaHubErrorKind(response.status, text);
+        // O teto do Hub (900 s): o mesmo pedido de novo bate no mesmo teto; quem chama divide o lote.
+        if (kind === "generation_timeout") throw new IaHubGenerationTimeout(String(body["model"]));
         if (kind === "model_not_available") throw new IaHubModelUnavailable(String(body["model"]));
         if (kind === "not_allowed") {
           throw new Error(`O IA Hub recusou ${String(body["model"])}: o projeto não tem permissão para esse modelo (HTTP 403).`);
