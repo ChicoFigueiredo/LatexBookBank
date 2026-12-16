@@ -61,14 +61,14 @@ export async function executeAnswerApproval({ run, profile, plan, now }: Execute
 
         for (const part of step.parts) {
           // A Resposta que a questão ganhou depois do plano (outra aprovação, uma edição) não se sobrescreve.
-          const current = await tx.question.findUniqueOrThrow({ where: { id: part.questionId }, select: { answerLatex: true } });
-          if (current.answerLatex.trim() !== "") continue;
+          const current = await tx.question.findUniqueOrThrow({ where: { id: part.questionId }, select: { answerLatex: true, solutionLatex: true } });
+          if ((part.field === "solution" ? current.solutionLatex : current.answerLatex).trim() !== "") continue;
 
           const isParent = part.nodeId === step.nodeId;
           const marks: SubquestionMarks = {
             tags: [ANSWER_BOOK_TAG],
             invalid: false,
-            note: [`resposta do exercício ${part.label} do fim do livro ${runTag(run.id)}`, ...(isParent ? step.notes : [])].join(". "),
+            note: [`${part.field === "solution" ? "resolução" : "resposta"} do exercício ${part.label} do fim do livro ${runTag(run.id)}`, ...(isParent ? step.notes : [])].join(". "),
           };
           // A revisão guarda a questão **antes** da escrita: é o que o Histórico restaura.
           await applySubquestionMarks(tx, {
@@ -77,7 +77,10 @@ export async function executeAnswerApproval({ run, profile, plan, now }: Execute
             marks,
             source: ANSWER_REVISION_SOURCE,
           });
-          await tx.question.update({ where: { id: part.questionId }, data: { answerLatex: part.answerLatex } });
+          await tx.question.update({
+            where: { id: part.questionId },
+            data: part.field === "solution" ? { solutionLatex: part.answerLatex } : { answerLatex: part.answerLatex },
+          });
 
           const existing = await tx.documentNodeAnchor.findMany({
             where: { documentNodeId: part.nodeId },

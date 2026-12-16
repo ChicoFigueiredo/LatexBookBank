@@ -3,6 +3,10 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildLinesWith, type PageModel, type RawPage } from "@modules/scan/domain/page";
 import { captureProfile } from "@modules/scan/domain/profiles";
+import { anpecAnswerMath } from "@modules/scan/domain/profiles/anpec-respostas-latex";
+import { latexProblem } from "@modules/scan/domain/latex-guard";
+import { planAnswerApproval } from "@modules/scan/domain/answer-approval-plan";
+import type { ScanItem } from "@modules/scan/domain/scan-item";
 import { lettersFromItems } from "@modules/scan/domain/profiles/anpec-marcadores";
 import { lettersOfMarks } from "@modules/scan/domain/profiles/book-anpec-estatistica-v1";
 import { recognizeItem } from "@modules/scan/application/math-recognition";
@@ -172,5 +176,73 @@ describe("a visão que perdeu o marcador dos itens", () => {
 
   it("sem achar todos os itens a leitura fica como veio", () => {
     expect(lettersFromItems("Um texto qualquer.\n\nOutro.", ["a) Isto não está aqui.", "b) Nem isto."])).toBe("Um texto qualquer.\n\nOutro.");
+  });
+});
+
+describe("a resolução com a conta cortada ao meio (respostas da 5ª ed.)", () => {
+  it("o fecho sem a abertura e a abertura sem o fecho do `$$` viram `\\[ … \\]`, e a resposta compila", () => {
+    const cut = "Para isso:\n\n\\int _ { 0 } ^ { 1 } f ( x ) d x = { \\frac { 1 } { 4 } } = 1$$\n\n$$\\Rightarrow k = { \\frac { 1 } { 12 } } .$$\n\n$$f _ { Y } ( y ) = 2 y";
+    expect(latexProblem(cut)).not.toBeNull();
+    const fixed = anpecAnswerMath(cut);
+    expect(latexProblem(fixed)).toBeNull();
+    expect(fixed).not.toContain("$$");
+  });
+
+  it("o display cortado em duas linhas do mesmo parágrafo fecha e reabre", () => {
+    const fixed = anpecAnswerMath("H _ { 0 } : \\mu = 0$$\n$$H _ { a } : \\mu \\neq 0");
+    expect(latexProblem(fixed)).toBeNull();
+  });
+
+  it("a conta sem delimitador, o \\log colado e o marcador circulado são arrumados", () => {
+    expect(latexProblem(anpecAnswerMath("Var(X) = E[Var(X \\mid Y)] + Var[E(X \\mid Y)]"))).toBeNull();
+    expect(anpecAnswerMath("$\\logrenda$")).toContain("\\log renda");
+    expect(anpecAnswerMath("② Verdadeira.")).toBe("(2) Verdadeira.");
+  });
+
+  it("o texto com conta correta e a frase comum ficam como estavam", () => {
+    const fine = "a) Falsa. A densidade é $f(x) = \\int f(x,y)dy$.\n\nb) Verdadeira.";
+    expect(anpecAnswerMath(fine)).toBe(fine);
+  });
+});
+
+describe("o texto do fim do livro é Resolução, e não Resposta (ADR 0025)", () => {
+  it("o perfil das respostas da 5ª ed. marca `answerField: solution`", () => {
+    const resolutions = buildProposal(pagesOf(answers, [27, 34, 40, 41]), answers).items;
+    expect(resolutions.every((item) => item.metadata["answerField"] === "solution")).toBe(true);
+  });
+
+  it("a aprovação escreve na Resolução da questão e das subquestões pela letra, e não toca na Resposta", () => {
+    const item = {
+      id: "i1",
+      key: "ANSWER:2008.1:1",
+      kind: "ANSWER",
+      number: "1",
+      originalLabel: "Questão 1",
+      text: "a) Verdadeira. Porque sim.\n\nb) Falsa. Porque não.",
+      latex: null,
+      needsMath: false,
+      metadata: { answerGroup: "2008.1", answerField: "solution" },
+      reviewState: "APPROVED",
+      documentNodeId: null,
+      reviewedLatex: null,
+      reviewedText: null,
+      mathResult: null,
+      regions: [],
+      sortOrder: 1,
+    } as unknown as ScanItem;
+    const child = (letter: string) => ({ nodeId: `n-${letter}`, questionId: `q-${letter}`, label: `${letter})`, solutionLatex: "", answerLatex: "" });
+    const plan = planAnswerApproval({
+      items: [item],
+      includeSuggested: true,
+      book: {
+        publicationId: "p",
+        title: "Livro",
+        questions: [{ nodeId: "n", questionId: "q", label: "1", chapter: null, inExercises: true, solutionLatex: "", answerLatex: "", group: "2008.1", children: [child("a"), child("b")] }],
+      } as never,
+    });
+    expect(plan.skipped).toEqual([]);
+    const parts = plan.steps.flatMap((step) => step.parts);
+    expect(parts.map((part) => [part.nodeId, part.field])).toEqual([["n-a", "solution"], ["n-b", "solution"]]);
+    expect(parts[0]!.answerLatex).toMatch(/^Verdadeira\./);
   });
 });

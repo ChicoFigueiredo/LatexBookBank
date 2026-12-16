@@ -171,6 +171,7 @@ export function anpecLayout5ed(subject: string, slug: string): AnpecLayout {
     prepare: equationImagesAsSymbols,
     protectAll: true,
     reboxAfterHeading: true,
+    answersAsSolution: true,
   };
 }
 
