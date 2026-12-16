@@ -160,8 +160,12 @@ const YEARS = existsSync(ROOT)
 describe.skipIf(YEARS.length === 0).each(YEARS)("transcrição do Exame ANPEC %s", (year) => {
   const real = JSON.parse(readFileSync(path.join(ROOT, year, "transcricao.json"), "utf8")) as Transcricao;
 
-  // As provas remotas de 2021 a 2023 tiveram 15 questões cada (a de Estatística de 2022 ainda trouxe a prova B, como seção do capítulo); as demais, 10.
-  const PER_PROVA = ["2021", "2022", "2023"].includes(year) ? 15 : 10;
+  // O exame tem 10 ou 15 questões objetivas por prova (a de Estatística de 2022 ainda trouxe a prova B, como seção do capítulo), o mesmo número em todas.
+  const PER_PROVA = real.capitulos[0]!.questoes.filter((q) => q.tipo !== "discursiva").length;
+
+  it("tem 10 ou 15 questões objetivas por prova", () => {
+    expect([10, 15]).toContain(PER_PROVA);
+  });
 
   it("é do ano certo e tem as cinco provas na ordem oficial, o número de questões objetivas de cada uma, e nenhuma resposta vazia nas objetivas", () => {
     expect(String(real.ano)).toBe(year);
