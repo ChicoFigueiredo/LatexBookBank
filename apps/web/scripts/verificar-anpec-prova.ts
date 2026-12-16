@@ -126,8 +126,8 @@ for (const chapter of children(null).filter((node) => node.kind === "CHAPTER")) 
         const want = gKey.anuladas.includes(0) ? "Anulado" : gKey.valores[0];
         if (items.length > 0 || node.question.answerLatex !== want) problems.push(`${gSlug} Q${node.originalLabel}: numérica ${node.question.answerLatex} ≠ ${want}`);
       } else {
-        // O gabarito diz quantos itens a questão tem (2000: algumas só têm 3 ou 4); nunca passa de cinco
-        if (items.length !== gKey.valores.length || items.length > 5) problems.push(`${gSlug} Q${node.originalLabel}: ${items.length} subquestões`);
+        // O gabarito diz quantos itens a questão tem (2000: algumas só têm 3 ou 4; 1998: até 6)
+        if (items.length !== gKey.valores.length) problems.push(`${gSlug} Q${node.originalLabel}: ${items.length} subquestões, o gabarito tem ${gKey.valores.length}`);
         items.forEach((item, index) => {
           const want = gKey.anuladas.includes(index) ? "Anulado" : gKey.valores[index];
           if (item.question!.answerLatex !== want) problems.push(`${gSlug} Q${node.originalLabel} (${index}): ${item.question!.answerLatex} ≠ ${want}`);

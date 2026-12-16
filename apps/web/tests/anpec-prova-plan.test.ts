@@ -256,10 +256,11 @@ describe.skipIf(YEARS.length === 0).each(YEARS)("transcrição do Exame ANPEC %s
 
   it("é do ano certo e tem as cinco provas na ordem oficial, o número de questões objetivas de cada uma, e nenhuma resposta vazia nas objetivas", () => {
     expect(String(real.ano)).toBe(year);
-    // 1990 não tem gabarito nem Estatística: as Respostas ficam vazias e a prova de Estatística não existe
+    // Exame sem gabarito (1990 a 1992): `semGabarito` na transcrição; as Respostas ficam todas vazias e nada se deduz.
+    // 1990 também não tem a prova de Estatística.
     const semGabarito = real.semGabarito === true;
     const oficiais = ["Macroeconomia", "Estatística", "Economia Brasileira", "Matemática", "Microeconomia"];
-    expect(real.capitulos.map((c) => c.prova)).toEqual(semGabarito ? oficiais.filter((p) => p !== "Estatística") : oficiais);
+    expect(real.capitulos.map((c) => c.prova)).toEqual(year === "1990" ? oficiais.filter((p) => p !== "Estatística") : oficiais);
     for (const row of countProvas(real)) {
       if (semGabarito) expect(row.respostasPreenchidas).toBe(0);
       else expect(row.semResposta).toBe(0);
@@ -267,15 +268,15 @@ describe.skipIf(YEARS.length === 0).each(YEARS)("transcrição do Exame ANPEC %s
     for (const cap of real.capitulos) {
       const groups = new Map<string, number>();
       for (const q of cap.questoes.filter((q) => q.tipo !== "discursiva")) groups.set(q.secao ?? "", (groups.get(q.secao ?? "") ?? 0) + 1);
-      // 1995: a prova de Economia Brasileira só teve a parte dissertativa (cinco temas, sem objetiva)
-      if (cap.slug === "economia-brasileira" && groups.size === 0) {
-        expect(cap.questoes.length).toBeGreaterThan(0);
-        continue;
-      }
-      expect([...groups.values()].every((n) => n === PER_PROVA)).toBe(true);
-      expect(groups.size).toBe(cap.slug === "estatistica" && year === "2022" ? 2 : 1);
+      // Economia Brasileira tem 10 objetivas em alguns anos (2001), 15 nos demais, e só discursivas nos exames antigos (1993 a 1996).
+      expect([...groups.values()].every((n) => (cap.slug === "economia-brasileira" ? [10, 15].includes(n) : n === PER_PROVA))).toBe(true);
+      const onlyEssays = cap.slug === "economia-brasileira" && groups.size === 0 && cap.questoes.length > 0 && cap.questoes.every((q) => q.tipo === "discursiva");
+      expect(groups.size).toBe(onlyEssays ? 0 : cap.slug === "estatistica" && year === "2022" ? 2 : 1);
       for (const q of cap.questoes) {
-        if (semGabarito) continue;
+        if (semGabarito) {
+          expect([...q.itens.map((i) => i.resposta), q.resposta].every((r) => r === "")).toBe(true);
+          continue;
+        }
         if (q.tipo === "vf") expect(q.itens.map((i) => i.resposta).every((r) => ["V", "F", "Anulado"].includes(r))).toBe(true);
         if (q.tipo === "numerica") expect(q.resposta).toMatch(/^(\d\d|Anulado)$/);
       }
