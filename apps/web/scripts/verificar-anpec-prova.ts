@@ -34,7 +34,9 @@ if (!PUBLICATION) throw new Error("Informe --publicacao <id> (ou `publicacao` na
 mkdirSync(OUT, { recursive: true });
 
 type Gabarito = Record<string, Record<string, { tipo: string; valores: string[]; anuladas: number[] }>>;
-const gabarito = (JSON.parse(readFileSync(GABARITO, "utf8")) as { gabarito: Gabarito }).gabarito;
+// Exame sem gabarito (1990): `semGabarito` na transcrição dispensa o arquivo e a conferência das Respostas
+const SEM_GABARITO = (JSON.parse(readFileSync(TRANSCRICAO, "utf8")) as { semGabarito?: boolean }).semGabarito === true;
+const gabarito = SEM_GABARITO ? {} : (JSON.parse(readFileSync(GABARITO, "utf8")) as { gabarito: Gabarito }).gabarito;
 
 const nodes = await prisma.documentNode.findMany({
   where: { publicationId: PUBLICATION, deletedAt: null },
@@ -132,7 +134,7 @@ for (const chapter of children(null).filter((node) => node.kind === "CHAPTER")) 
           if (item.originalLabel !== `(${index})`) problems.push(`${gSlug} Q${node.originalLabel}: rótulo ${item.originalLabel}`);
         });
       }
-    } else if (!inDiscursive) {
+    } else if (!inDiscursive && !SEM_GABARITO) {
       problems.push(`${gSlug} Q${node.originalLabel}: sem linha no gabarito`);
     }
     pieces.push(body.join("\n"));
@@ -159,5 +161,5 @@ for (const chapter of children(null).filter((node) => node.kind === "CHAPTER")) 
   rows.push(`${chapter.title}: ${questions} questões, ${subs} subquestões, ${numerics} sem filhas, ${answered} respostas, ${annulled} anuladas`);
 }
 console.log(rows.join("\n"));
-console.log(problems.length === 0 ? "CONFERÊNCIA OK: todas as Respostas batem com o gabarito" : `PROBLEMAS (${problems.length}):\n${problems.join("\n")}`);
+console.log(problems.length === 0 ? (SEM_GABARITO ? "CONFERÊNCIA OK: exame sem gabarito, nenhuma Resposta a conferir" : "CONFERÊNCIA OK: todas as Respostas batem com o gabarito") : `PROBLEMAS (${problems.length}):\n${problems.join("\n")}`);
 process.exit(problems.length === 0 ? 0 : 1);

@@ -256,8 +256,14 @@ describe.skipIf(YEARS.length === 0).each(YEARS)("transcrição do Exame ANPEC %s
 
   it("é do ano certo e tem as cinco provas na ordem oficial, o número de questões objetivas de cada uma, e nenhuma resposta vazia nas objetivas", () => {
     expect(String(real.ano)).toBe(year);
-    expect(real.capitulos.map((c) => c.prova)).toEqual(["Macroeconomia", "Estatística", "Economia Brasileira", "Matemática", "Microeconomia"]);
-    for (const row of countProvas(real)) expect(row.semResposta).toBe(0);
+    // 1990 não tem gabarito nem Estatística: as Respostas ficam vazias e a prova de Estatística não existe
+    const semGabarito = real.semGabarito === true;
+    const oficiais = ["Macroeconomia", "Estatística", "Economia Brasileira", "Matemática", "Microeconomia"];
+    expect(real.capitulos.map((c) => c.prova)).toEqual(semGabarito ? oficiais.filter((p) => p !== "Estatística") : oficiais);
+    for (const row of countProvas(real)) {
+      if (semGabarito) expect(row.respostasPreenchidas).toBe(0);
+      else expect(row.semResposta).toBe(0);
+    }
     for (const cap of real.capitulos) {
       const groups = new Map<string, number>();
       for (const q of cap.questoes.filter((q) => q.tipo !== "discursiva")) groups.set(q.secao ?? "", (groups.get(q.secao ?? "") ?? 0) + 1);
@@ -269,6 +275,7 @@ describe.skipIf(YEARS.length === 0).each(YEARS)("transcrição do Exame ANPEC %s
       expect([...groups.values()].every((n) => n === PER_PROVA)).toBe(true);
       expect(groups.size).toBe(cap.slug === "estatistica" && year === "2022" ? 2 : 1);
       for (const q of cap.questoes) {
+        if (semGabarito) continue;
         if (q.tipo === "vf") expect(q.itens.map((i) => i.resposta).every((r) => ["V", "F", "Anulado"].includes(r))).toBe(true);
         if (q.tipo === "numerica") expect(q.resposta).toMatch(/^(\d\d|Anulado)$/);
       }

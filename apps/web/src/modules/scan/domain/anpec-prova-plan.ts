@@ -74,6 +74,8 @@ export interface TranscricaoCapitulo {
 export interface Transcricao {
   readonly ano: number;
   readonly banca: string;
+  /** Exame sem gabarito (1990): todas as Respostas ficam vazias e os itens são contados pelo impresso. */
+  readonly semGabarito?: boolean;
   readonly capitulos: readonly TranscricaoCapitulo[];
 }
 
