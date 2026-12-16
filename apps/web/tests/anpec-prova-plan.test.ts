@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { latexProblem } from "@modules/scan/domain/latex-guard";
-import { countProvas, planAnpecProva, type Transcricao } from "@modules/scan/domain/anpec-prova-plan";
+import { countProvas, figureMarker, placeFigures, planAnpecProva, type Transcricao } from "@modules/scan/domain/anpec-prova-plan";
 
 const item = (indice: number, resposta: string, tags: string[] = []) => ({
   indice,
@@ -149,6 +149,59 @@ describe("planAnpecProva (ADR 0025)", () => {
 
   it("conta questões, subquestões, numéricas e anuladas por prova", () => {
     expect(countProvas(FIXTURE)[0]).toMatchObject({ prova: "Macroeconomia", questoes: 2, subquestoes: 5, numericas: 1, anuladas: 1, semResposta: 0 });
+  });
+});
+
+describe("figuras do enunciado (recorte do PDF do ano)", () => {
+  const PAGE = new Map([[6, { width: 600, height: 800 }]]);
+  const withFigure = (enunciado: string, caixa: [number, number, number, number], extra: object = {}): Transcricao => ({
+    ...FIXTURE,
+    capitulos: [
+      {
+        ...FIXTURE.capitulos[0]!,
+        questoes: [{ ...FIXTURE.capitulos[0]!.questoes[1]!, enunciado, figuras: [{ pagina: 6, caixa, ...extra }] }],
+      },
+    ],
+  });
+  const question = (t: Transcricao, opts = { pageSizes: PAGE }) =>
+    planAnpecProva(t, opts).find((node) => node.ref === "q:ANPEC:2027:macroeconomia:3")!;
+
+  it("normaliza a caixa em pontos para frações da página e guarda legenda, tipo e a largura relativa ao texto", () => {
+    const node = question(withFigure("Veja o gráfico:\n\n[[figura:1]]\n\nCalcule.", [60, 80, 360, 480], { legenda: "Mercado de leite", tipo: "vetor" }));
+    expect(node.figures).toEqual([
+      {
+        marker: "[[figura:1]]",
+        pageNumber: 6,
+        box: { x: 0.1, y: 0.1, width: 0.5, height: 0.5 },
+        widthFraction: 0.63,
+        caption: "Mercado de leite",
+        kind: "vector",
+      },
+    ]);
+    expect(node.question?.statementLatex).toBe("Veja o gráfico:\n\n[[figura:1]]\n\nCalcule.");
+  });
+
+  it("põe a marca no fim do enunciado quando ele não diz onde a figura entra, e o recorte padrão é de imagem", () => {
+    const node = question(withFigure("Considere o gráfico.", [0, 0, 300, 400]));
+    expect(node.question?.statementLatex).toBe(`Considere o gráfico.\n\n${figureMarker(1)}`);
+    expect(node.figures[0]?.kind).toBe("raster");
+    expect(node.figures[0]?.caption).toBeNull();
+  });
+
+  it("recusa caixa fora da página, vazia ou de página sem tamanho medido", () => {
+    expect(() => question(withFigure("x", [0, 0, 700, 100]))).toThrow(/caixa da figura 1 inválida/);
+    expect(() => question(withFigure("x", [50, 50, 50, 100]))).toThrow(/inválida/);
+    expect(() => question(withFigure("x", [0, 0, 10, 10]), { pageSizes: new Map() })).toThrow(/sem o tamanho da página 6/);
+  });
+
+  it("troca as marcas pelo LaTeX das figuras e não deixa marca nem figura sobrando", () => {
+    expect(placeFigures("a [[figura:1]] b [[figura:2]]", ["\\F1", "\\F2"])).toBe("a \\F1 b \\F2");
+    expect(() => placeFigures("sem marca", ["\\F1"])).toThrow(/não tem a marca/);
+    expect(() => placeFigures("a [[figura:1]] [[figura:2]]", ["\\F1"])).toThrow(/sem figura correspondente/);
+  });
+
+  it("nenhuma transcrição leva marca de figura à mostra no enunciado final dos itens", () => {
+    for (const node of planAnpecProva(FIXTURE)) expect(node.figures).toEqual([]);
   });
 });
 

@@ -25,6 +25,19 @@ export interface TranscricaoItem {
   readonly tags: readonly string[];
 }
 
+/**
+ * Uma figura do enunciado, recortada do PDF do ano (o gráfico, a curva, o esquema que o texto não diz).
+ * `caixa` = `[x0, y0, x1, y1]` em **pontos**, com a origem no canto superior esquerdo da página (a mesma medida do
+ * `pdftotext -bbox`). O enunciado marca onde ela entra com `[[figura:K]]` (K a partir de 1); sem marca, entra no fim.
+ */
+export interface TranscricaoFigura {
+  readonly pagina: number;
+  readonly caixa: readonly [number, number, number, number];
+  readonly legenda?: string;
+  /** `imagem` (padrão): PNG a 300 DPI; `vetor`: recorte do próprio PDF, quando o desenho é vetorial (ADR 0005). */
+  readonly tipo?: "imagem" | "vetor";
+}
+
 export interface TranscricaoQuestao {
   readonly numero: number;
   /** `prova-a` e `prova-b` só existem em Estatística 2022; as duas provas repetem a numeração 1–15. */
@@ -38,6 +51,7 @@ export interface TranscricaoQuestao {
   /** A Resposta da numérica ("30", "04" ou "Anulado"). */
   readonly resposta: string;
   readonly tags: readonly string[];
+  readonly figuras?: readonly TranscricaoFigura[];
 }
 
 export interface TranscricaoAnexo {
@@ -84,6 +98,19 @@ export interface PlannedQuestionData {
   readonly nickname: string;
 }
 
+/** Uma figura a recortar do PDF e pôr no enunciado da questão (no lugar do `marker`). */
+export interface PlannedFigure {
+  /** O trecho do enunciado que a figura substitui: `[[figura:K]]`. */
+  readonly marker: string;
+  readonly pageNumber: number;
+  /** A caixa em frações da página (origem no canto superior esquerdo). */
+  readonly box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  /** A fração da largura útil da página que o desenho ocupa — vira a largura no `\includegraphics`. */
+  readonly widthFraction: number;
+  readonly caption: string | null;
+  readonly kind: "vector" | "raster";
+}
+
 export interface PlannedAnpecNode {
   /** Identifica o nó dentro do plano; `parent` aponta para o `ref` do pai. */
   readonly ref: string;
@@ -97,6 +124,8 @@ export interface PlannedAnpecNode {
   /** A chave `ANPEC:…` (só das questões). */
   readonly chave: string | null;
   readonly anchors: readonly PageBox[];
+  /** As figuras da questão, na ordem do enunciado (só nas questões-pai). */
+  readonly figures: readonly PlannedFigure[];
 }
 
 const SECTION_TITLES: Readonly<Record<"objetiva" | "discursiva" | "prova-a" | "prova-b", string>> = {
@@ -112,6 +141,58 @@ const WHOLE_PAGE = (pageNumber: number): PageBox => ({ pageNumber, x: 0.05, y: 0
 export interface PlanOptions {
   /** A região do texto de cada página do PDF (medida pelo script); sem ela, a página inteira. */
   readonly boxes?: ReadonlyMap<number, PageBox>;
+  /** O tamanho de cada página em pontos: sem ele não há como normalizar a caixa de uma figura. */
+  readonly pageSizes?: ReadonlyMap<number, { readonly width: number; readonly height: number }>;
+}
+
+/** A marca do lugar da figura K no enunciado. */
+export const figureMarker = (index: number): string => `[[figura:${index}]]`;
+
+/** A parte da largura da página que o texto ocupa (margens de cada lado): a base da `widthFraction`. */
+const TEXT_WIDTH_SHARE = 0.8;
+
+/**
+ * Troca cada `[[figura:K]]` do enunciado pelo LaTeX da figura K (que só existe depois do recorte gravado).
+ * Falha se uma marca ficou sem figura ou uma figura sem marca: o enunciado nunca sai com `[[figura:…]]` à mostra.
+ */
+export function placeFigures(statement: string, latexOfFigure: readonly string[]): string {
+  let out = statement;
+  latexOfFigure.forEach((latex, at) => {
+    const marker = figureMarker(at + 1);
+    if (!out.includes(marker)) throw new Error(`O enunciado não tem a marca ${marker}.`);
+    out = out.split(marker).join(latex);
+  });
+  const left = /\[\[figura:\d+\]\]/.exec(out);
+  if (left) throw new Error(`Marca ${left[0]} sem figura correspondente.`);
+  return out;
+}
+
+function planFigures(questao: TranscricaoQuestao, options: PlanOptions): { statement: string; figures: PlannedFigure[] } {
+  const list = questao.figuras ?? [];
+  let statement = questao.enunciado;
+  const figures = list.map((figura, at): PlannedFigure => {
+    const size = options.pageSizes?.get(figura.pagina);
+    if (!size) throw new Error(`${questao.chave}: sem o tamanho da página ${figura.pagina}; não dá para normalizar a figura.`);
+    const [x0, y0, x1, y1] = figura.caixa;
+    const slack = 1; // um ponto de folga para a medida do PDF
+    if (!(x1 > x0 && y1 > y0) || x0 < -slack || y0 < -slack || x1 > size.width + slack || y1 > size.height + slack) {
+      throw new Error(`${questao.chave}: caixa da figura ${at + 1} inválida (${figura.caixa.join(", ")}) numa página de ${size.width}x${size.height} pt.`);
+    }
+    const clamp = (v: number) => Math.min(1, Math.max(0, v));
+    const x = clamp(x0 / size.width);
+    const y = clamp(y0 / size.height);
+    const marker = figureMarker(at + 1);
+    if (!statement.includes(marker)) statement = `${statement}\n\n${marker}`;
+    return {
+      marker,
+      pageNumber: figura.pagina,
+      box: { x, y, width: clamp(x1 / size.width) - x, height: clamp(y1 / size.height) - y },
+      widthFraction: Math.round(Math.min(1, (x1 - x0) / (size.width * TEXT_WIDTH_SHARE)) * 100) / 100,
+      caption: figura.legenda?.trim() ? figura.legenda.trim() : null,
+      kind: figura.tipo === "vetor" ? "vector" : "raster",
+    };
+  });
+  return { statement, figures };
 }
 
 const answerOf = (value: string): string => value.trim();
@@ -134,6 +215,7 @@ export function planAnpecProva(transcricao: Transcricao, options: PlanOptions = 
       tags: [],
       chave: null,
       anchors: [boxOf(capitulo.paginas[0])],
+      figures: [],
     });
 
     const subject: PlannedTag = { name: capitulo.prova, kind: "SUBJECT" };
@@ -155,6 +237,7 @@ export function planAnpecProva(transcricao: Transcricao, options: PlanOptions = 
         tags: [],
         chave: null,
         anchors: first ? [boxOf(first.paginas[0]!)] : [],
+        figures: [],
       });
       sections.set(secao, ref);
       return ref;
@@ -164,6 +247,7 @@ export function planAnpecProva(transcricao: Transcricao, options: PlanOptions = 
       const parent = containerOf(questao.secao);
       const ref = `q:${questao.chave}`;
       const tags = [source, subject, ...questao.tags.map((name): PlannedTag => ({ name, kind: "CUSTOM" }))];
+      const { statement, figures } = planFigures(questao, options);
       nodes.push({
         ref,
         parent,
@@ -172,7 +256,7 @@ export function planAnpecProva(transcricao: Transcricao, options: PlanOptions = 
         originalLabel: String(questao.numero),
         bodyLatex: null,
         question: {
-          statementLatex: questao.enunciado,
+          statementLatex: statement,
           answerLatex: questao.tipo === "numerica" ? answerOf(questao.resposta) : "",
           boundToParent: false,
           board: transcricao.banca,
@@ -182,6 +266,7 @@ export function planAnpecProva(transcricao: Transcricao, options: PlanOptions = 
         tags,
         chave: questao.chave,
         anchors: questao.paginas.map(boxOf),
+        figures,
       });
 
       for (const item of questao.itens) {
@@ -204,6 +289,7 @@ export function planAnpecProva(transcricao: Transcricao, options: PlanOptions = 
           tags: [source, subject, ...item.tags.map((name): PlannedTag => ({ name, kind: "CUSTOM" }))],
           chave,
           anchors: questao.paginas.map(boxOf),
+          figures: [],
         });
       }
     }
@@ -220,6 +306,7 @@ export function planAnpecProva(transcricao: Transcricao, options: PlanOptions = 
         tags: [],
         chave: null,
         anchors: anexo.paginas.map(boxOf),
+        figures: [],
       });
     }
   }
