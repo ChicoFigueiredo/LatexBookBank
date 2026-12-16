@@ -221,6 +221,41 @@ const MARK_BEFORE_VERDICT = /(^|\s+)\(?([0-4])\)\s+(?=Verdadeir|Fals|Anulad|Corr
 export const lettersOfResolution = (text: string): string =>
   text.replace(MARK_BEFORE_VERDICT, (_all, before: string, digit: string, offset: number) => `${offset === 0 || before === "" ? before : "\n\n"}${LETTERS[Number.parseInt(digit, 10)]!}) `);
 
+const rowOverlap = (a: DocLine, b: DocLine): number => Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+
+/**
+ * O texto que segue uma conta em imagem na mesma linha do marcador do item ("④ Seja [conta] uma série convergente…") é outra linha
+ * da camada, e a conta em imagem (alta) a faz começar um fio acima do marcador: o documento a ordena antes dele e o percurso a deixa no
+ * item de antes. As linhas à direita do marcador, na mesma faixa dele e antes dele na ordem, voltam a ser do item que o marcador abre.
+ */
+function reclaimRowLines(drafts: readonly DraftItem[], tools: ReturnType<typeof pageTools>): readonly DraftItem[] {
+  const byParent = new Map<string, DraftItem[]>();
+  for (const draft of drafts) {
+    if (draft.kind === "ITEM" && draft.parentKey !== null && draft.lines[0] !== undefined) byParent.set(draft.parentKey, [...(byParent.get(draft.parentKey) ?? []), draft]);
+  }
+  const changed = new Map<string, DraftItem>();
+  const current = (draft: DraftItem): DraftItem => changed.get(draft.key) ?? draft;
+  for (const [parentKey, items] of byParent) {
+    const ordered = [...items].sort((a, b) => a.lines[0]!.order - b.lines[0]!.order);
+    for (const [index, item] of ordered.entries()) {
+      const marker = item.lines[0]!;
+      const source = index === 0 ? drafts.find((draft) => draft.key === parentKey) : current(ordered[index - 1]!);
+      if (source === undefined) continue;
+      const moved = current(source).lines.filter(
+        (line) => line.order < marker.order && line.pageNumber === marker.pageNumber && line.x0 > marker.x0 + 1 && rowOverlap(line, marker) >= 0.6 * Math.min(line.y1 - line.y0, marker.y1 - marker.y0),
+      );
+      if (moved.length === 0) continue;
+      const gone = new Set(moved.map((line) => line.order));
+      const strip = (draft: DraftItem): DraftItem => reboxByLines({ ...draft, lines: draft.lines.filter((line) => !gone.has(line.order)) }, tools);
+      changed.set(source.key, strip(current(source)));
+      const question = drafts.find((draft) => draft.key === parentKey);
+      if (question !== undefined && question.key !== source.key) changed.set(question.key, strip(current(question)));
+      changed.set(item.key, reboxByLines({ ...current(item), lines: [marker, ...moved, ...current(item).lines.slice(1)] }, tools));
+    }
+  }
+  return changed.size === 0 ? drafts : drafts.map(current);
+}
+
 function refineWith(layout: AnpecLayout, keepNotes: boolean) {
   const furnitureSpan = layout.furniture;
   return function refine(drafts: readonly DraftItem[], context: { readonly pages: readonly PageModel[] }): readonly DraftItem[] {
@@ -242,13 +277,14 @@ function refineWith(layout: AnpecLayout, keepNotes: boolean) {
 
     // `itemsApart`: o enunciado da questão acaba onde o primeiro item começa (os itens têm o recorte deles).
     const firstItem = new Map<string, number>();
+    const trimmedItems = layout.itemsApart === true ? reclaimRowLines(trimmed, tools) : trimmed;
     if (layout.itemsApart === true) {
-      for (const draft of kept) {
+      for (const draft of trimmedItems) {
         const start = draft.lines[0]?.order;
         if (draft.kind === "ITEM" && draft.parentKey !== null && start !== undefined) firstItem.set(draft.parentKey, Math.min(firstItem.get(draft.parentKey) ?? Number.POSITIVE_INFINITY, start));
       }
     }
-    const stems = firstItem.size === 0 ? trimmed : trimmed.map((draft): DraftItem => {
+    const stems = firstItem.size === 0 ? trimmedItems : trimmedItems.map((draft): DraftItem => {
       const start = draft.kind === "QUESTION" ? firstItem.get(draft.key) : undefined;
       if (start === undefined || !draft.lines.some((line) => line.order >= start)) return draft;
       const stem = draft.lines.filter((line) => line.order < start);

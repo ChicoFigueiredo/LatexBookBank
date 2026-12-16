@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildLinesWith, type PageModel, type RawPage } from "@modules/scan/domain/page";
 import { captureProfile } from "@modules/scan/domain/profiles";
+import { decodeAnpecText } from "@modules/scan/domain/profiles/estatistica-anpec-symbols";
 import { withoutItemMark } from "@modules/scan/domain/profiles/anpec-marcadores";
 import { buildProposal } from "@modules/scan/domain/structure";
 
@@ -10,7 +11,7 @@ import { buildProposal } from "@modules/scan/domain/structure";
  * `book-anpec-matematica-5ed-v1` e `-respostas-v1`: o livro *Questões ANPEC: Matemática* (5ª ed., Calibre 2685, 334 páginas) tem a
  * diagramação da 5ª ed. de Estatística, mas o PDF vem com o nome das fontes embaralhado (o negrito dos títulos não é "Tahoma-Bold")
  * e a fórmula de cada item vem numa imagem empilhada sobre a do item vizinho. O fixture (`matematica-anpec-5ed.json`) traz as
- * pp. 28 (abertura do Cap. 1), 62 e 64 (abertura do Cap. 3 e a Prova de 2006), 68 (a Questão 3 com três fórmulas empilhadas),
+ * pp. 28 (abertura do Cap. 1), 280, 297 e 298 (a Questão 7 de 2012, com o item "(4)" depois de uma conta em imagem), 62 e 64 (abertura do Cap. 3 e a Prova de 2006), 68 (a Questão 3 com três fórmulas empilhadas),
  * 72 (a questão numérica 12), 328 e 329 (o Cap. 8) e 330 (o Gabarito), pelo mesmo leitor do pdf.js.
  */
 const book = captureProfile("book-anpec-matematica-5ed-v1")!;
@@ -19,6 +20,7 @@ const fixture = JSON.parse(readFileSync(resolve(__dirname, "fixtures/scan/matema
 const pagesOf = (profile = book, only: readonly number[]): PageModel[] =>
   fixture["prova"]!.filter((raw) => only.includes(raw.pageNumber)).map((raw) => buildLinesWith(profile.decodeSpanText)(raw));
 const linear = buildProposal(pagesOf(book, [62, 64, 68, 72]), book).items;
+const series = buildProposal(pagesOf(book, [280, 297, 298]), book).items;
 const finance = buildProposal(pagesOf(book, [328, 329, 330]), book).items;
 const itemsOf = (key: string) => linear.filter((item) => item.kind === "ITEM" && item.parentKey === key);
 
@@ -109,6 +111,19 @@ describe("o marcador que a visão põe na frente do item", () => {
   });
 });
 
+describe("o texto que segue a conta em imagem na linha do marcador", () => {
+  it("a linha da camada que vem depois da conta, um fio acima do marcador \"(4)\", é do item (4) e não do (3)", () => {
+    const parts = series.filter((item) => item.kind === "ITEM" && item.parentKey === "QUESTION:2012.7");
+    expect(parts.map((item) => item.key.slice(-1))).toEqual(["a", "b", "c", "d", "e"]);
+    const [d, e] = [parts[3]!, parts[4]!];
+    expect(d.text).not.toMatch(/uma série convergente/);
+    expect(e.text).toMatch(/^e\) Seja[\s\S]*uma série convergente e φ/);
+    expect(e.needsMath).toBe(true);
+    // O recorte de cada um não invade o do vizinho.
+    expect(d.regions[0]!.box.y + d.regions[0]!.box.height).toBeLessThanOrEqual(e.regions[0]!.box.y + 0.005);
+  });
+});
+
 describe("a questão numérica", () => {
   it("não tem subquestões", () => {
     const numeric = linear.find((item) => item.key === "QUESTION:2006.12")!;
@@ -131,5 +146,11 @@ describe("as resoluções", () => {
     const third = proposal.find((item) => item.key === "ANSWER:2006.3:3")!;
     expect(third.text).toMatch(/^Os itens \(0\), \(1\) e \(2\) estão resolvidos/);
     expect(third.text).toMatch(/\n\nd\) Falso\./);
+  });
+});
+
+describe("o florim da fonte do livro", () => {
+  it("o \"ƒ\" (U+0192) que a fonte usa para o f de função vira \"f\", que o pdflatex conhece", () => {
+    expect(decodeAnpecText("Tahoma", "Toda função ƒ: R → R")).toBe("Toda função f: R → R");
   });
 });
