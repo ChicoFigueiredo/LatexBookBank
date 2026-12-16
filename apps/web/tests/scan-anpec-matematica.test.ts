@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildLinesWith, type PageModel, type RawPage } from "@modules/scan/domain/page";
 import { captureProfile } from "@modules/scan/domain/profiles";
+import { withoutItemMark } from "@modules/scan/domain/profiles/anpec-marcadores";
 import { buildProposal } from "@modules/scan/domain/structure";
 
 /**
@@ -72,11 +73,39 @@ describe("os itens (0) a (4) são subquestões a) a e), nunca texto do enunciado
     expect(parts[1]!.text).toMatch(/^b\) Seja xt = 0,5xt–1 \+ 3, x0= 2/);
   });
 
-  it("o enunciado vai até a Resolução, e a visão é a fonte dele (a conta é imagem)", () => {
+  it("o enunciado da questão leva só o texto antes do primeiro item; cada item com conta em imagem é lido no recorte dele", () => {
     const question = linear.find((item) => item.key === "QUESTION:2006.3")!;
-    expect(question.text).not.toMatch(/Resolu[çc][ãa]o|Os itens \(0\)/);
+    expect(question.text.trim()).toBe("Avalie as opções:");
+    expect(question.metadata["itemsApart"]).toBe(1);
     expect(question.metadata["visionIsSource"]).toBe(1);
     expect(question.metadata["numberless"]).toBe(1);
+    const parts = itemsOf("QUESTION:2006.3");
+    expect(parts.filter((item) => item.needsMath).every((item) => item.metadata["readApart"] === 1)).toBe(true);
+    // O recorte do item "a" fica abaixo do enunciado, sem tocar o item "b".
+    const [a, b] = [parts[0]!.regions[0]!.box, parts[1]!.regions[0]!.box];
+    expect(a.y).toBeGreaterThan(question.regions[0]!.box.y + question.regions[0]!.box.height - 0.01);
+    expect(a.y + a.height).toBeLessThanOrEqual(b.y + 0.005);
+  });
+
+  it("o item só de texto fica na camada, sem visão; só o que tem conta em imagem vai", () => {
+    expect(itemsOf("QUESTION:2006.9").map((item) => item.needsMath)).toEqual([false, false, true, false, false]);
+  });
+});
+
+describe("o marcador que a visão põe na frente do item", () => {
+  it("sai o círculo, a letra e o número; a conta lida dentro do marcador continua aberta", () => {
+    expect(withoutItemMark("$\\circ$ Os autovalores de $A$ são $1$.")).toBe("Os autovalores de $A$ são $1$.");
+    expect(withoutItemMark("\\textcircled{2} Seja $x$.")).toBe("Seja $x$.");
+    expect(withoutItemMark("② Seja $x$.")).toBe("Seja $x$.");
+    expect(withoutItemMark("a) A taxa é $10\\%$.")).toBe("A taxa é $10\\%$.");
+    expect(withoutItemMark("(3) A taxa é 5.")).toBe("A taxa é 5.");
+    expect(withoutItemMark("$\\odot \\int_0^1 x\\,dx = \\tfrac12$.")).toBe("$\\int_0^1 x\\,dx = \\tfrac12$.");
+    expect(withoutItemMark("$a) \\int_0^1 x\\,dx$")).toBe("$\\int_0^1 x\\,dx$");
+  });
+
+  it("o texto sem marcador não muda", () => {
+    expect(withoutItemMark("Seja $A$ uma matriz.")).toBe("Seja $A$ uma matriz.");
+    expect(withoutItemMark("(a+b)^2 = a^2 + 2ab + b^2")).toBe("(a+b)^2 = a^2 + 2ab + b^2");
   });
 });
 

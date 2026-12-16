@@ -171,7 +171,7 @@ function zones5ed(pages: readonly PageModel[]): DocumentZone[] {
 }
 
 /** O layout de um livro da série: o assunto e as ids do perfil mudam; a tipografia é a mesma nos cinco. */
-export function anpecLayout5ed(subject: string, slug: string, options: { readonly boldFont?: RegExp; readonly splitStackedByLine?: boolean } = {}): AnpecLayout {
+export function anpecLayout5ed(subject: string, slug: string, options: { readonly boldFont?: RegExp; readonly splitStackedByLine?: boolean; readonly itemsApart?: boolean } = {}): AnpecLayout {
   const isTahomaBold = boldWith(options.boldFont ?? /Tahoma-Bold/i);
   return {
     questionsId: `book-anpec-${slug}-5ed-v1`,
@@ -199,6 +199,7 @@ export function anpecLayout5ed(subject: string, slug: string, options: { readonl
     prepare: options.splitStackedByLine === true ? equationImagesAsSymbolsWith({ splitStackedByLine: true }) : equationImagesAsSymbols,
     protectAll: true,
     reboxAfterHeading: true,
+    ...(options.itemsApart === true ? { itemsApart: true } : {}),
   };
 }
 
@@ -207,7 +208,7 @@ export function anpecLayout5ed(subject: string, slug: string, options: { readonl
  * negrito (capítulo, "PROVA DE", "Questão N", "Resolução:") está em `fwlsswe-tn0-…` e não em "Tahoma-Bold". O capítulo 8 e o 1 não têm
  * "Revisão de Conceitos"; o resto da estrutura é a mesma.
  */
-const matematica = makeAnpecProfiles(anpecLayout5ed("Matemática", "matematica", { boldFont: /fwlsswe-tn0/, splitStackedByLine: true }));
+const matematica = makeAnpecProfiles(anpecLayout5ed("Matemática", "matematica", { boldFont: /fwlsswe-tn0/, splitStackedByLine: true, itemsApart: true }));
 export const bookAnpecMatematica5edV1: CaptureProfile = matematica.book;
 export const bookAnpecMatematica5edRespostasV1: CaptureProfile = matematica.answers;
 

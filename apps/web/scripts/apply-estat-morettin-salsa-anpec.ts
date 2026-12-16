@@ -3,7 +3,7 @@
  *
  *   DATABASE_URL=file:<banco> STORAGE_ROOT=<pasta> AI_BASE_URL=… AI_VISION_MODEL=… \
  *   bun --conditions=react-server run scripts/apply-estat-morettin-salsa-anpec.ts --livro morettin|salsa|anpec|anpec5 [--respostas]
- *     [--etapa capturar|aprovar|tudo] [--paginas A-B] [--sem-visao | --ia | --contar] [--aplicar] [--cache <pasta>] [--saida <json>]
+ *     [--etapa capturar|aprovar|tudo] [--paginas A-B] [--sem-visao | --ia | --contar] [--paralelo N] [--aplicar] [--cache <pasta>] [--saida <json>]
  *
  * As publicações (PDF digital já importado do Calibre) existem no banco; o script não importa nada:
  *
@@ -109,6 +109,8 @@ const CACHE_DIR =
 const OUT = option("saida");
 const ANSWERS = flag("respostas");
 const NO_VISION = flag("sem-visao");
+/** `--paralelo N`: N leituras da visão em voo ao mesmo tempo (padrão 1). O cache e a fila do banco aguentam; a IA remota ganha tempo. */
+const PARALLEL = Math.max(1, Number(option("paralelo") ?? 1) || 1);
 const PAGES = option("paginas")?.split("-").map(Number);
 
 const DATABASE_URL = process.env["DATABASE_URL"] ?? "";
@@ -268,7 +270,7 @@ async function capture(book: Book): Promise<string> {
   }
   const started = Date.now();
   await runScan(
-    { store, storage, opener: new PdfjsDocumentReader(), sourceKey: storageKeyOfAsset, figures, math: createMathPass(recognizer, aiModel) },
+    { store, storage, opener: new PdfjsDocumentReader(), sourceKey: storageKeyOfAsset, figures, math: createMathPass(recognizer, aiModel, { concurrency: PARALLEL }) },
     run.id,
   );
   const done = await store.findRun(run.id);

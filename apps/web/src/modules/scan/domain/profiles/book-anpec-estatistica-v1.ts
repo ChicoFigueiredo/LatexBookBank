@@ -64,6 +64,11 @@ export interface AnpecLayout {
   readonly protectAll?: boolean;
   /** O recorte do item refaz-se pelas linhas depois de tirar o "Questão N"/"Resolução:" (a imagem da visão não os leva). */
   readonly reboxAfterHeading?: boolean;
+  /**
+   * A questão com itens (⓪ a ④) leva só o enunciado (até o primeiro item), e cada item é lido pela visão no recorte dele: a
+   * leitura de um item só não troca letra nem junta itens, como a da questão inteira. A aprovação monta o `enumerate` pelos ITEMs.
+   */
+  readonly itemsApart?: boolean;
 }
 
 const FRONT_LABEL = "Capa e apresentação";
@@ -235,10 +240,25 @@ function refineWith(layout: AnpecLayout, keepNotes: boolean) {
       return reboxByLines({ ...draft, lines: draft.lines.filter((line) => line.order < start) }, tools);
     });
 
-    const itemStarts = new Map<number, string>();
-    for (const draft of trimmed) if (draft.kind === "ITEM" && draft.number !== null && draft.lines[0] !== undefined) itemStarts.set(draft.lines[0].order, draft.number);
+    // `itemsApart`: o enunciado da questão acaba onde o primeiro item começa (os itens têm o recorte deles).
+    const firstItem = new Map<string, number>();
+    if (layout.itemsApart === true) {
+      for (const draft of kept) {
+        const start = draft.lines[0]?.order;
+        if (draft.kind === "ITEM" && draft.parentKey !== null && start !== undefined) firstItem.set(draft.parentKey, Math.min(firstItem.get(draft.parentKey) ?? Number.POSITIVE_INFINITY, start));
+      }
+    }
+    const stems = firstItem.size === 0 ? trimmed : trimmed.map((draft): DraftItem => {
+      const start = draft.kind === "QUESTION" ? firstItem.get(draft.key) : undefined;
+      if (start === undefined || !draft.lines.some((line) => line.order >= start)) return draft;
+      const stem = draft.lines.filter((line) => line.order < start);
+      return stem.length === 0 ? draft : reboxByLines({ ...draft, lines: stem }, tools);
+    });
 
-    const read = trimmed.flatMap((draft): DraftItem[] => {
+    const itemStarts = new Map<number, string>();
+    for (const draft of stems) if (draft.kind === "ITEM" && draft.number !== null && draft.lines[0] !== undefined) itemStarts.set(draft.lines[0].order, draft.number);
+
+    const read = stems.flatMap((draft): DraftItem[] => {
       if (draft.kind === "CONTENT") {
         const whole = relatex(draft, tools, furnitureSpan);
         return whole.needsMath ? (splitRuns(draft, tools, furnitureSpan) ?? [whole]) : [whole];
@@ -252,7 +272,9 @@ function refineWith(layout: AnpecLayout, keepNotes: boolean) {
         const read = reboxed && relatexed.latex !== null && relatexed.latex !== undefined ? { ...relatexed, latex: lettersOutOfMath(relatexed.latex) } : relatexed;
         // Sem o "Questão N" no recorte, a leitura da visão não abre com o número: a trava do número não vale (`numberless`). A equação é
         // imagem, que a camada não lê: a visão é a fonte e a conferência com a camada não a troca pelo texto sem equação (`visionIsSource`).
-        return [reboxed ? { ...read, metadata: { ...read.metadata, visionIsSource: 1, ...(draft.kind === "QUESTION" ? { numberless: 1 } : {}) } } : read];
+        // `itemsApart`: a questão diz que os itens vêm à parte, e cada item com conta em imagem é lido sozinho (`readApart`).
+        const apart = layout.itemsApart === true ? (draft.kind === "ITEM" ? { readApart: 1 } : firstItem.has(draft.key) ? { itemsApart: 1 } : {}) : {};
+        return [reboxed ? { ...read, metadata: { ...read.metadata, visionIsSource: 1, ...apart, ...(draft.kind === "QUESTION" ? { numberless: 1 } : {}) } } : read];
       }
       // O título do capítulo, da revisão e da prova não vai à visão: o rótulo e o título já são o texto.
       if (draft.kind === "CHAPTER") return [{ ...draft, needsMath: false, title: draft.text.replace(/^\d+\s*/, "").replace(/\s+/g, " ").trim() || draft.title }];
