@@ -34,7 +34,10 @@ if (!PUBLICATION) throw new Error("Informe --publicacao <id> (ou `publicacao` na
 mkdirSync(OUT, { recursive: true });
 
 type Gabarito = Record<string, Record<string, { tipo: string; valores: string[]; anuladas: number[] }>>;
-const gabarito = (JSON.parse(readFileSync(GABARITO, "utf8")) as { gabarito: Gabarito }).gabarito;
+const gabaritoFile = JSON.parse(readFileSync(GABARITO, "utf8")) as { gabarito: Gabarito; sem_gabarito?: boolean };
+const gabarito = gabaritoFile.gabarito;
+// 1990–1992: a ANPEC não divulgou gabarito. Todas as Respostas ficam vazias (ADR 0025: nada se deduz) e os itens valem pelo impresso.
+const semGabarito = gabaritoFile.sem_gabarito === true;
 
 const nodes = await prisma.documentNode.findMany({
   where: { publicationId: PUBLICATION, deletedAt: null },
@@ -119,7 +122,13 @@ for (const chapter of children(null).filter((node) => node.kind === "CHAPTER")) 
     }
     if (node.question.nickname !== `ANPEC:${ANO}:${gSlug}:${node.originalLabel}` && !inDiscursive) problems.push(`${gSlug} Q${node.originalLabel}: chave ${node.question.nickname}`);
     // Conferência com o gabarito
-    if (gKey !== undefined && gKey !== null) {
+    if (semGabarito && !inDiscursive) {
+      if (node.question.answerLatex !== "") problems.push(`${gSlug} Q${node.originalLabel}: Resposta ${node.question.answerLatex} num ano sem gabarito`);
+      items.forEach((item, index) => {
+        if (item.question!.answerLatex !== "") problems.push(`${gSlug} Q${node.originalLabel} (${index}): Resposta ${item.question!.answerLatex} num ano sem gabarito`);
+        if (item.originalLabel !== `(${index})`) problems.push(`${gSlug} Q${node.originalLabel}: rótulo ${item.originalLabel}`);
+      });
+    } else if (gKey !== undefined && gKey !== null) {
       if (gKey.tipo === "numerica") {
         const want = gKey.anuladas.includes(0) ? "Anulado" : gKey.valores[0];
         if (items.length > 0 || node.question.answerLatex !== want) problems.push(`${gSlug} Q${node.originalLabel}: numérica ${node.question.answerLatex} ≠ ${want}`);
@@ -159,5 +168,5 @@ for (const chapter of children(null).filter((node) => node.kind === "CHAPTER")) 
   rows.push(`${chapter.title}: ${questions} questões, ${subs} subquestões, ${numerics} sem filhas, ${answered} respostas, ${annulled} anuladas`);
 }
 console.log(rows.join("\n"));
-console.log(problems.length === 0 ? "CONFERÊNCIA OK: todas as Respostas batem com o gabarito" : `PROBLEMAS (${problems.length}):\n${problems.join("\n")}`);
+console.log(problems.length === 0 ? (semGabarito ? "CONFERÊNCIA OK: ano sem gabarito, todas as Respostas vazias" : "CONFERÊNCIA OK: todas as Respostas batem com o gabarito") : `PROBLEMAS (${problems.length}):\n${problems.join("\n")}`);
 process.exit(problems.length === 0 ? 0 : 1);
