@@ -34,7 +34,7 @@ if (!PUBLICATION) throw new Error("Informe --publicacao <id> (ou `publicacao` na
 mkdirSync(OUT, { recursive: true });
 
 type Gabarito = Record<string, Record<string, { tipo: string; valores: string[]; anuladas: number[] }>>;
-// Exame sem gabarito (1990): `semGabarito` na transcrição dispensa o arquivo e a conferência das Respostas
+// 1990–1992: a ANPEC não divulgou gabarito. `semGabarito` na transcrição dispensa o arquivo; as Respostas ficam vazias (ADR 0025: nada se deduz) e os itens valem pelo impresso.
 const SEM_GABARITO = (JSON.parse(readFileSync(TRANSCRICAO, "utf8")) as { semGabarito?: boolean }).semGabarito === true;
 const gabarito = SEM_GABARITO ? {} : (JSON.parse(readFileSync(GABARITO, "utf8")) as { gabarito: Gabarito }).gabarito;
 
@@ -121,20 +121,26 @@ for (const chapter of children(null).filter((node) => node.kind === "CHAPTER")) 
     }
     if (node.question.nickname !== `ANPEC:${ANO}:${gSlug}:${node.originalLabel}` && !inDiscursive) problems.push(`${gSlug} Q${node.originalLabel}: chave ${node.question.nickname}`);
     // Conferência com o gabarito
-    if (gKey !== undefined && gKey !== null) {
+    if (SEM_GABARITO && !inDiscursive) {
+      if (node.question.answerLatex !== "") problems.push(`${gSlug} Q${node.originalLabel}: Resposta ${node.question.answerLatex} num ano sem gabarito`);
+      items.forEach((item, index) => {
+        if (item.question!.answerLatex !== "") problems.push(`${gSlug} Q${node.originalLabel} (${index}): Resposta ${item.question!.answerLatex} num ano sem gabarito`);
+        if (item.originalLabel !== `(${index})`) problems.push(`${gSlug} Q${node.originalLabel}: rótulo ${item.originalLabel}`);
+      });
+    } else if (gKey !== undefined && gKey !== null) {
       if (gKey.tipo === "numerica") {
         const want = gKey.anuladas.includes(0) ? "Anulado" : gKey.valores[0];
         if (items.length > 0 || node.question.answerLatex !== want) problems.push(`${gSlug} Q${node.originalLabel}: numérica ${node.question.answerLatex} ≠ ${want}`);
       } else {
-        // O gabarito diz quantos itens a questão tem (2000: algumas só têm 3 ou 4; 1998: até 6)
-        if (items.length !== gKey.valores.length) problems.push(`${gSlug} Q${node.originalLabel}: ${items.length} subquestões, o gabarito tem ${gKey.valores.length}`);
+        // O gabarito diz quantos itens a questão tem (2000: 3 ou 4; 1998: de 3 a 6)
+        if (items.length !== gKey.valores.length) problems.push(`${gSlug} Q${node.originalLabel}: ${items.length} subquestões (gabarito: ${gKey.valores.length})`);
         items.forEach((item, index) => {
           const want = gKey.anuladas.includes(index) ? "Anulado" : gKey.valores[index];
           if (item.question!.answerLatex !== want) problems.push(`${gSlug} Q${node.originalLabel} (${index}): ${item.question!.answerLatex} ≠ ${want}`);
           if (item.originalLabel !== `(${index})`) problems.push(`${gSlug} Q${node.originalLabel}: rótulo ${item.originalLabel}`);
         });
       }
-    } else if (!inDiscursive && !SEM_GABARITO) {
+    } else if (!inDiscursive) {
       problems.push(`${gSlug} Q${node.originalLabel}: sem linha no gabarito`);
     }
     pieces.push(body.join("\n"));
@@ -161,5 +167,5 @@ for (const chapter of children(null).filter((node) => node.kind === "CHAPTER")) 
   rows.push(`${chapter.title}: ${questions} questões, ${subs} subquestões, ${numerics} sem filhas, ${answered} respostas, ${annulled} anuladas`);
 }
 console.log(rows.join("\n"));
-console.log(problems.length === 0 ? (SEM_GABARITO ? "CONFERÊNCIA OK: exame sem gabarito, nenhuma Resposta a conferir" : "CONFERÊNCIA OK: todas as Respostas batem com o gabarito") : `PROBLEMAS (${problems.length}):\n${problems.join("\n")}`);
+console.log(problems.length === 0 ? (SEM_GABARITO ? "CONFERÊNCIA OK: ano sem gabarito, todas as Respostas vazias" : "CONFERÊNCIA OK: todas as Respostas batem com o gabarito") : `PROBLEMAS (${problems.length}):\n${problems.join("\n")}`);
 process.exit(problems.length === 0 ? 0 : 1);
