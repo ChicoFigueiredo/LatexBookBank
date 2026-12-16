@@ -261,7 +261,8 @@ describe.skipIf(YEARS.length === 0).each(YEARS)("transcrição do Exame ANPEC %s
     for (const cap of real.capitulos) {
       const groups = new Map<string, number>();
       for (const q of cap.questoes.filter((q) => q.tipo !== "discursiva")) groups.set(q.secao ?? "", (groups.get(q.secao ?? "") ?? 0) + 1);
-      expect([...groups.values()].every((n) => n === PER_PROVA)).toBe(true);
+      // Economia Brasileira tem 10 objetivas em alguns anos (2001), 15 nos demais.
+      expect([...groups.values()].every((n) => (cap.slug === "economia-brasileira" ? [10, 15].includes(n) : n === PER_PROVA))).toBe(true);
       expect(groups.size).toBe(cap.slug === "estatistica" && year === "2022" ? 2 : 1);
       for (const q of cap.questoes) {
         if (q.tipo === "vf") expect(q.itens.map((i) => i.resposta).every((r) => ["V", "F", "Anulado"].includes(r))).toBe(true);
