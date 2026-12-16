@@ -124,6 +124,7 @@ for (const chapter of children(null).filter((node) => node.kind === "CHAPTER")) 
         const want = gKey.anuladas.includes(0) ? "Anulado" : gKey.valores[0];
         if (items.length > 0 || node.question.answerLatex !== want) problems.push(`${gSlug} Q${node.originalLabel}: numérica ${node.question.answerLatex} ≠ ${want}`);
       } else {
+        // O gabarito diz quantos itens a questão tem (2000: 3 ou 4; 1998: de 3 a 6)
         if (items.length !== gKey.valores.length) problems.push(`${gSlug} Q${node.originalLabel}: ${items.length} subquestões (gabarito: ${gKey.valores.length})`);
         items.forEach((item, index) => {
           const want = gKey.anuladas.includes(index) ? "Anulado" : gKey.valores[index];
