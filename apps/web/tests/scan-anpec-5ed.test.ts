@@ -3,6 +3,11 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildLinesWith, type PageModel, type RawPage } from "@modules/scan/domain/page";
 import { captureProfile } from "@modules/scan/domain/profiles";
+import { lettersFromItems } from "@modules/scan/domain/profiles/anpec-marcadores";
+import { lettersOfMarks } from "@modules/scan/domain/profiles/book-anpec-estatistica-v1";
+import { recognizeItem } from "@modules/scan/application/math-recognition";
+import type { OpenedPdf } from "@modules/scan/application/pdf-document";
+import type { MathRecognitionProvider } from "@/shared/ports/math-recognition";
 import { buildProposal } from "@modules/scan/domain/structure";
 
 /**
@@ -49,6 +54,29 @@ describe("a estrutura", () => {
   });
 });
 
+describe("a leitura da visão é a fonte do enunciado", () => {
+  it("a questão e os itens pedem `visionIsSource`, e a questão também `numberless` (o recorte não leva o \"Questão N\")", () => {
+    const question = exam2008.find((item) => item.key === "QUESTION:2008.1")!;
+    expect(question.metadata["visionIsSource"]).toBe(1);
+    expect(question.metadata["numberless"]).toBe(1);
+    const part = exam2008.find((item) => item.key === "QUESTION:2008.1.a")!;
+    expect(part.metadata["visionIsSource"]).toBe(1);
+    expect(part.metadata["numberless"]).toBeUndefined();
+  });
+
+  it("o reconhecimento não troca a leitura pelo texto da camada quando a visão é a fonte (a equação é imagem)", async () => {
+    const lines = [{ y0: 0.1, y1: 0.12, x0: 0.1, x1: 0.6, text: "A distribuicao marginal de X e e ;" }];
+    const read = "$\\circ$ A distribuição marginal de $X$ é $\\Pr[X = 1] = \\frac{1}{3}$ e $\\Pr[X = 2] = \\frac{2}{3}$;";
+    const recognizer = { id: "fake", recognize: async () => ({ latex: read, confidence: null, alternatives: [], providerId: "fake", model: "m", durationMs: 1, recognizedAt: "" }) } as unknown as MathRecognitionProvider;
+    const pdf = { renderRegion: async () => new Uint8Array([1]) } as unknown as OpenedPdf;
+    const item = { regions: [{ pageNumber: 5, box: { x: 0.05, y: 0.05, width: 0.9, height: 0.2 }, role: "PRIMARY" }] } as never;
+    const withLayer = await recognizeItem(recognizer, pdf, item, () => new Date(0), [], async () => lines);
+    expect(withLayer.latex).not.toContain("frac");
+    const asSource = await recognizeItem(recognizer, pdf, item, () => new Date(0), [], async () => lines, undefined, 300, true);
+    expect(asSource.latex).toContain("\\frac{1}{3}");
+  });
+});
+
 describe("a conta em imagem", () => {
   it("a imagem pequena vira um trecho ilegível na linha dela, e o item vai à visão (a figura não a toma)", () => {
     const thirteen = items.find((item) => item.key === "QUESTION:2006.13")!;
@@ -84,5 +112,65 @@ describe("as resoluções", () => {
     expect(proposal.map((item) => item.key)).toEqual(["ANSWER:2008.1:1", "ANSWER:2008.1:8"]);
     expect(proposal[0]!.text).toMatch(/^a\) Verdadeira\./);
     expect(proposal[0]!.text).toMatch(/\n\nb\) Falsa\./);
+  });
+});
+
+describe("os marcadores dos itens na leitura da visão", () => {
+  it("o Ⓞ lido como $\\circ$ e os ①–④ (glifo ou \\textcircled) abrem pela letra", () => {
+    const read = "Julgue:\n\n$\\circ$ Primeiro.\n\n① Segundo.\n\n\\textcircled{2} Terceiro.\n\n③ Quarto.\n\n④ Quinto.";
+    expect(lettersOfMarks(read)).toBe("Julgue:\n\na) Primeiro.\n\nb) Segundo.\n\nc) Terceiro.\n\nd) Quarto.\n\ne) Quinto.");
+  });
+
+  it("a lista \\item que fecha o enunciado vira a) … e); o círculo no meio da frase fica", () => {
+    const list = "Considere:\n\\begin{itemize}\n\\item um\n\\item dois\n\\item três\n\\end{itemize}";
+    expect(lettersOfMarks(list)).toBe("Considere:\n\na) um\n\nb) dois\n\nc) três");
+    expect(lettersOfMarks("A temperatura é $20^\\circ$ C.")).toBe("A temperatura é $20^\\circ$ C.");
+  });
+
+  it("o marcador no meio da linha abre parágrafo, e o \"a) [○]\" repetido deixa só a letra", () => {
+    expect(lettersOfMarks("Julgue: Ⓞ Primeiro. ① Segundo.")).toBe("Julgue:\n\na) Primeiro.\n\nb) Segundo.");
+    expect(lettersOfMarks("Podemos afirmar:\n\na) [○] Primeiro;\n\nb) [①] Segundo;")).toBe("Podemos afirmar:\n\na) Primeiro;\n\nb) Segundo;");
+  });
+
+  it("o mesmo círculo nos cinco itens vale a letra seguinte, e a letra entre $ volta a ser letra", () => {
+    const same = "Julgue:\n\n$\\circ$ Um.\n\n$\\circ$ Dois.\n\n$\\circ$ Três.";
+    expect(lettersOfMarks(same)).toBe("Julgue:\n\na) Um.\n\nb) Dois.\n\nc) Três.");
+    expect(lettersOfMarks("a) Um.\n\n$b)$ Dois.\n\nc) Três.")).toBe("a) Um.\n\nb) Dois.\n\nc) Três.");
+    expect(lettersOfMarks("Ⓞ Um. ③ Quatro.")).toBe("a) Um.\n\nd) Quatro.");
+  });
+
+  it("por pedaço (positional: false) só o marcador com dígito vira letra; o círculo repetido espera a leitura inteira", () => {
+    const chunk = "$\\circ$ Um;\n\n② Três;";
+    expect(lettersOfMarks(chunk, false)).toBe("$\\circ$ Um;\n\nc) Três;");
+    // Na leitura inteira, a letra que já está no texto conta: o círculo depois do "b)" é o "c)".
+    expect(lettersOfMarks("$\\circ$ Um;\n\nb) Dois;\n\n$\\circ$ Três;")).toBe("a) Um;\n\nb) Dois;\n\nc) Três;");
+  });
+
+  it("a linha inteira em matemática com a letra dentro ($a) E(X) = 0$) volta a abrir pela letra", () => {
+    expect(lettersOfMarks("Julgue:\n\n$a) E(X) = 0$\n\n$b)$ Se $Y = cX,$ então $E(Y) = 0.$")).toBe("Julgue:\n\na) $E(X) = 0$\n\nb) Se $Y = cX,$ então $E(Y) = 0.$");
+  });
+
+  it("o círculo que abre a leitura (início do texto, sem linha antes) também vira a)", () => {
+    expect(lettersOfMarks("$\\circ$ Primeiro;\n\n① Segundo;")).toBe("a) Primeiro;\n\nb) Segundo;");
+  });
+
+  it("o \\item[○] / \\item[①] da lista leva a letra do marcador", () => {
+    const list = "Podemos afirmar:\n\\begin{itemize}\n  \\item[○] Um;\n  \\item[①] Dois;\n  \\item[③] Quatro;\n\\end{itemize}";
+    expect(lettersOfMarks(list)).toBe("Podemos afirmar:\n\na) Um;\n\nb) Dois;\n\nd) Quatro;");
+  });
+});
+
+describe("a visão que perdeu o marcador dos itens", () => {
+  it("os ITEMs do perfil dizem qual parágrafo é cada item, e ele ganha a letra", () => {
+    const read = "Considere a função:\n\n$f(x) = kxy$\n\n$\\text{Para que } f(x) \\text{ satisfaça as propriedades de uma densidade, } k = 6.$\n\n$\\text{A densidade marginal de } Y \\text{ é dada por } 3y^2.$";
+    const items = ["a) Para que f(x) satisfaça as propriedades de uma densidade, k = 6.", "b) A densidade marginal de Y é dada por 3y^2."];
+    const out = lettersFromItems(read, items);
+    expect(out).toContain("\n\na) $\\text{Para que }");
+    expect(out).toContain("\n\nb) $\\text{A densidade marginal");
+    expect(out.startsWith("Considere a função:\n\n$f(x) = kxy$")).toBe(true);
+  });
+
+  it("sem achar todos os itens a leitura fica como veio", () => {
+    expect(lettersFromItems("Um texto qualquer.\n\nOutro.", ["a) Isto não está aqui.", "b) Nem isto."])).toBe("Um texto qualquer.\n\nOutro.");
   });
 });

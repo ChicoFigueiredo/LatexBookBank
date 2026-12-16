@@ -4,6 +4,7 @@ import type { PageModel, TextSpan } from "../page";
 import type { ScanKind } from "../proposal";
 import { buildProposal } from "../structure";
 import { letterIndex } from "../text";
+import { lettersOfMarks, lettersOutOfMath } from "./anpec-marcadores";
 import { decodeAnpecText } from "./estatistica-anpec-symbols";
 import { restampKeys } from "./estatistica-keys";
 import { pageTools, reboxByLines, relatex, splitRuns } from "./estatistica-kit";
@@ -245,7 +246,13 @@ function refineWith(layout: AnpecLayout, keepNotes: boolean) {
       if (draft.kind === "QUESTION" || draft.kind === "ITEM" || draft.kind === "NOTE") {
         const stripped = withoutHeading(letterStatement(letterItem(draft), itemStarts));
         // O recorte que vai à visão não leva o "Questão N" nem o "Resolução:": o rótulo vai em `originalLabel`.
-        return [relatex(layout.reboxAfterHeading === true && stripped !== draft ? reboxByLines(stripped, tools) : stripped, tools, furnitureSpan)];
+        const reboxed = layout.reboxAfterHeading === true;
+        const relatexed = relatex(reboxed ? reboxByLines(stripped, tools) : stripped, tools, furnitureSpan);
+        // A linha de conta com a letra do item dentro do `$…$` ("$a) E(X)$") não abre pela letra para o divisor de subquestões.
+        const read = reboxed && relatexed.latex !== null && relatexed.latex !== undefined ? { ...relatexed, latex: lettersOutOfMath(relatexed.latex) } : relatexed;
+        // Sem o "Questão N" no recorte, a leitura da visão não abre com o número: a trava do número não vale (`numberless`). A equação é
+        // imagem, que a camada não lê: a visão é a fonte e a conferência com a camada não a troca pelo texto sem equação (`visionIsSource`).
+        return [reboxed ? { ...read, metadata: { ...read.metadata, visionIsSource: 1, ...(draft.kind === "QUESTION" ? { numberless: 1 } : {}) } } : read];
       }
       // O título do capítulo, da revisão e da prova não vai à visão: o rótulo e o título já são o texto.
       if (draft.kind === "CHAPTER") return [{ ...draft, needsMath: false, title: draft.text.replace(/^\d+\s*/, "").replace(/\s+/g, " ").trim() || draft.title }];
@@ -437,3 +444,5 @@ const LAYOUT_2ED: AnpecLayout = {
 const second = makeAnpecProfiles(LAYOUT_2ED);
 export const bookAnpecEstatisticaV1: CaptureProfile = second.book;
 export const bookAnpecEstatisticaRespostasV1: CaptureProfile = second.answers;
+
+export { lettersOfMarks };

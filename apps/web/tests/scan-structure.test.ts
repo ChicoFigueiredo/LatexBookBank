@@ -50,6 +50,8 @@ describe("registro de perfis", () => {
       "book-alglin-friedberg-respostas-v1@1",
       "book-alglin-friedberg-v1@1",
       "book-alglin-meyer-v1@1",
+      "book-anpec-estatistica-5ed-respostas-v1@1",
+      "book-anpec-estatistica-5ed-v1@1",
       "book-anpec-estatistica-respostas-v1@1",
       "book-anpec-estatistica-v1@1",
       "book-anton-alglin-respostas-v1@1",

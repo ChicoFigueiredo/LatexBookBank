@@ -35,7 +35,7 @@ import { VisionMathRecognizer } from "@modules/recognition/infrastructure/vision
 import { approveScan } from "@modules/scan/application/approve-scan";
 import { createFigurePass } from "@modules/scan/application/figure-pass";
 import { createMathPass } from "@modules/scan/application/math-recognition";
-import { lettersOfResolution } from "@modules/scan/domain/profiles/book-anpec-estatistica-v1";
+import { lettersOfMarks, lettersOfResolution } from "@modules/scan/domain/profiles/book-anpec-estatistica-v1";
 import { reviewScan } from "@modules/scan/application/review-scan";
 import { runScan } from "@modules/scan/application/run-scan";
 import { startScan } from "@modules/scan/application/start-scan";
@@ -213,22 +213,13 @@ const cached = cachedRecognizer(visionProvider === null ? null : new VisionMathR
  * - o enunciado traz os itens com a marca do livro (⓪ a ④, que a visão escreve `$\odot$`, `$\textcircled{1}$`…): ela
  *   vira a letra ("a)" a "e)"), que é a marca que o divisor de subquestões reconhece.
  */
-const LETTERS = ["a", "b", "c", "d", "e"];
-const ITEM_MARK = /(^|\n)[ \t]*(?:\$?\\(?:odot|bigcirc|circledcirc)\$?|\$?\\textcircled\{([0-4])\}\$?|\$?\\mathcircled\{([0-4])\}\$?|([◎⊙⓪①②③④]))[ \t]*/gu;
-const CIRCLED = "⓪①②③④";
-const lettersOfMarks = (latex: string): string =>
-  latex.replace(ITEM_MARK, (_all, before: string, textcircled?: string, mathcircled?: string, glyph?: string) => {
-    const digit = textcircled ?? mathcircled ?? (glyph !== undefined && CIRCLED.includes(glyph) ? String(CIRCLED.indexOf(glyph)) : "0");
-    return `${before}${LETTERS[Number(digit)]!}) `;
-  });
-
 const recognizer: MathRecognitionProvider =
   BOOK.startsWith("anpec")
     ? {
         id: cached.id,
         recognize: async (request) => {
           const result = await cached.recognize(request);
-          return { ...result, latex: ANSWERS ? lettersOfResolution(result.latex) : lettersOfMarks(result.latex) };
+          return { ...result, latex: ANSWERS ? lettersOfResolution(result.latex) : lettersOfMarks(result.latex, false) };
         },
       }
     : cached;
