@@ -25,6 +25,10 @@ describe("latexProblem", () => {
     expect(latexProblem("A \\succsim B")).toMatch(/succsim/);
   });
 
+  it("aceita \\medskip, \\smallskip e \\bigskip (espaço vertical válido em modo texto)", () => {
+    expect(latexProblem("Primeiro parágrafo.\n\\medskip\nSegundo.\n\\smallskip\nTerceiro.\n\\bigskip\nQuarto.")).toBeNull();
+  });
+
   it("lê o \\\\ como quebra de linha: \\\\pessoas, \\\\( e \\\\[1ex] não são comando nem abertura de matemática", () => {
     expect(latexProblem("\\begin{tabular}{c}Moram com\\\\pessoas do grupo\\\\(de risco)\\end{tabular}")).toBeNull();
     expect(latexProblem("\\[\nf(x) = \\begin{cases} 1, & x > 0 \\\\[1ex] 0, & \\text{c.c.} \\end{cases}\n\\]")).toBeNull();
