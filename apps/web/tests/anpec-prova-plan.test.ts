@@ -261,6 +261,11 @@ describe.skipIf(YEARS.length === 0).each(YEARS)("transcrição do Exame ANPEC %s
     for (const cap of real.capitulos) {
       const groups = new Map<string, number>();
       for (const q of cap.questoes.filter((q) => q.tipo !== "discursiva")) groups.set(q.secao ?? "", (groups.get(q.secao ?? "") ?? 0) + 1);
+      // 1995: a prova de Economia Brasileira só teve a parte dissertativa (cinco temas, sem objetiva)
+      if (cap.slug === "economia-brasileira" && groups.size === 0) {
+        expect(cap.questoes.length).toBeGreaterThan(0);
+        continue;
+      }
       expect([...groups.values()].every((n) => n === PER_PROVA)).toBe(true);
       expect(groups.size).toBe(cap.slug === "estatistica" && year === "2022" ? 2 : 1);
       for (const q of cap.questoes) {
