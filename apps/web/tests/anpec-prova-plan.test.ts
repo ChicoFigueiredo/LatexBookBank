@@ -63,6 +63,17 @@ const FIXTURE: Transcricao = {
         { numero: 1, secao: "discursiva", prova: "economia-brasileira-discursiva", chave: "ANPEC:2027:economia-brasileira-discursiva:1", paginas: [51], tipo: "discursiva", enunciado: "Disserte.", itens: [], resposta: "", tags: [] },
       ],
     },
+    {
+      ordem: 3,
+      prova: "Estatística",
+      slug: "estatistica",
+      paginas: [18, 52],
+      anexos: [],
+      questoes: [
+        { numero: 1, secao: "prova-a", prova: "estatistica", chave: "ANPEC:2027:estatistica:1", paginas: [20], tipo: "vf", enunciado: "Julgue:", itens: [item(0, "V"), item(1, "V"), item(2, "F"), item(3, "F"), item(4, "V")], resposta: "", tags: [] },
+        { numero: 1, secao: "prova-b", prova: "estatistica-b", chave: "ANPEC:2027:estatistica-b:1", paginas: [37], tipo: "numerica", enunciado: "Encontre w.", itens: [], resposta: "25", tags: [] },
+      ],
+    },
   ],
 };
 
@@ -72,12 +83,26 @@ describe("planAnpecProva (ADR 0025)", () => {
 
   it("cria um capítulo por prova, na ordem, e as seções da Economia Brasileira", () => {
     const chapters = plan.filter((node) => node.kind === "CHAPTER").map((node) => node.title);
-    expect(chapters).toEqual(["Macroeconomia", "Economia Brasileira"]);
+    expect(chapters).toEqual(["Macroeconomia", "Economia Brasileira", "Estatística"]);
     const sections = plan.filter((node) => node.kind === "SECTION").map((node) => [node.parent, node.title]);
     expect(sections).toEqual([
       ["cap:economia-brasileira", "Prova objetiva"],
       ["cap:economia-brasileira", "Prova discursiva"],
+      ["cap:estatistica", "Prova A"],
+      ["cap:estatistica", "Prova B"],
     ]);
+  });
+
+  it("põe a prova B de Estatística (2022) numa seção própria, com a chave estatistica-b, sem colidir com a prova A", () => {
+    const a = byRef("q:ANPEC:2027:estatistica:1");
+    const b = byRef("q:ANPEC:2027:estatistica-b:1");
+    expect(a.parent).toBe("cap:estatistica:prova-a");
+    expect(b.parent).toBe("cap:estatistica:prova-b");
+    expect(b.question?.nickname).toBe("ANPEC:2027:estatistica-b:1");
+    expect(b.question?.answerLatex).toBe("25");
+    expect(plan.filter((node) => node.parent === b.ref)).toEqual([]);
+    expect(plan.filter((node) => node.parent === a.ref).map((node) => node.chave)).toHaveLength(5);
+    expect(new Set(plan.map((node) => node.ref)).size).toBe(plan.length);
   });
 
   it("faz de cada item uma subquestão livre com a Resposta do gabarito e o rótulo original", () => {
@@ -135,17 +160,28 @@ const YEARS = existsSync(ROOT)
 describe.skipIf(YEARS.length === 0).each(YEARS)("transcrição do Exame ANPEC %s", (year) => {
   const real = JSON.parse(readFileSync(path.join(ROOT, year, "transcricao.json"), "utf8")) as Transcricao;
 
-  it("é do ano certo e tem as cinco provas na ordem oficial, 10 questões objetivas cada, e nenhuma resposta vazia nas objetivas", () => {
+  // As provas remotas de 2021 a 2023 tiveram 15 questões cada (a de Estatística de 2022 ainda trouxe a prova B, como seção do capítulo); as demais, 10.
+  const PER_PROVA = ["2021", "2022", "2023"].includes(year) ? 15 : 10;
+
+  it("é do ano certo e tem as cinco provas na ordem oficial, o número de questões objetivas de cada uma, e nenhuma resposta vazia nas objetivas", () => {
     expect(String(real.ano)).toBe(year);
     expect(real.capitulos.map((c) => c.prova)).toEqual(["Macroeconomia", "Estatística", "Economia Brasileira", "Matemática", "Microeconomia"]);
     for (const row of countProvas(real)) expect(row.semResposta).toBe(0);
     for (const cap of real.capitulos) {
-      expect(cap.questoes.filter((q) => q.tipo !== "discursiva")).toHaveLength(10);
+      const groups = new Map<string, number>();
+      for (const q of cap.questoes.filter((q) => q.tipo !== "discursiva")) groups.set(q.secao ?? "", (groups.get(q.secao ?? "") ?? 0) + 1);
+      expect([...groups.values()].every((n) => n === PER_PROVA)).toBe(true);
+      expect(groups.size).toBe(cap.slug === "estatistica" && year === "2022" ? 2 : 1);
       for (const q of cap.questoes) {
         if (q.tipo === "vf") expect(q.itens.map((i) => i.resposta).every((r) => ["V", "F", "Anulado"].includes(r))).toBe(true);
         if (q.tipo === "numerica") expect(q.resposta).toMatch(/^(\d\d|Anulado)$/);
       }
     }
+  });
+
+  it("não repete a chave de nenhuma questão nem subquestão", () => {
+    const keys = real.capitulos.flatMap((c) => c.questoes.flatMap((q) => [q.chave, ...q.itens.map((i) => `${q.chave}:${i.indice}`)]));
+    expect(new Set(keys).size).toBe(keys.length);
   });
 
   it("não deixa `\\fbox{?}` nem LaTeX com problema óbvio", () => {

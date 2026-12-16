@@ -8,7 +8,8 @@
  * repetem a numeração 1–10, o que a casaria por número com a questão errada. Aqui a regra é explícita e fica testada.
  *
  * - cada prova é um capítulo, na ordem oficial; a de Economia Brasileira tem as seções "Prova objetiva" e "Prova
- *   discursiva"; a tabela de apoio (a t de Student da Estatística) é uma seção de fim de capítulo;
+ *   discursiva"; a de Estatística de 2022 tem as seções "Prova A" e "Prova B" (a prova de reserva, com gabarito próprio e
+ *   chave `estatistica-b`); a tabela de apoio (a t de Student da Estatística) é uma seção de fim de capítulo;
  * - a questão-pai guarda o enunciado comum; o item `k` é a subquestão `a`–`e`, rótulo original `(k)`, `boundToParent`
  *   falso, com `board`, `year`, as tags (matéria, "ANPEC <ano>", `anulada`) e a chave em `nickname`;
  * - a chave é `ANPEC:<ano>:<prova>:<questão>` no pai e `…:<item>` na subquestão (ADR 0025).
@@ -26,7 +27,8 @@ export interface TranscricaoItem {
 
 export interface TranscricaoQuestao {
   readonly numero: number;
-  readonly secao: "objetiva" | "discursiva" | null;
+  /** `prova-a` e `prova-b` só existem em Estatística 2022; as duas provas repetem a numeração 1–15. */
+  readonly secao: "objetiva" | "discursiva" | "prova-a" | "prova-b" | null;
   readonly prova: string;
   readonly chave: string;
   readonly paginas: readonly number[];
@@ -97,6 +99,13 @@ export interface PlannedAnpecNode {
   readonly anchors: readonly PageBox[];
 }
 
+const SECTION_TITLES: Readonly<Record<"objetiva" | "discursiva" | "prova-a" | "prova-b", string>> = {
+  objetiva: "Prova objetiva",
+  discursiva: "Prova discursiva",
+  "prova-a": "Prova A",
+  "prova-b": "Prova B",
+};
+
 /** O texto da página inteira, quando a região não foi medida. */
 const WHOLE_PAGE = (pageNumber: number): PageBox => ({ pageNumber, x: 0.05, y: 0.04, width: 0.9, height: 0.9 });
 
@@ -139,7 +148,7 @@ export function planAnpecProva(transcricao: Transcricao, options: PlanOptions = 
         ref,
         parent: chapterRef,
         kind: "SECTION",
-        title: secao === "objetiva" ? "Prova objetiva" : "Prova discursiva",
+        title: SECTION_TITLES[secao],
         originalLabel: null,
         bodyLatex: null,
         question: null,

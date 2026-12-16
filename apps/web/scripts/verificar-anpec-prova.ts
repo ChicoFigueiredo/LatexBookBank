@@ -84,8 +84,11 @@ for (const chapter of children(null).filter((node) => node.kind === "CHAPTER")) 
     if (node.kind !== "QUESTION" || node.question === null) continue;
     questions++;
     const items = children(node.id).filter((child) => child.question !== null);
-    const inDiscursive = nodes.find((n) => n.id === node.parentId)?.title === "Prova discursiva";
-    const gKey = inDiscursive ? null : gabarito[slug]?.[node.originalLabel ?? ""];
+    const sectionTitle = nodes.find((n) => n.id === node.parentId)?.title;
+    const inDiscursive = sectionTitle === "Prova discursiva";
+    // Estatística 2022: a seção "Prova B" tem gabarito próprio (`estatistica-b`) e a mesma numeração da prova A
+    const gSlug = sectionTitle === "Prova B" ? `${slug}-b` : slug;
+    const gKey = inDiscursive ? null : gabarito[gSlug]?.[node.originalLabel ?? ""];
     const body: string[] = [`\\paragraph{Questão ${node.originalLabel}} {\\small\\texttt{${(node.question.nickname ?? "").replace(/_/g, "\\_")}}}`, node.question.statementLatex];
     if (items.length > 0) {
       body.push("\\begin{enumerate}[label={\\textbf{(\\arabic*)}},start=0]");
@@ -105,21 +108,22 @@ for (const chapter of children(null).filter((node) => node.kind === "CHAPTER")) 
       if (node.question.answerLatex === "Anulado") annulled++;
       body.push(`\\hfill\\textbf{[Resposta: ${node.question.answerLatex}]}`);
     }
+    if (node.question.nickname !== `ANPEC:${ANO}:${gSlug}:${node.originalLabel}` && !inDiscursive) problems.push(`${gSlug} Q${node.originalLabel}: chave ${node.question.nickname}`);
     // Conferência com o gabarito
     if (gKey !== undefined && gKey !== null) {
       if (gKey.tipo === "numerica") {
         const want = gKey.anuladas.includes(0) ? "Anulado" : gKey.valores[0];
-        if (items.length > 0 || node.question.answerLatex !== want) problems.push(`${slug} Q${node.originalLabel}: numérica ${node.question.answerLatex} ≠ ${want}`);
+        if (items.length > 0 || node.question.answerLatex !== want) problems.push(`${gSlug} Q${node.originalLabel}: numérica ${node.question.answerLatex} ≠ ${want}`);
       } else {
-        if (items.length !== 5) problems.push(`${slug} Q${node.originalLabel}: ${items.length} subquestões`);
+        if (items.length !== 5) problems.push(`${gSlug} Q${node.originalLabel}: ${items.length} subquestões`);
         items.forEach((item, index) => {
           const want = gKey.anuladas.includes(index) ? "Anulado" : gKey.valores[index];
-          if (item.question!.answerLatex !== want) problems.push(`${slug} Q${node.originalLabel} (${index}): ${item.question!.answerLatex} ≠ ${want}`);
-          if (item.originalLabel !== `(${index})`) problems.push(`${slug} Q${node.originalLabel}: rótulo ${item.originalLabel}`);
+          if (item.question!.answerLatex !== want) problems.push(`${gSlug} Q${node.originalLabel} (${index}): ${item.question!.answerLatex} ≠ ${want}`);
+          if (item.originalLabel !== `(${index})`) problems.push(`${gSlug} Q${node.originalLabel}: rótulo ${item.originalLabel}`);
         });
       }
     } else if (!inDiscursive) {
-      problems.push(`${slug} Q${node.originalLabel}: sem linha no gabarito`);
+      problems.push(`${gSlug} Q${node.originalLabel}: sem linha no gabarito`);
     }
     pieces.push(body.join("\n"));
   }
