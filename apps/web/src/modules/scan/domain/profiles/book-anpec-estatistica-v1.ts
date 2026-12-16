@@ -1,4 +1,5 @@
 import { type AnchorMatch, type CaptureProfile, type DocumentZone, type DraftItem, type WalkContext } from "../capture-profile";
+import { escapeLatexText } from "@modules/latex/domain/latex-escape";
 import type { DocLine } from "../document";
 import type { PageModel, TextSpan } from "../page";
 import type { ScanKind } from "../proposal";
@@ -72,6 +73,12 @@ export interface AnpecLayout {
   readonly firstItemAnywhere?: boolean;
   /** A resolução que abre direto no veredito do item ("(0) Verdadeiro."), sem o cabeçalho "Resolução:" (a provas do 2004 do livro de Macro). */
   readonly verdictOpensResolution?: boolean;
+  /**
+   * A resolução cujas contas a geometria não explica fica com o texto da camada (escapado), em vez de ir à visão: a resolução do livro de
+   * Macro tem ~1.060 faixas de conta, o que levaria horas de placa. A camada traz as letras e os símbolos legíveis; o que ela não lê
+   * (símbolo ilegível) segue para a visão. A leitura pela visão vem depois, do cache, sem mudar o perfil.
+   */
+  readonly noteFromLayer?: boolean;
   /**
    * A questão numérica (sem item ⓪ a ④) traz dados "a) … b) …" que o divisor de subquestões tomaria por filhas, e fórmulas: ela vai à visão
    * (o LaTeX lido do recorte), que a aprovação protege dessa divisão (ADR 0025: a questão numérica não tem subquestões).
@@ -191,6 +198,26 @@ const CONTAINS: Readonly<Record<string, readonly ScanKind[]>> = {
 /** O cabeçalho corrido (no alto) e as notas de rodapé (Myriad) não são texto do item. */
 const furnitureSpan2ed = (span: TextSpan): boolean => span.baseline < 45 || /Myriad/i.test(span.fontName) || /^ELSEVIER$/.test(span.text.trim());
 
+/**
+ * Os símbolos que a camada traz e o LaTeX da resposta não aceita: as peças de parêntese e colchete grandes (⎛⎜⎝ ⎡⎢⎣ ⎞⎟⎠ ⎤⎥⎦, uma por linha da
+ * fração empilhada) viram um parêntese ou colchete só, a seta para baixo vira `\downarrow`, e as ligaduras e acentos soltos voltam ao normal.
+ */
+export const layerSymbols = (latex: string): string =>
+  latex
+    .replace(/[⎛⎜⎝](?:\s*[⎛⎜⎝])*/gu, "(")
+    .replace(/[⎞⎟⎠](?:\s*[⎞⎟⎠])*/gu, ")")
+    .replace(/[⎡⎢⎣](?:\s*[⎡⎢⎣])*/gu, "[")
+    .replace(/[⎤⎥⎦](?:\s*[⎤⎥⎦])*/gu, "]")
+    .replace(/[⎧⎨⎩⎫⎬⎭]/gu, "")
+    .replace(/⎯+/gu, "-")
+    .replace(/↓/gu, "$\\downarrow$")
+    .replace(/›/gu, "$>$")
+    .replace(/œ/gu, "oe")
+    .replace(/ﬁ/gu, "fi")
+    .replace(/ˆ/gu, "")
+    // As maiúsculas gregas que são a mesma letra do alfabeto latino (Α Β Ε Ζ Η Ι Κ Μ Ν Ο Ρ Τ Χ): a camada as traz no lugar da latina.
+    .replace(/[ΑΒΕΖΗΙΚΜΝΟΡΤΧ]/gu, (letter) => "ABEZHIKMNOPTX"[ "ΑΒΕΖΗΙΚΜΝΟΡΤΧ".indexOf(letter)]!);
+
 const ITEM_NUMBER = /^\s*\(([0-4])\)\s*/;
 
 /** A linha que abria com "(k)" passa a abrir com a letra: "(0) o valor…" vira "a) o valor…". */
@@ -272,7 +299,10 @@ function refineWith(layout: AnpecLayout, keepNotes: boolean) {
         const stripped = withoutHeading(letterStatement(letterItem(draft), itemStarts));
         // O recorte que vai à visão não leva o "Questão N" nem o "Resolução:": o rótulo vai em `originalLabel`.
         const reboxed = layout.reboxAfterHeading === true;
-        const relatexed = relatex(reboxed ? reboxByLines(stripped, tools) : stripped, tools, furnitureSpan);
+        const viaVision = relatex(reboxed ? reboxByLines(stripped, tools) : stripped, tools, furnitureSpan);
+        const layerOnly = layout.noteFromLayer === true && draft.kind === "NOTE" && viaVision.needsMath && viaVision.metadata["visionCause"] === "geometria não explica a faixa";
+        const fromLayer = layerOnly ? { ...viaVision, needsMath: false, latex: escapeLatexText(viaVision.text), metadata: { ...viaVision.metadata, noteFromLayer: 1 } } : viaVision;
+        const relatexed = layout.noteFromLayer === true && draft.kind === "NOTE" && typeof fromLayer.latex === "string" ? { ...fromLayer, latex: layerSymbols(fromLayer.latex) } : fromLayer;
         // A linha de conta com a letra do item dentro do `$…$` ("$a) E(X)$") não abre pela letra para o divisor de subquestões.
         const read = reboxed && relatexed.latex !== null && relatexed.latex !== undefined ? { ...relatexed, latex: lettersOutOfMath(relatexed.latex) } : relatexed;
         // Sem o "Questão N" no recorte, a leitura da visão não abre com o número: a trava do número não vale (`numberless`). A equação é

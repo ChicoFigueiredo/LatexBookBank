@@ -32,6 +32,7 @@ export const LAYOUT_MACRO: AnpecLayout = {
   firstItemAnywhere: true,
   numericThroughVision: true,
   verdictOpensResolution: true,
+  noteFromLayer: true,
 };
 
 const macro = makeAnpecProfiles(LAYOUT_MACRO);

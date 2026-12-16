@@ -6,6 +6,7 @@ import { captureProfile } from "@modules/scan/domain/profiles";
 import { decideSubquestions } from "@modules/questions/domain/subquestion-split";
 import { partialItemsSplit } from "@modules/scan/domain/partial-items-split";
 import { itemizeLetterLists, lettersFromItems, lettersOfMarks } from "@modules/scan/domain/profiles/anpec-marcadores";
+import { layerSymbols } from "@modules/scan/domain/profiles/book-anpec-estatistica-v1";
 import { macGlyphChar, minionGlyphChar } from "@modules/scan/domain/profiles/anpec-macro-symbols";
 import { buildProposal } from "@modules/scan/domain/structure";
 import { UNREADABLE_SYMBOL } from "@modules/scan/domain/symbol-fonts";
@@ -159,5 +160,11 @@ describe("os itens na leitura da visão (ADR 0025: cada item é subquestão livr
     const twice = run("Dados:\n\na) a renda cresce.\n\nb) a taxa cai.\n\nJulgue:\n\na) Primeiro item.\n\nb) Segundo item.", ["a", "b"]);
     expect(twice?.kind === "split" && twice.statementLatex).toContain("Dados:");
     expect(twice?.kind === "split" && twice.parts[0]!.statementLatex).toBe("Primeiro item.");
+  });
+});
+
+describe("a resolução que fica com o texto da camada (noteFromLayer)", () => {
+  it("as peças de parêntese grandes, a seta, as ligaduras e as maiúsculas gregas iguais às latinas voltam a símbolos que o LaTeX aceita", () => {
+    expect(layerSymbols("Y ⎛\n⎜\n⎝ P ⎞\n⎟\n⎠ ⎯ Ζ ﬁm œ ↓ ›")).toBe("Y ( P ) - Z fim oe $\\downarrow$ $>$");
   });
 });
