@@ -53,10 +53,10 @@ const ANYWHERE = words(`
   textbullet textendash textemdash textquoteleft textquoteright textquotedblleft textquotedblright
   quad qquad ldots dots hline noindent par newline hspace vspace centering includegraphics caption label
   fbox mbox underline small scriptsize footnotesize large tiny normalsize textwidth linewidth columnwidth hfill
-  multicolumn cline shortstack medskip smallskip bigskip
+  multicolumn cline shortstack medskip smallskip bigskip dotfill
 `);
 
-const MATH_ENVIRONMENTS = words("cases array aligned align gathered matrix pmatrix bmatrix vmatrix Vmatrix split equation multline");
+const MATH_ENVIRONMENTS = words("cases array aligned align gather gathered matrix pmatrix bmatrix vmatrix Vmatrix split equation multline");
 const TEXT_ENVIRONMENTS = words("itemize enumerate figure center tabular tabularx table flushleft flushright");
 
 /** Os símbolos de conjuntos e lógica que a camada decodificada lê certo e a visão troca por letra. */
