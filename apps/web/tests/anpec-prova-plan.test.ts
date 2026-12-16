@@ -262,7 +262,9 @@ describe.skipIf(YEARS.length === 0).each(YEARS)("transcrição do Exame ANPEC %s
       const groups = new Map<string, number>();
       for (const q of cap.questoes.filter((q) => q.tipo !== "discursiva")) groups.set(q.secao ?? "", (groups.get(q.secao ?? "") ?? 0) + 1);
       expect([...groups.values()].every((n) => n === PER_PROVA)).toBe(true);
-      expect(groups.size).toBe(cap.slug === "estatistica" && year === "2022" ? 2 : 1);
+      // Em 1995 e 1996 a prova de Economia Brasileira só traz as cinco discursivas, sem objetivas
+      const onlyEssays = cap.slug === "economia-brasileira" && cap.questoes.every((q) => q.tipo === "discursiva");
+      expect(groups.size).toBe(onlyEssays ? 0 : cap.slug === "estatistica" && year === "2022" ? 2 : 1);
       for (const q of cap.questoes) {
         if (q.tipo === "vf") expect(q.itens.map((i) => i.resposta).every((r) => ["V", "F", "Anulado"].includes(r))).toBe(true);
         if (q.tipo === "numerica") expect(q.resposta).toMatch(/^(\d\d|Anulado)$/);
