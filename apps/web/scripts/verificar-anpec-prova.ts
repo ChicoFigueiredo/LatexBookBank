@@ -11,7 +11,10 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { storage as storageProvider } from "@infrastructure/composition";
 import { prisma } from "@infrastructure/database/sqlite/client";
+import { assetLatexName } from "@modules/assets/domain/asset-latex-name";
+import { asStorageKey } from "@/shared/ports/storage-provider";
 import { QUESTION_PREVIEW_PROFILE } from "@modules/rendering/domain/latex-profile";
 
 const argv = process.argv.slice(2);
@@ -56,6 +59,12 @@ const nodes = await prisma.documentNode.findMany({
     },
   },
 });
+/** Os recortes das figuras: cada um é copiado do storage para a pasta de saída com o nome que o `\\includegraphics` cita. */
+const cropAssets = await prisma.asset.findMany({
+  where: { publicationId: PUBLICATION, kind: "CROP", questionId: { not: null } },
+  select: { storageKey: true, sha256: true, mimeType: true, originalFilename: true },
+});
+const figureFiles = cropAssets.map((asset) => ({ asset, name: assetLatexName({ sha256: asset.sha256, mimeType: asset.mimeType, originalFilename: asset.originalFilename }) }));
 const children = (id: string | null) => nodes.filter((node) => node.parentId === id);
 const problems: string[] = [];
 const rows: string[] = [];
@@ -84,8 +93,11 @@ for (const chapter of children(null).filter((node) => node.kind === "CHAPTER")) 
     if (node.kind !== "QUESTION" || node.question === null) continue;
     questions++;
     const items = children(node.id).filter((child) => child.question !== null);
-    const inDiscursive = nodes.find((n) => n.id === node.parentId)?.title === "Prova discursiva";
-    const gKey = inDiscursive ? null : gabarito[slug]?.[node.originalLabel ?? ""];
+    const sectionTitle = nodes.find((n) => n.id === node.parentId)?.title;
+    const inDiscursive = sectionTitle === "Prova discursiva";
+    // Estatística 2022: a seção "Prova B" tem gabarito próprio (`estatistica-b`) e a mesma numeração da prova A
+    const gSlug = sectionTitle === "Prova B" ? `${slug}-b` : slug;
+    const gKey = inDiscursive ? null : gabarito[gSlug]?.[node.originalLabel ?? ""];
     const body: string[] = [`\\paragraph{Questão ${node.originalLabel}} {\\small\\texttt{${(node.question.nickname ?? "").replace(/_/g, "\\_")}}}`, node.question.statementLatex];
     if (items.length > 0) {
       body.push("\\begin{enumerate}[label={\\textbf{(\\arabic*)}},start=0]");
@@ -105,21 +117,22 @@ for (const chapter of children(null).filter((node) => node.kind === "CHAPTER")) 
       if (node.question.answerLatex === "Anulado") annulled++;
       body.push(`\\hfill\\textbf{[Resposta: ${node.question.answerLatex}]}`);
     }
+    if (node.question.nickname !== `ANPEC:${ANO}:${gSlug}:${node.originalLabel}` && !inDiscursive) problems.push(`${gSlug} Q${node.originalLabel}: chave ${node.question.nickname}`);
     // Conferência com o gabarito
     if (gKey !== undefined && gKey !== null) {
       if (gKey.tipo === "numerica") {
         const want = gKey.anuladas.includes(0) ? "Anulado" : gKey.valores[0];
-        if (items.length > 0 || node.question.answerLatex !== want) problems.push(`${slug} Q${node.originalLabel}: numérica ${node.question.answerLatex} ≠ ${want}`);
+        if (items.length > 0 || node.question.answerLatex !== want) problems.push(`${gSlug} Q${node.originalLabel}: numérica ${node.question.answerLatex} ≠ ${want}`);
       } else {
-        if (items.length !== gKey.valores.length) problems.push(`${slug} Q${node.originalLabel}: ${items.length} subquestões, o gabarito tem ${gKey.valores.length}`);
+        if (items.length !== gKey.valores.length) problems.push(`${gSlug} Q${node.originalLabel}: ${items.length} subquestões, o gabarito tem ${gKey.valores.length}`);
         items.forEach((item, index) => {
           const want = gKey.anuladas.includes(index) ? "Anulado" : gKey.valores[index];
-          if (item.question!.answerLatex !== want) problems.push(`${slug} Q${node.originalLabel} (${index}): ${item.question!.answerLatex} ≠ ${want}`);
-          if (item.originalLabel !== `(${index})`) problems.push(`${slug} Q${node.originalLabel}: rótulo ${item.originalLabel}`);
+          if (item.question!.answerLatex !== want) problems.push(`${gSlug} Q${node.originalLabel} (${index}): ${item.question!.answerLatex} ≠ ${want}`);
+          if (item.originalLabel !== `(${index})`) problems.push(`${gSlug} Q${node.originalLabel}: rótulo ${item.originalLabel}`);
         });
       }
     } else if (!inDiscursive) {
-      problems.push(`${slug} Q${node.originalLabel}: sem linha no gabarito`);
+      problems.push(`${gSlug} Q${node.originalLabel}: sem linha no gabarito`);
     }
     pieces.push(body.join("\n"));
   }
@@ -133,6 +146,14 @@ for (const chapter of children(null).filter((node) => node.kind === "CHAPTER")) 
     `\\end{document}`,
   ].join("\n");
   if (/\\fbox\{\?\}/.test(tex)) problems.push(`${slug}: \\fbox{?} no LaTeX`);
+  for (const [, name] of tex.matchAll(/\\includegraphics(?:\[[^\]]*\])?\{([^}]+)\}/g)) {
+    const figure = figureFiles.find((entry) => entry.name === name);
+    if (!figure) {
+      problems.push(`${slug}: o \\includegraphics{${name}} não tem recorte no acervo`);
+      continue;
+    }
+    writeFileSync(path.join(OUT, name!), (await storageProvider().get(asStorageKey(figure.asset.storageKey))).content);
+  }
   writeFileSync(path.join(OUT, `${slug}.tex`), tex);
   rows.push(`${chapter.title}: ${questions} questões, ${subs} subquestões, ${numerics} sem filhas, ${answered} respostas, ${annulled} anuladas`);
 }

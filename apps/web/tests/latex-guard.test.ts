@@ -16,6 +16,39 @@ describe("latexProblem", () => {
     expect(latexProblem("$\\sen 2\\theta = \\operatorname{tg} x$ e $\\text{\\textcircled{I}}$")).toBeNull();
   });
 
+  it("aceita \\multicolumn e \\cline na tabela e \\succsim na matemática (ambos os preâmbulos carregam amsmath e amssymb)", () => {
+    expect(
+      latexProblem("\\begin{tabular}{|c|c|c|}\n\\hline\n & \\multicolumn{2}{c|}{Jogador 2} \\\\\n\\cline{2-3}\n $a$ & $b$ & $c$ \\\\\n\\hline\n\\end{tabular}"),
+    ).toBeNull();
+    expect(latexProblem("Se $A \\succsim B$ e $B \\precsim C$, então $A \\succeq B$ e $Y \\backslash X$.")).toBeNull();
+    // fora de matemática o \\succsim continua barrado, como os demais símbolos
+    expect(latexProblem("A \\succsim B")).toMatch(/succsim/);
+  });
+
+  it("aceita \\medskip, \\smallskip e \\bigskip (espaço vertical válido em modo texto)", () => {
+    expect(latexProblem("Primeiro parágrafo.\n\\medskip\nSegundo.\n\\smallskip\nTerceiro.\n\\bigskip\nQuarto.")).toBeNull();
+  });
+
+  it("aceita \\dotfill (texto) e o ambiente gather* (matemática)", () => {
+    expect(latexProblem("Nome\\dotfill Nota")).toBeNull();
+    expect(latexProblem("\\begin{gather*}\nx = 1 \\\\\ny = 2\n\\end{gather*}")).toBeNull();
+  });
+
+  it("aceita \\middle entre \\left e \\right (conjunto definido por propriedade)", () => {
+    expect(latexProblem("$\\left\\{x \\in \\mathbb{R} \\;\\middle|\\; |x| < 1\\right\\}$")).toBeNull();
+  });
+
+  it("aceita \\raisebox (rótulo de célula numa tabela de jogo)", () => {
+    expect(latexProblem("\\begin{tabular}{|c|c|}\n\\raisebox{1ex}{JOGADOR 1} & D \\\\\n\\end{tabular}")).toBeNull();
+  });
+
+  it("lê o \\\\ como quebra de linha: \\\\pessoas, \\\\( e \\\\[1ex] não são comando nem abertura de matemática", () => {
+    expect(latexProblem("\\begin{tabular}{c}Moram com\\\\pessoas do grupo\\\\(de risco)\\end{tabular}")).toBeNull();
+    expect(latexProblem("\\[\nf(x) = \\begin{cases} 1, & x > 0 \\\\[1ex] 0, & \\text{c.c.} \\end{cases}\n\\]")).toBeNull();
+    // um \\[ de verdade sem fechar continua barrado
+    expect(latexProblem("\\[ x = 1")).toMatch(/sem fechar/);
+  });
+
   it("barra a matemática dentro de matemática: o $0$ no ramo do cases, o $x$ dentro de \\( \\)", () => {
     expect(latexProblem("$H(t) = \\begin{cases} $0$ & se $t < 0$ \\\\ $1$ & se $t \\geq 0$ \\end{cases}$")).toMatch(/matemática dentro de matemática/);
     expect(latexProblem("esboce \\(y = $x^3 + 6x^2\\)$")).toMatch(/matemática dentro de matemática/);
