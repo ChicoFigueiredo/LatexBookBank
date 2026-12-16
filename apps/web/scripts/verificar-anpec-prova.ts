@@ -11,7 +11,10 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { storage as storageProvider } from "@infrastructure/composition";
 import { prisma } from "@infrastructure/database/sqlite/client";
+import { assetLatexName } from "@modules/assets/domain/asset-latex-name";
+import { asStorageKey } from "@/shared/ports/storage-provider";
 import { QUESTION_PREVIEW_PROFILE } from "@modules/rendering/domain/latex-profile";
 
 const argv = process.argv.slice(2);
@@ -56,6 +59,12 @@ const nodes = await prisma.documentNode.findMany({
     },
   },
 });
+/** Os recortes das figuras: cada um é copiado do storage para a pasta de saída com o nome que o `\\includegraphics` cita. */
+const cropAssets = await prisma.asset.findMany({
+  where: { publicationId: PUBLICATION, kind: "CROP", questionId: { not: null } },
+  select: { storageKey: true, sha256: true, mimeType: true, originalFilename: true },
+});
+const figureFiles = cropAssets.map((asset) => ({ asset, name: assetLatexName({ sha256: asset.sha256, mimeType: asset.mimeType, originalFilename: asset.originalFilename }) }));
 const children = (id: string | null) => nodes.filter((node) => node.parentId === id);
 const problems: string[] = [];
 const rows: string[] = [];
@@ -137,6 +146,14 @@ for (const chapter of children(null).filter((node) => node.kind === "CHAPTER")) 
     `\\end{document}`,
   ].join("\n");
   if (/\\fbox\{\?\}/.test(tex)) problems.push(`${slug}: \\fbox{?} no LaTeX`);
+  for (const [, name] of tex.matchAll(/\\includegraphics(?:\[[^\]]*\])?\{([^}]+)\}/g)) {
+    const figure = figureFiles.find((entry) => entry.name === name);
+    if (!figure) {
+      problems.push(`${slug}: o \\includegraphics{${name}} não tem recorte no acervo`);
+      continue;
+    }
+    writeFileSync(path.join(OUT, name!), (await storageProvider().get(asStorageKey(figure.asset.storageKey))).content);
+  }
   writeFileSync(path.join(OUT, `${slug}.tex`), tex);
   rows.push(`${chapter.title}: ${questions} questões, ${subs} subquestões, ${numerics} sem filhas, ${answered} respostas, ${annulled} anuladas`);
 }
