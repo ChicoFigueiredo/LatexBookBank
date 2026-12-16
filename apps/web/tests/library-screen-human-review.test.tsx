@@ -75,6 +75,7 @@ const livro = (over: Partial<ShelfBook> & Pick<ShelfBook, "id" | "title">): Shel
   state: "pronto",
   humanReviewWait: null,
   updatedLabel: "agora",
+  via: null,
   ...over,
 });
 
@@ -85,6 +86,8 @@ const mostrar = (books: readonly ShelfBook[]) =>
       books={books}
       questionTotal={books.length * 10}
       lastActivityLabel={null}
+      included={[]}
+      otherLibraries={[]}
     />,
   );
 
@@ -202,6 +205,8 @@ describe("filtro Prontos para revisão", () => {
         books={[{ ...PRONTO, humanReviewWait: null }, COMUM]}
         questionTotal={20}
         lastActivityLabel={null}
+        included={[]}
+        otherLibraries={[]}
       />,
     );
 

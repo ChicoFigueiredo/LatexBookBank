@@ -249,6 +249,8 @@ describe("isolamento por workspace", () => {
       MathDeriveItem: "publicationId",
       MathDeriveCell: "itemId",
       MathDeriveAcervoEnvio: "publicationId",
+      // "A inclui B" (ADR 0024): as duas pontas são bibliotecas; a que inclui é a dona da linha.
+      WorkspaceInclusion: "parentId",
     };
 
     /** Sem dono: referência global ou registro de auditoria por entidade. */

@@ -62,7 +62,48 @@ model Workspace {
   templates    DocumentTemplate[]
   scanRuns     ScanRun[]
 
+  /// Os livros de outras bibliotecas compartilhados com esta (ADR 0024).
+  sharedPublications PublicationShare[]
+  /// As bibliotecas que esta inclui, e as que a incluem (ADR 0024).
+  inclusions WorkspaceInclusion[] @relation("Inclui")
+  includedBy WorkspaceInclusion[] @relation("IncluidaPor")
+
   @@map("workspaces")
+}
+
+/// Um livro compartilhado com uma biblioteca que não é a de origem dele (ADR 0024).
+///
+/// A origem continua em `Publication.workspaceId`: é ela que guarda as imagens e que, apagada,
+/// levaria o livro junto. Esta linha só diz que o livro **aparece** em outra biblioteca — na
+/// estante, na busca e na montagem de prova —, sem cópia. Apagá-la tira o livro só dali.
+model PublicationShare {
+  publicationId String
+  publication   Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  workspaceId   String
+  workspace     Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@id([publicationId, workspaceId])
+  @@index([workspaceId])
+  @@map("publication_shares")
+}
+
+/// Uma biblioteca incluída em outra (ADR 0024): a que inclui mostra tudo o que a incluída mostra.
+///
+/// Uma biblioteca pode ser incluída por várias, e a inclusão passa adiante. Um laço (A inclui B
+/// que inclui A) é recusado na hora de incluir — o banco não tem como impedir sozinho.
+model WorkspaceInclusion {
+  parentId String
+  parent   Workspace @relation("Inclui", fields: [parentId], references: [id], onDelete: Cascade)
+  childId  String
+  child    Workspace @relation("IncluidaPor", fields: [childId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@id([parentId, childId])
+  @@index([childId])
+  @@map("workspace_inclusions")
 }
 
 /// Livro, apostila ou prova — a fonte de onde as questões vêm.
@@ -131,6 +172,9 @@ model Publication {
   anchors  SourceAnchor[]
   assets   Asset[]
   scanRuns ScanRun[]
+
+  /// As bibliotecas com que o livro é compartilhado, além da de origem (ADR 0024).
+  shares PublicationShare[]
 
   /// A Convenção numérica do livro (CONTEXT.md, *Convenção numérica*, ADR 0018): qual sinal separa
   /// os decimais e qual separa os milhares. Padrão dos livros brasileiros (2,5 e 10.000); o Larson

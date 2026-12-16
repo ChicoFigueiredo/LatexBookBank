@@ -110,6 +110,20 @@ const ESCOPO: Readonly<Record<string, Readonly<Record<string, Escopo>>>> = {
       porque: "o destino tem de ser do livro da varredura",
     },
   },
+  // ADR 0024: a biblioteca de destino tem de existir; a de origem do livro e a própria
+  // biblioteca são recusadas com 409 pelo caso de uso.
+  "publications/[id]/shares/route.ts": {
+    workspaceId: { guarda: "LibraryNotFoundError", porque: "a biblioteca de destino tem de existir" },
+  },
+  "publications/[id]/origin/route.ts": {
+    workspaceId: {
+      guarda: "NotSharedWithError",
+      porque: "a nova origem tem de ser uma biblioteca com que o livro já é compartilhado",
+    },
+  },
+  "libraries/[libraryId]/inclusions/route.ts": {
+    childId: { guarda: "InclusionLoopError", porque: "a incluída tem de existir e não fechar laço" },
+  },
   "scans/[runId]/switch-profile/route.ts": {
     profileId: { proprio: "perfil de captura do vocabulário, não entidade do acervo" },
   },

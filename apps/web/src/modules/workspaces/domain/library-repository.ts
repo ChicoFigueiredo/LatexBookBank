@@ -42,6 +42,11 @@ export interface LibraryContents {
   readonly assetCount: number;
 }
 
+export interface DeletionBlockers {
+  readonly sharedBooks: readonly { readonly id: string; readonly title: string }[];
+  readonly foreignAssessments: readonly { readonly id: string; readonly title: string }[];
+}
+
 export interface LibraryRepository {
   list(): Promise<readonly LibrarySummary[]>;
   /** Da atividade mais recente para a mais antiga; empate sai em ordem alfabética. */
@@ -62,6 +67,12 @@ export interface LibraryRepository {
    * objeto guardado são o caso normal. Quem apaga arquivo quer a lista de objetos, não de linhas.
    */
   listAssetKeys(id: string): Promise<readonly string[]>;
+  /**
+   * O que impede apagar a biblioteca sem tirar livro de quem o vê (ADR 0024): os livros de que ela
+   * é a origem e que estão compartilhados, e as provas **de outras bibliotecas** com questões
+   * deles — a prova trava a exclusão da questão, e é de um acervo que a tela daqui não mostra.
+   */
+  deletionBlockers(id: string): Promise<DeletionBlockers>;
   /** Apaga a biblioteca e tudo que pende dela. `false` quando ela já não existia. */
   delete(id: string): Promise<boolean>;
 }

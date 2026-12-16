@@ -8,6 +8,10 @@ import { looksLikeResolutionTitle } from "@modules/publications/domain/resolutio
 import { PrismaResolutionBooks } from "@modules/publications/infrastructure/prisma-resolution-books";
 import { describeHumanReviewWait } from "@modules/publications/domain/human-review";
 import { readBookOverview } from "@modules/publications/infrastructure/prisma-book-overview";
+import {
+  libraryContextFor,
+  readBookLibraries,
+} from "@modules/workspaces/infrastructure/prisma-library-reach";
 
 import { BookOverviewScreen } from "./book-overview-screen";
 
@@ -26,10 +30,13 @@ export const dynamic = "force-dynamic";
 
 export default async function PublicationOverviewPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { id } = await params;
+  const { biblioteca } = await searchParams;
 
   const book = await readBookOverview(id);
   if (!book) notFound();
@@ -58,7 +65,20 @@ export default async function PublicationOverviewPage({
     ? describeHumanReviewWait(humanReviewReadyAt, new Date())
     : null;
 
+  // Aberto de outra biblioteca (`?biblioteca=<slug>`, ADR 0024): o caminho de volta e as tags do
+  // editor são os dela — se o livro aparece lá; senão, os da origem, como sempre.
+  const [libraries, contexto] = await Promise.all([
+    readBookLibraries(id),
+    libraryContextFor(id, typeof biblioteca === "string" ? biblioteca : null),
+  ]);
+
   return (
-    <BookOverviewScreen book={{ ...rest, humanReviewWait }} resolution={resolution} ocr={ocr} />
+    <BookOverviewScreen
+      book={{ ...rest, humanReviewWait }}
+      resolution={resolution}
+      ocr={ocr}
+      libraries={libraries}
+      context={contexto}
+    />
   );
 }

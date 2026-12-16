@@ -17,7 +17,12 @@ import {
   slugifyLibrary,
   uniqueSlug,
 } from "@modules/workspaces/domain/library";
+import {
+  LibraryHasSharedBooksError,
+  LibraryInForeignAssessmentsError,
+} from "@modules/workspaces/domain/sharing";
 import type {
+  DeletionBlockers,
   LibraryContents,
   LibraryRepository,
   LibrarySummary,
@@ -87,6 +92,9 @@ class FakeLibraries implements LibraryRepository {
       : null;
 
   listAssetKeys = async (id: string): Promise<readonly string[]> => this.assetKeys.get(id) ?? [];
+  blockers = new Map<string, DeletionBlockers>();
+  deletionBlockers = async (id: string): Promise<DeletionBlockers> =>
+    this.blockers.get(id) ?? { sharedBooks: [], foreignAssessments: [] };
 
   delete = async (id: string): Promise<boolean> => {
     if (!this.rows.some((row) => row.id === id)) return false;
@@ -288,6 +296,38 @@ describe("excluir biblioteca", () => {
     // usuário tentar de novo contra um id que sumiu.
     expect(await repository.findById(library.id)).toBeNull();
     expect(storage.deleted).toEqual([`${library.id}/cd/cde.pdf`]);
+  });
+
+  it("**recusa apagar a origem de livro compartilhado** — e não apaga nada (ADR 0024)", async () => {
+    // Apagar levaria o livro junto, e ele sumiria das bibliotecas que o mostram sem ninguém lá
+    // ter pedido. A lista vai no erro para a tela oferecer trocar a origem livro a livro.
+    const { repository, storage, library } = await comConteudo();
+    repository.blockers.set(library.id, {
+      sharedBooks: [{ id: "halliday", title: "Halliday 1" }],
+      foreignAssessments: [],
+    });
+
+    const tentativa = deleteLibrary(repository, storage, library.id, { name: "Acervo de Teste" });
+
+    await expect(tentativa).rejects.toThrow(LibraryHasSharedBooksError);
+    await expect(tentativa).rejects.toMatchObject({ books: [{ title: "Halliday 1" }] });
+    expect(await repository.findById(library.id)).not.toBeNull();
+    expect(storage.deleted).toHaveLength(0);
+  });
+
+  it("recusa quando uma prova de **outra** biblioteca usa questões daqui", async () => {
+    // A prova trava a exclusão da questão no banco, e é de um acervo que a tela daqui não mostra:
+    // sem o aviso, a exclusão estourava num erro de chave estrangeira.
+    const { repository, storage, library } = await comConteudo();
+    repository.blockers.set(library.id, {
+      sharedBooks: [],
+      foreignAssessments: [{ id: "p1", title: "Prova de Cálculo" }],
+    });
+
+    await expect(
+      deleteLibrary(repository, storage, library.id, { name: "Acervo de Teste" }),
+    ).rejects.toThrow(LibraryInForeignAssessmentsError);
+    expect(await repository.findById(library.id)).not.toBeNull();
   });
 
   it("recusa quando o nome digitado não confere — e não apaga nada", async () => {

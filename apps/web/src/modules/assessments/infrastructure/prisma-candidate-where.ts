@@ -1,3 +1,5 @@
+import { publicationsInReachWhere } from "@modules/workspaces/infrastructure/library-reach-where";
+
 /**
  * Quem pode entrar numa prova — a condição, sem tocar no cliente do banco.
  *
@@ -11,13 +13,17 @@
  */
 
 export function candidatesWhere(
-  workspaceId: string,
+  reach: readonly string[],
   assessmentId: string,
 ): Record<string, unknown> {
   return {
     node: {
-      /** A prova monta com o acervo **da própria biblioteca** (#177). */
-      publication: { workspaceId },
+      /**
+       * A prova monta com o acervo **da própria biblioteca** (#177) — que agora inclui os livros
+       * compartilhados com ela e os das bibliotecas que ela inclui (ADR 0024). `reach` é esse
+       * alcance, já resolvido.
+       */
+      publication: publicationsInReachWhere(reach),
       /**
        * **Nada da lixeira.**
        *

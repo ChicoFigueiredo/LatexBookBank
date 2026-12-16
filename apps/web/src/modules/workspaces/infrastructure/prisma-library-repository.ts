@@ -3,6 +3,7 @@ import "server-only";
 import { prisma } from "@infrastructure/database/sqlite/client";
 import { slugifyLibrary } from "@modules/workspaces/domain/library";
 import type {
+  DeletionBlockers,
   LibraryActivitySummary,
   LibraryContents,
   LibraryRepository,
@@ -131,6 +132,25 @@ export class PrismaLibraryRepository implements LibraryRepository {
       distinct: ["storageKey"],
     });
     return rows.map((row) => row.storageKey);
+  }
+
+  async deletionBlockers(id: string): Promise<DeletionBlockers> {
+    const [sharedBooks, foreignAssessments] = await Promise.all([
+      prisma.publication.findMany({
+        where: { workspaceId: id, shares: { some: {} } },
+        select: { id: true, title: true },
+        orderBy: { title: "asc" },
+      }),
+      prisma.assessment.findMany({
+        where: {
+          workspaceId: { not: id },
+          sections: { some: { items: { some: { question: questionsOf(id) } } } },
+        },
+        select: { id: true, title: true },
+        orderBy: { title: "asc" },
+      }),
+    ]);
+    return { sharedBooks, foreignAssessments };
   }
 
   /**

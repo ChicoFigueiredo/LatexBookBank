@@ -61,6 +61,21 @@ export interface ShelfBook {
   readonly humanReviewWait: HumanReviewWait | null;
   /** Já formatado no servidor: formatar no cliente quebra a hidratação na virada do minuto. */
   readonly updatedLabel: string;
+  /**
+   * Como o livro chega aqui quando não é desta biblioteca (ADR 0024): compartilhado com ela — e o
+   * nome é o da origem — ou por uma biblioteca incluída. `null` quando esta é a origem.
+   */
+  readonly via: {
+    readonly kind: "compartilhado" | "incluida";
+    readonly libraryName: string;
+  } | null;
+}
+
+/** Uma biblioteca que esta inclui, ou que poderia incluir. */
+export interface LibraryRef {
+  readonly id: string;
+  readonly name: string;
+  readonly slug: string;
 }
 
 export interface LibraryScreenProps {
@@ -73,6 +88,10 @@ export interface LibraryScreenProps {
   readonly books: readonly ShelfBook[];
   readonly questionTotal: number;
   readonly lastActivityLabel: string | null;
+  /** As bibliotecas que esta inclui diretamente (ADR 0024). */
+  readonly included: readonly LibraryRef[];
+  /** As outras bibliotecas do acervo — as que se pode incluir. */
+  readonly otherLibraries: readonly LibraryRef[];
   /** Vem de `?adicionar=1` — o diálogo de criação manda a biblioteca abrir já perguntando. */
   readonly addOnMount?: boolean;
 }
@@ -97,9 +116,46 @@ export function LibraryScreen({
   books,
   questionTotal,
   lastActivityLabel,
+  included,
+  otherLibraries,
   addOnMount = false,
 }: LibraryScreenProps) {
   useAcervoStyles();
+  const router = useRouter();
+  /**
+   * "Só desta biblioteca": esconde os livros compartilhados com ela e os das incluídas. Um botão
+   * à parte, e não mais um segmento do recorte, porque compõe com ele — "os desta, com
+   * pendências" é uma pergunta só.
+   */
+  const [soDesta, setSoDesta] = useState(false);
+  const temDeFora = books.some((book) => book.via !== null);
+  const [incluindo, setIncluindo] = useState(false);
+  const [erroInclusao, setErroInclusao] = useState<string | null>(null);
+
+  const mudarInclusao = async (childId: string, incluir: boolean) => {
+    setErroInclusao(null);
+    const response = await fetch(`/api/libraries/${library.id}/inclusions`, {
+      method: incluir ? "POST" : "DELETE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ childId }),
+    });
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as { message?: string };
+      setErroInclusao(body.message ?? "Não deu para mudar a inclusão.");
+      return;
+    }
+    setIncluindo(false);
+    router.refresh();
+  };
+
+  const deixarDeCompartilhar = async (book: ShelfBook) => {
+    const response = await fetch(`/api/publications/${book.id}/shares`, {
+      method: "DELETE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ workspaceId: library.id, withPair: true }),
+    });
+    if (response.ok) router.refresh();
+  };
   const [adding, setAdding] = useState(addOnMount);
   const [filtro, setFiltro] = useState("");
   /**
@@ -159,6 +215,7 @@ export function LibraryScreen({
   const filtrados = books.filter(
     (book) =>
       noRecorte(book) &&
+      (!soDesta || book.via === null) &&
       (alvo === "" ||
         [book.title, book.nickname, book.subtitle, book.authors, book.edition]
           .filter((campo): campo is string => campo !== null)
@@ -225,6 +282,34 @@ export function LibraryScreen({
           </p>
         )}
 
+        {/*
+          As bibliotecas incluídas (ADR 0024): os livros delas aparecem aqui, sem cópia, cada um
+          com o selo de por onde vem. A linha só ocupa espaço quando há o que dizer ou o que fazer.
+        */}
+        <div className="lbb-card-meta" style={{ marginTop: "var(--space-3)", display: "flex", flexWrap: "wrap", gap: "var(--space-2)", alignItems: "center" }}>
+          {included.length > 0 && <span>Inclui:</span>}
+          {included.map((child) => (
+            <span key={child.id} className="lbb-acervo-pill lbb-acervo-pill-icon" data-tone="neutral">
+              <Link href={`/bibliotecas/${child.slug}`}>⊂ {child.name}</Link>
+              <button
+                type="button"
+                aria-label={`Deixar de incluir ${child.name}`}
+                title={`Deixar de incluir ${child.name}`}
+                onClick={() => void mudarInclusao(child.id, false)}
+                style={{ border: 0, background: "none", cursor: "pointer", padding: 0, color: "inherit" }}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+          {otherLibraries.length > 0 && (
+            <Button size="sm" variant="ghost" icon="plus" onClick={() => setIncluindo(true)}>
+              Incluir biblioteca
+            </Button>
+          )}
+          {erroInclusao && !incluindo && <span role="alert">{erroInclusao}</span>}
+        </div>
+
         {books.length === 0 ? (
           <div style={{ marginTop: "var(--space-6)" }}>
             <EmptyState
@@ -273,6 +358,17 @@ export function LibraryScreen({
                     : []),
                 ]}
               />
+
+              {temDeFora && (
+                <Button
+                  size="sm"
+                  variant={soDesta ? "primary" : "secondary"}
+                  aria-pressed={soDesta}
+                  onClick={() => setSoDesta((atual) => !atual)}
+                >
+                  Só desta biblioteca
+                </Button>
+              )}
 
               <span className="lbb-section-spacer" />
               <span className="lbb-section-count">
@@ -354,7 +450,9 @@ export function LibraryScreen({
                       book={book}
                       marks={marks}
                       fila={fila}
+                      librarySlug={library.slug}
                       onDelete={setExcluindo}
+                      onUnshare={(alvoLivro) => void deixarDeCompartilhar(alvoLivro)}
                     />
                   ))}
                 </div>
@@ -416,6 +514,45 @@ export function LibraryScreen({
         </div>
       </Modal>
 
+      <Modal
+        open={incluindo}
+        onClose={() => {
+          setIncluindo(false);
+          setErroInclusao(null);
+        }}
+        eyebrow="INCLUIR BIBLIOTECA"
+        title={`Mostrar outra biblioteca dentro de “${library.name}”`}
+      >
+        <p style={{ marginTop: 0, color: "var(--text-secondary)" }}>
+          Os livros dela passam a aparecer aqui, sem cópia — e o que ela inclui também. Nada muda
+          nela.
+        </p>
+        {erroInclusao && (
+          <p role="alert" style={{ color: "var(--danger-text)" }}>
+            {erroInclusao}
+          </p>
+        )}
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
+          {otherLibraries
+            .filter((other) => !included.some((child) => child.id === other.id))
+            .map((other) => (
+              <button
+                key={other.id}
+                type="button"
+                className="lbb-pick"
+                onClick={() => void mudarInclusao(other.id, true)}
+              >
+                <span className="lbb-pick-icon">
+                  <Icon name="library" size={14} />
+                </span>
+                <span className="lbb-pick-body">
+                  <span className="lbb-pick-title">{other.name}</span>
+                </span>
+              </button>
+            ))}
+        </div>
+      </Modal>
+
       {marks.viewport}
 
       <DeleteBookDialog
@@ -433,20 +570,27 @@ function ShelfRow({
   book,
   marks,
   fila,
+  librarySlug,
   onDelete,
+  onUnshare,
 }: {
   readonly book: ShelfBook;
   readonly marks: HumanReviewMarks;
   /** No recorte "Prontos para revisão" a última coluna diz há quanto tempo o livro espera. */
   readonly fila: boolean;
+  /** A biblioteca de onde o livro é aberto: as tags que se põem lá são as dela (ADR 0024). */
+  readonly librarySlug: string;
   readonly onDelete: (book: ShelfBook) => void;
+  readonly onUnshare: (book: ShelfBook) => void;
 }) {
   const router = useRouter();
   const look = STATE_LOOK[book.state];
   const wait = marks.waitOf(book.id);
+  // O livro que não é daqui abre com a biblioteca na URL: é ela que decide quais tags se veem.
+  const contexto = book.via ? `?biblioteca=${encodeURIComponent(librarySlug)}` : "";
 
   return (
-    <Link className="lbb-shelf-row" href={`/publications/${book.id}`} role="row">
+    <Link className="lbb-shelf-row" href={`/publications/${book.id}${contexto}`} role="row">
       <span className="lbb-shelf-mark" aria-hidden>
         {book.mark}
       </span>
@@ -459,6 +603,24 @@ function ShelfRow({
             achá-lo, e quem não conhece o apelido precisa continuar reconhecendo a capa.
           */}
           {book.nickname && <span className="lbb-shelf-nick">{book.nickname}</span>}
+          {/*
+            O selo de por onde o livro chega (ADR 0024): ↗ compartilhado, com a origem; ⊂ por uma
+            biblioteca incluída. Sem selo, o livro é desta biblioteca.
+          */}
+          {book.via && (
+            <span
+              className="lbb-acervo-pill"
+              data-tone="neutral"
+              title={
+                book.via.kind === "compartilhado"
+                  ? `Compartilhado de ${book.via.libraryName}`
+                  : `Vem da biblioteca incluída ${book.via.libraryName}`
+              }
+              style={{ marginLeft: "var(--space-2)" }}
+            >
+              {book.via.kind === "compartilhado" ? "↗" : "⊂"} {book.via.libraryName}
+            </span>
+          )}
         </span>
         {book.subtitle && <span className="lbb-shelf-sub">{book.subtitle}</span>}
       </span>
@@ -515,7 +677,7 @@ function ShelfRow({
                 id: "editor",
                 label: "Abrir no editor",
                 icon: "pencil",
-                onSelect: () => router.push(`/publications/${book.id}/editor`),
+                onSelect: () => router.push(`/publications/${book.id}/editor${contexto}`),
               },
               {
                 id: "captura",
@@ -533,17 +695,34 @@ function ShelfRow({
                   wait ? marks.unmark(book.id, book.title) : marks.mark(book.id, book.title),
               },
             ],
-            [
-              {
-                id: "excluir",
-                label: "Excluir livro",
-                icon: "x",
-                tone: "danger",
-                // Em grupo separado, e por último: o menu do protótipo termina em `Excluir`, e
-                // separar é o que impede o clique de inércia depois de "Capturar questões".
-                onSelect: () => onDelete(book),
-              },
-            ],
+            // Excluir só na origem: daqui, apagaria o livro de todas as bibliotecas. O compartilhado
+            // sai só daqui; o que vem por uma incluída não tem o que fazer nesta estante.
+            ...(book.via === null
+              ? [
+                  [
+                    {
+                      id: "excluir",
+                      label: "Excluir livro",
+                      icon: "x" as const,
+                      tone: "danger" as const,
+                      // Em grupo separado, e por último: o menu do protótipo termina em `Excluir`,
+                      // e separar é o que impede o clique de inércia depois de "Capturar questões".
+                      onSelect: () => onDelete(book),
+                    },
+                  ],
+                ]
+              : book.via.kind === "compartilhado"
+                ? [
+                    [
+                      {
+                        id: "deixar-de-compartilhar",
+                        label: "Deixar de compartilhar aqui",
+                        icon: "x" as const,
+                        onSelect: () => onUnshare(book),
+                      },
+                    ],
+                  ]
+                : []),
           ]}
         />
       </span>

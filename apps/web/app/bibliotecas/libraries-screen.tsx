@@ -19,6 +19,8 @@ export interface LibrariesScreenLibrary {
   readonly humanReviewReadyCount: number;
   /** Já formatado no servidor: formatar no cliente quebra a hidratação na virada do minuto. */
   readonly updatedLabel: string;
+  /** Os nomes das bibliotecas que esta inclui (ADR 0024); vazio quando não inclui nenhuma. */
+  readonly includes: readonly string[];
 }
 
 /** A lista de bibliotecas — o acervo visto de cima. */
@@ -73,7 +75,9 @@ export function LibrariesScreen({
                 name={library.name}
                 meta={`${library.publicationCount} ${
                   library.publicationCount === 1 ? "livro" : "livros"
-                } · ${library.updatedLabel}`}
+                } · ${library.updatedLabel}${
+                  library.includes.length > 0 ? ` · inclui ${library.includes.join(", ")}` : ""
+                }`}
                 readyCount={library.humanReviewReadyCount}
                 onDelete={() => setDeleting({ id: library.id, name: library.name })}
               />
