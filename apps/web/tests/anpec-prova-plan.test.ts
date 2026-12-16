@@ -196,6 +196,32 @@ describe("figuras do enunciado (recorte do PDF do ano)", () => {
     expect(node.figures[0]?.caption).toBeNull();
   });
 
+  it("leva a figura que é de um item para o item (a árvore do jogo no item 1), sem pôr nada na questão-pai", () => {
+    const base = FIXTURE.capitulos[0]!.questoes[0]!;
+    const t: Transcricao = {
+      ...FIXTURE,
+      capitulos: [
+        {
+          ...FIXTURE.capitulos[0]!,
+          questoes: [
+            {
+              ...base,
+              itens: base.itens.map((item) =>
+                item.indice === 1 ? { ...item, texto: `${item.texto}\n\n[[figura:1]]`, figuras: [{ pagina: 6, caixa: [60, 80, 360, 480], tipo: "imagem" }] } : item,
+              ),
+            },
+          ],
+        },
+      ],
+    };
+    const nodes = planAnpecProva(t, { pageSizes: PAGE });
+    expect(nodes.find((n) => n.ref === "q:ANPEC:2027:macroeconomia:2")?.figures).toEqual([]);
+    const item = nodes.find((n) => n.ref === "q:ANPEC:2027:macroeconomia:2:1")!;
+    expect(item.figures).toHaveLength(1);
+    expect(item.figures[0]?.marker).toBe("[[figura:1]]");
+    expect(item.question?.statementLatex).toContain("[[figura:1]]");
+  });
+
   it("recusa caixa fora da página, vazia ou de página sem tamanho medido", () => {
     expect(() => question(withFigure("x", [0, 0, 700, 100]))).toThrow(/caixa da figura 1 inválida/);
     expect(() => question(withFigure("x", [50, 50, 50, 100]))).toThrow(/inválida/);

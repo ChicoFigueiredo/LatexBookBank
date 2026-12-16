@@ -23,6 +23,8 @@ export interface TranscricaoItem {
   /** "V", "F", "Anulado" ou "" (discursiva). */
   readonly resposta: string;
   readonly tags: readonly string[];
+  /** A figura que é do item (a árvore do jogo no item (1), por exemplo); a marca `[[figura:K]]` vai no texto dele. */
+  readonly figuras?: readonly TranscricaoFigura[];
 }
 
 /**
@@ -124,7 +126,7 @@ export interface PlannedAnpecNode {
   /** A chave `ANPEC:…` (só das questões). */
   readonly chave: string | null;
   readonly anchors: readonly PageBox[];
-  /** As figuras da questão, na ordem do enunciado (só nas questões-pai). */
+  /** As figuras do enunciado (da questão-pai ou do item), na ordem em que o texto as cita. */
   readonly figures: readonly PlannedFigure[];
 }
 
@@ -167,9 +169,13 @@ export function placeFigures(statement: string, latexOfFigure: readonly string[]
   return out;
 }
 
-function planFigures(questao: TranscricaoQuestao, options: PlanOptions): { statement: string; figures: PlannedFigure[] } {
+function planFigures(
+  questao: { readonly chave: string; readonly figuras?: readonly TranscricaoFigura[] },
+  text: string,
+  options: PlanOptions,
+): { statement: string; figures: PlannedFigure[] } {
   const list = questao.figuras ?? [];
-  let statement = questao.enunciado;
+  let statement = text;
   const figures = list.map((figura, at): PlannedFigure => {
     const size = options.pageSizes?.get(figura.pagina);
     if (!size) throw new Error(`${questao.chave}: sem o tamanho da página ${figura.pagina}; não dá para normalizar a figura.`);
@@ -247,7 +253,7 @@ export function planAnpecProva(transcricao: Transcricao, options: PlanOptions = 
       const parent = containerOf(questao.secao);
       const ref = `q:${questao.chave}`;
       const tags = [source, subject, ...questao.tags.map((name): PlannedTag => ({ name, kind: "CUSTOM" }))];
-      const { statement, figures } = planFigures(questao, options);
+      const { statement, figures } = planFigures(questao, questao.enunciado, options);
       nodes.push({
         ref,
         parent,
@@ -271,6 +277,7 @@ export function planAnpecProva(transcricao: Transcricao, options: PlanOptions = 
 
       for (const item of questao.itens) {
         const chave = `${questao.chave}:${item.indice}`;
+        const itemFigures = planFigures({ chave, figuras: item.figuras ?? [] }, item.texto, options);
         nodes.push({
           ref: `q:${chave}`,
           parent: ref,
@@ -279,7 +286,7 @@ export function planAnpecProva(transcricao: Transcricao, options: PlanOptions = 
           originalLabel: item.rotulo,
           bodyLatex: null,
           question: {
-            statementLatex: item.texto,
+            statementLatex: itemFigures.statement,
             answerLatex: answerOf(item.resposta),
             boundToParent: false,
             board: transcricao.banca,
@@ -289,7 +296,7 @@ export function planAnpecProva(transcricao: Transcricao, options: PlanOptions = 
           tags: [source, subject, ...item.tags.map((name): PlannedTag => ({ name, kind: "CUSTOM" }))],
           chave,
           anchors: questao.paginas.map(boxOf),
-          figures: [],
+          figures: itemFigures.figures,
         });
       }
     }
