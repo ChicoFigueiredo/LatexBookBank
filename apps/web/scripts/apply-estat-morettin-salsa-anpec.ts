@@ -30,7 +30,6 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 
 import { aiProvider, storage as storageProvider } from "@infrastructure/composition";
-import { prisma } from "@infrastructure/database/sqlite/client";
 import { VisionMathRecognizer } from "@modules/recognition/infrastructure/vision-math-recognizer";
 import { approveScan } from "@modules/scan/application/approve-scan";
 import { createFigurePass } from "@modules/scan/application/figure-pass";

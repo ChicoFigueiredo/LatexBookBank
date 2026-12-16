@@ -108,8 +108,6 @@ const match = (kind: ScanKind, label: string | null, number: string | null, titl
   evidence: [evidence],
 });
 
-const isSwissBold = (line: { readonly spans: readonly { readonly fontName: string }[] }): boolean => line.spans.some((span) => /Swiss721BT-Bol/i.test(span.fontName));
-
 /** O número do capítulo aberto, sem o "C" do Material Complementar: o grupo "2002.3" é o mesmo nos dois blocos. */
 const chapterOf = (context: WalkContext): string => ([...context.open].reverse().find((element) => element.kind === "CHAPTER")?.number ?? "").replace(/^C/, "");
 
