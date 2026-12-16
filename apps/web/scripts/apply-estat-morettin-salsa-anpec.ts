@@ -2,7 +2,7 @@
  * Captura e aprova os livros da biblioteca **Estatística** com os perfis `book-*-estatistica-*`.
  *
  *   DATABASE_URL=file:<banco> STORAGE_ROOT=<pasta> AI_BASE_URL=… AI_VISION_MODEL=… \
- *   bun --conditions=react-server run scripts/apply-estat-morettin-salsa-anpec.ts --livro morettin|salsa|anpec [--respostas]
+ *   bun --conditions=react-server run scripts/apply-estat-morettin-salsa-anpec.ts --livro morettin|salsa|anpec|anpec5 [--respostas]
  *     [--etapa capturar|aprovar|tudo] [--paginas A-B] [--sem-visao | --ia | --contar] [--aplicar] [--cache <pasta>] [--saida <json>]
  *
  * As publicações (PDF digital já importado do Calibre) existem no banco; o script não importa nada:
@@ -35,7 +35,7 @@ import { VisionMathRecognizer } from "@modules/recognition/infrastructure/vision
 import { approveScan } from "@modules/scan/application/approve-scan";
 import { createFigurePass } from "@modules/scan/application/figure-pass";
 import { createMathPass } from "@modules/scan/application/math-recognition";
-import { lettersOfResolution } from "@modules/scan/domain/profiles/book-anpec-estatistica-v1";
+import { lettersOfMarks, lettersOfResolution } from "@modules/scan/domain/profiles/book-anpec-estatistica-v1";
 import { reviewScan } from "@modules/scan/application/review-scan";
 import { runScan } from "@modules/scan/application/run-scan";
 import { startScan } from "@modules/scan/application/start-scan";
@@ -71,6 +71,14 @@ const BOOKS: Readonly<Record<string, Book>> = {
     answers: { profile: "book-anpec-estatistica-respostas-v1", pages: [1, 358] },
     label: "Questões ANPEC: Estatística",
   },
+  // A 5ª edição (2006 a 2015, Schmidt, Elsevier, A4, 318 páginas; a conta é imagem: a visão lê o recorte do item). Os outros
+  // quatro livros da série (Matemática, Microeconomia, Macroeconomia, Economia Brasileira) entram aqui com `anpecLayout5ed`.
+  anpec5: {
+    publicationId: "ed3b8165-ba5c-471a-8efe-172a4de975c6",
+    profile: "book-anpec-estatistica-5ed-v1",
+    answers: { profile: "book-anpec-estatistica-5ed-respostas-v1", pages: [1, 318] },
+    label: "Questões ANPEC: Estatística 2006-2015 (5ª ed.)",
+  },
 };
 
 // ─── Argumentos ─────────────────────────────────────────────────────────────
@@ -88,7 +96,7 @@ const ALLOW_AI = flag("ia");
 /** `--contar`: só conta as leituras que o cache não tem com o código de agora (use com `--etapa capturar`; não aprove). */
 const COUNT_ONLY = flag("contar");
 const APPLY = flag("aplicar");
-const CACHE_DIR = option("cache") ?? "/mnt/bak/LatexBookBank/ensaios/estatistica-cache";
+const CACHE_DIR = option("cache") ?? (BOOK === "anpec5" ? "/mnt/bak/LatexBookBank/ensaios/anpec-estatistica5-cache" : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
 const OUT = option("saida");
 const ANSWERS = flag("respostas");
 const NO_VISION = flag("sem-visao");
@@ -205,22 +213,13 @@ const cached = cachedRecognizer(visionProvider === null ? null : new VisionMathR
  * - o enunciado traz os itens com a marca do livro (⓪ a ④, que a visão escreve `$\odot$`, `$\textcircled{1}$`…): ela
  *   vira a letra ("a)" a "e)"), que é a marca que o divisor de subquestões reconhece.
  */
-const LETTERS = ["a", "b", "c", "d", "e"];
-const ITEM_MARK = /(^|\n)[ \t]*(?:\$?\\(?:odot|bigcirc|circledcirc)\$?|\$?\\textcircled\{([0-4])\}\$?|\$?\\mathcircled\{([0-4])\}\$?|([◎⊙⓪①②③④]))[ \t]*/gu;
-const CIRCLED = "⓪①②③④";
-const lettersOfMarks = (latex: string): string =>
-  latex.replace(ITEM_MARK, (_all, before: string, textcircled?: string, mathcircled?: string, glyph?: string) => {
-    const digit = textcircled ?? mathcircled ?? (glyph !== undefined && CIRCLED.includes(glyph) ? String(CIRCLED.indexOf(glyph)) : "0");
-    return `${before}${LETTERS[Number(digit)]!}) `;
-  });
-
 const recognizer: MathRecognitionProvider =
-  BOOK === "anpec"
+  BOOK.startsWith("anpec")
     ? {
         id: cached.id,
         recognize: async (request) => {
           const result = await cached.recognize(request);
-          return { ...result, latex: ANSWERS ? lettersOfResolution(result.latex) : lettersOfMarks(result.latex) };
+          return { ...result, latex: ANSWERS ? lettersOfResolution(result.latex) : lettersOfMarks(result.latex, false) };
         },
       }
     : cached;
