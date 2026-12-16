@@ -3,7 +3,7 @@
  * para o shell compilar (o Bun só escreve; o pdflatex roda fora dele).
  *
  *   DATABASE_URL=file:<banco> mise exec -- bun --conditions=react-server run scripts/verificar-anpec-prova.ts \
- *     --ano 2027 --gabarito <gabarito.json> --saida <pasta> [--publicacao <id>]
+ *     --ano <AAAA> [--gabarito <gabarito.json>] [--saida <pasta>] [--publicacao <id>]
  *
  * Só lê o banco. Sai com código 1 se algum item ficar sem Resposta, se a Resposta não bater com o gabarito, se faltar
  * subquestão ou se o LaTeX tiver `\fbox{?}`.
@@ -19,11 +19,15 @@ const option = (name: string): string | undefined => {
   const at = argv.indexOf(`--${name}`);
   return at >= 0 ? argv[at + 1] : undefined;
 };
-const ANO = Number(option("ano") ?? "2027");
-const GABARITO = option("gabarito");
-const OUT = option("saida");
-const PUBLICATION = option("publicacao") ?? "7d79f5f6-5e42-46da-92d5-9bdd840cfa73";
-if (!GABARITO || !OUT) throw new Error("Informe --gabarito <json> e --saida <pasta>.");
+const ANO = Number(option("ano"));
+if (!Number.isInteger(ANO)) throw new Error("Informe --ano <AAAA>.");
+const ROOT = process.env["ANPEC_PROVAS_DIR"] ?? "/home/chico/lbb-ensaios/anpec/provas";
+const GABARITO = option("gabarito") ?? path.join(ROOT, String(ANO), "rascunho", "gabarito.json");
+const OUT = option("saida") ?? path.join(ROOT, String(ANO), "verificacao");
+const TRANSCRICAO = path.join(ROOT, String(ANO), "transcricao.json");
+const PUBLICATION =
+  option("publicacao") ?? (JSON.parse(readFileSync(TRANSCRICAO, "utf8")) as { publicacao?: string }).publicacao;
+if (!PUBLICATION) throw new Error("Informe --publicacao <id> (ou `publicacao` na transcrição).");
 mkdirSync(OUT, { recursive: true });
 
 type Gabarito = Record<string, Record<string, { tipo: string; valores: string[]; anuladas: number[] }>>;

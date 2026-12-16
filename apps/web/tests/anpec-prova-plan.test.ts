@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -126,12 +127,16 @@ describe("planAnpecProva (ADR 0025)", () => {
   });
 });
 
-/** A transcrição real do Exame 2027, quando está nesta máquina: a forma do gabarito e o LaTeX sem problema. */
-const REAL = "/home/chico/lbb-ensaios/anpec/provas/2027/transcricao.json";
-describe.skipIf(!existsSync(REAL))("transcrição do Exame ANPEC 2027", () => {
-  const real = JSON.parse(readFileSync(REAL, "utf8")) as Transcricao;
+/** As transcrições reais dos exames que estão nesta máquina (um `transcricao.json` por ano): a forma do gabarito e o LaTeX sem problema. */
+const ROOT = process.env["ANPEC_PROVAS_DIR"] ?? "/home/chico/lbb-ensaios/anpec/provas";
+const YEARS = existsSync(ROOT)
+  ? readdirSync(ROOT).filter((dir) => /^\d{4}$/.test(dir) && existsSync(path.join(ROOT, dir, "transcricao.json")))
+  : [];
+describe.skipIf(YEARS.length === 0).each(YEARS)("transcrição do Exame ANPEC %s", (year) => {
+  const real = JSON.parse(readFileSync(path.join(ROOT, year, "transcricao.json"), "utf8")) as Transcricao;
 
-  it("tem as cinco provas na ordem oficial, 10 questões objetivas cada, e nenhuma resposta vazia nas objetivas", () => {
+  it("é do ano certo e tem as cinco provas na ordem oficial, 10 questões objetivas cada, e nenhuma resposta vazia nas objetivas", () => {
+    expect(String(real.ano)).toBe(year);
     expect(real.capitulos.map((c) => c.prova)).toEqual(["Macroeconomia", "Estatística", "Economia Brasileira", "Matemática", "Microeconomia"]);
     for (const row of countProvas(real)) expect(row.semResposta).toBe(0);
     for (const cap of real.capitulos) {

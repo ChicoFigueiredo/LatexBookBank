@@ -4,7 +4,7 @@
  * Resposta do gabarito, a numérica sem filhas, banca/ano/tags/chave e a âncora de cada questão na página do PDF.
  *
  *   cd apps/web && DATABASE_URL=file:<banco> STORAGE_ROOT=<pasta> mise exec -- bun --conditions=react-server \
- *     run scripts/apply-anpec-prova.ts --ano 2027 [--transcricao <json>] [--pdf <pdf>] [--publicacao <id>] [--aplicar]
+ *     run scripts/apply-anpec-prova.ts --ano <AAAA> [--transcricao <json>] [--pdf <pdf>] [--publicacao <id>] [--aplicar]
  *
  * Não usa IA e não chama rede. Sem `--aplicar` só roda numa cópia do banco (o nome precisa ter "copia"). No banco real:
  * com o app parado e depois de um backup, o mesmo comando com `--aplicar`. Recusa publicação que já tem nós (não duplica).
@@ -28,7 +28,8 @@ const option = (name: string): string | undefined => {
   return at >= 0 ? argv[at + 1] : undefined;
 };
 const APPLY = argv.includes("--aplicar");
-const ANO = Number(option("ano") ?? "2027");
+const ANO = Number(option("ano"));
+if (!Number.isInteger(ANO)) throw new Error("Informe --ano <AAAA>.");
 const ROOT = process.env["ANPEC_PROVAS_DIR"] ?? "/home/chico/lbb-ensaios/anpec/provas";
 const TRANSCRICAO = option("transcricao") ?? path.join(ROOT, String(ANO), "transcricao.json");
 const PDF = option("pdf") ?? path.join(ROOT, String(ANO), `Exame ANPEC ${ANO}.pdf`);
