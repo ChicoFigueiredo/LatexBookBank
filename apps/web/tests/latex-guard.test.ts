@@ -34,6 +34,14 @@ describe("latexProblem", () => {
     expect(latexProblem("\\begin{gather*}\nx = 1 \\\\\ny = 2\n\\end{gather*}")).toBeNull();
   });
 
+  it("aceita \\middle entre \\left e \\right (conjunto definido por propriedade)", () => {
+    expect(latexProblem("$\\left\\{x \\in \\mathbb{R} \\;\\middle|\\; |x| < 1\\right\\}$")).toBeNull();
+  });
+
+  it("aceita \\raisebox (rótulo de célula numa tabela de jogo)", () => {
+    expect(latexProblem("\\begin{tabular}{|c|c|}\n\\raisebox{1ex}{JOGADOR 1} & D \\\\\n\\end{tabular}")).toBeNull();
+  });
+
   it("lê o \\\\ como quebra de linha: \\\\pessoas, \\\\( e \\\\[1ex] não são comando nem abertura de matemática", () => {
     expect(latexProblem("\\begin{tabular}{c}Moram com\\\\pessoas do grupo\\\\(de risco)\\end{tabular}")).toBeNull();
     expect(latexProblem("\\[\nf(x) = \\begin{cases} 1, & x > 0 \\\\[1ex] 0, & \\text{c.c.} \\end{cases}\n\\]")).toBeNull();

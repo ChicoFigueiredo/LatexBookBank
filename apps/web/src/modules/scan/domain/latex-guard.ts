@@ -32,7 +32,7 @@ const MATH_ONLY = words(`
   alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi pi varpi rho varrho sigma
   varsigma tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega
   mathbb mathcal mathrm mathbf mathit mathsf mathscr operatorname overline overrightarrow overleftarrow overleftrightarrow widehat widetilde hat bar vec tilde dot ddot imath jmath
-  left right big Big bigg Bigg binom stackrel overset underset displaystyle textstyle scriptstyle limits nolimits substack
+  left right middle big Big bigg Bigg binom stackrel overset underset displaystyle textstyle scriptstyle limits nolimits substack
   sin cos tan cot sec csc log ln exp max min sup inf det gcd deg arg lg Pr mod bmod pmod sinh cosh tanh coth iint iiint dim ker hom
   sen tg cotg cossec cosec arcsen arctg arccotg arcsin arccos arctan senh tgh cotgh mdc mmc
   sinh cosh tanh coth iint iiint iiiint idotsint
@@ -53,7 +53,7 @@ const ANYWHERE = words(`
   textbullet textendash textemdash textquoteleft textquoteright textquotedblleft textquotedblright
   quad qquad ldots dots hline noindent par newline hspace vspace centering includegraphics caption label
   fbox mbox underline small scriptsize footnotesize large tiny normalsize textwidth linewidth columnwidth hfill
-  multicolumn cline shortstack medskip smallskip bigskip dotfill
+  multicolumn cline shortstack medskip smallskip bigskip dotfill raisebox
 `);
 
 const MATH_ENVIRONMENTS = words("cases array aligned align gather gathered matrix pmatrix bmatrix vmatrix Vmatrix split equation multline");
