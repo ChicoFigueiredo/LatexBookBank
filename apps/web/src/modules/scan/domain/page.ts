@@ -424,7 +424,7 @@ function boundsOf(spans: readonly TextSpan[]): Rect {
   };
 }
 
-function makeLine(
+export function makeLine(
   pageNumber: number,
   index: number,
   spans: readonly TextSpan[],
