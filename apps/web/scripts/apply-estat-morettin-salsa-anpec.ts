@@ -79,6 +79,13 @@ const BOOKS: Readonly<Record<string, Book>> = {
     answers: { profile: "book-anpec-estatistica-5ed-respostas-v1", pages: [1, 318] },
     label: "Questões ANPEC: Estatística 2006-2015 (5ª ed.)",
   },
+  // Matemática (Calibre 2685, 334 páginas): a mesma diagramação, com o nome das fontes embaralhado (`anpecLayout5ed` com `boldFont`).
+  mat: {
+    publicationId: "e1da0c84-19c7-4ba2-9b79-0fde985b6a37",
+    profile: "book-anpec-matematica-5ed-v1",
+    answers: { profile: "book-anpec-matematica-5ed-respostas-v1", pages: [1, 334] },
+    label: "Questões ANPEC: Matemática 2006-2015 (5ª ed.)",
+  },
 };
 
 // ─── Argumentos ─────────────────────────────────────────────────────────────
@@ -96,7 +103,9 @@ const ALLOW_AI = flag("ia");
 /** `--contar`: só conta as leituras que o cache não tem com o código de agora (use com `--etapa capturar`; não aprove). */
 const COUNT_ONLY = flag("contar");
 const APPLY = flag("aplicar");
-const CACHE_DIR = option("cache") ?? (BOOK === "anpec5" ? "/mnt/bak/LatexBookBank/ensaios/anpec-estatistica5-cache" : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
+const CACHE_DIR =
+  option("cache") ??
+  (BOOK === "anpec5" ? "/mnt/bak/LatexBookBank/ensaios/anpec-estatistica5-cache" : BOOK === "mat" ? "/mnt/bak/LatexBookBank/ensaios/anpec-matematica-cache" : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
 const OUT = option("saida");
 const ANSWERS = flag("respostas");
 const NO_VISION = flag("sem-visao");
@@ -214,7 +223,7 @@ const cached = cachedRecognizer(visionProvider === null ? null : new VisionMathR
  *   vira a letra ("a)" a "e)"), que é a marca que o divisor de subquestões reconhece.
  */
 const recognizer: MathRecognitionProvider =
-  BOOK.startsWith("anpec")
+  (BOOK.startsWith("anpec") || BOOK === "mat")
     ? {
         id: cached.id,
         recognize: async (request) => {
