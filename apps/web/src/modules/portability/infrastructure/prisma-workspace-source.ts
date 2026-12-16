@@ -10,6 +10,7 @@ import type {
 import { archiveExtensionFor } from "@modules/portability/domain/portable-schema";
 import type { StorageProvider } from "@/shared/ports";
 import { asStorageKey } from "@/shared/ports";
+import type { Prisma } from "@/generated/prisma/client";
 
 /**
  * Lê um workspace inteiro do banco, e busca os assets no `StorageProvider`.
@@ -52,13 +53,35 @@ const describe = (row: OwnedAssetRow): RuntimeAsset => ({
 
 const iso = (date: Date | null): string | null => (date === null ? null : date.toISOString());
 
+/**
+ * `publicationIds` faz o `.lbb` de livro (ADR 0024): só aqueles livros da biblioteca, com as tags
+ * que as questões deles usam e o histórico deles — sem avaliações, templates nem referências, que
+ * são da biblioteca e não do livro.
+ */
 export async function readWorkspaceForExport(
   workspaceId: string,
   storage: StorageProvider,
+  options: { readonly publicationIds?: readonly string[] } = {},
 ): Promise<WorkspaceExport | null> {
+  const book = options.publicationIds !== undefined;
   const row = await prisma.workspace.findUnique({
     where: { id: workspaceId },
     select: {
+      // As referências (ADR 0024): os livros compartilhados com esta biblioteca e as que ela inclui.
+      sharedPublications: {
+        select: {
+          publication: {
+            select: {
+              id: true,
+              title: true,
+              isbn: true,
+              legacyUuid: true,
+              workspace: { select: { slug: true, name: true } },
+            },
+          },
+        },
+      },
+      inclusions: { select: { child: { select: { slug: true, name: true } } } },
       name: true,
       slug: true,
       description: true,
@@ -129,10 +152,12 @@ export async function readWorkspaceForExport(
         },
       },
       publications: {
+        ...(book ? { where: { id: { in: [...(options.publicationIds ?? [])] } } } : {}),
         orderBy: [{ createdAt: "asc" }, { title: "asc" }],
         select: {
           id: true,
           title: true,
+          shares: { select: { workspace: { select: { slug: true, name: true } } } },
           subtitle: true,
           publisher: true,
           nickname: true,
@@ -156,94 +181,22 @@ export async function readWorkspaceForExport(
           metadataJson: true,
           coverAssetId: true,
           sourcePdfAssetId: true,
-          // A lixeira também: excluir tira das telas, não do acervo (v3).
-          nodes: {
-            orderBy: { sortKey: "asc" },
-            select: {
-              id: true,
-              parentId: true,
-              kind: true,
-              title: true,
-              slug: true,
-              sortKey: true,
-              numberingStyle: true,
-              originalLabel: true,
-              legacyId: true,
-              deletedAt: true,
-              bodyLatex: true,
-              anchors: {
-                orderBy: { sortOrder: "asc" },
-                select: {
-                  role: true,
-                  sourceAnchor: {
-                    select: {
-                      pageNumber: true,
-                      xNormalized: true,
-                      yNormalized: true,
-                      widthNormalized: true,
-                      heightNormalized: true,
-                      rotation: true,
-                      sourceText: true,
-                      extractionMethod: true,
-                      extractionModel: true,
-                      metadataJson: true,
-                      sourceAssetId: true,
-                      cropAssetId: true,
-                    },
-                  },
-                },
-              },
-              question: {
-                select: {
-                  id: true,
-                  type: true,
-                  nickname: true,
-                  statementLatex: true,
-                  solutionLatex: true,
-                  answerLatex: true,
-                  complementLatex: true,
-                  originalLatex: true,
-                  instructionsLatex: true,
-                  shuffleSubquestions: true,
-                  boundToParent: true,
-                  difficulty: true,
-                  year: true,
-                  board: true,
-                  institution: true,
-                  role: true,
-                  roleLevel: true,
-                  publisher: true,
-                  videoUrl: true,
-                  status: true,
-                  validationStatus: true,
-                  legacyId: true,
-                  tags: { select: { tag: { select: { name: true } } } },
-                  options: {
-                    orderBy: { sortKey: "asc" },
-                    select: {
-                      id: true,
-                      sortKey: true,
-                      statementLatex: true,
-                      solutionLatex: true,
-                      originalLatex: true,
-                      isCorrect: true,
-                      weight: true,
-                      legacyId: true,
-                      legacyMarcacao: true,
-                    },
-                  },
-                },
-              },
-            },
-          },
         },
       },
     },
   });
   if (!row) return null;
 
+  // A lixeira também: excluir tira das telas, não do acervo (v3). Os nós vêm à parte, livro a livro
+  // e em fatias: num `select` aninhado, o Prisma pedia as âncoras e as questões de todos os nós de
+  // uma vez, e um livro de 3 mil nós passava do limite de parâmetros do SQLite.
+  const publications = [];
+  for (const publication of row.publications) {
+    publications.push({ ...publication, nodes: await loadNodes(publication.id) });
+  }
+
   // Os ids que o livro cita por ponteiro: capa, PDF fonte e os arquivos das âncoras.
-  const cited = row.publications.flatMap((publication) => [
+  const cited = publications.flatMap((publication) => [
     publication.coverAssetId,
     publication.sourcePdfAssetId,
     ...publication.nodes.flatMap((node) =>
@@ -275,7 +228,7 @@ export async function readWorkspaceForExport(
 
   // O histórico de tudo o que o arquivo leva. `Revision` não tem `workspaceId`: chega-se a ela
   // pelo id da entidade, e só a entidade exportada tem para onde voltar.
-  const entityIds = row.publications.flatMap((publication) => [
+  const entityIds = publications.flatMap((publication) => [
     publication.id,
     ...publication.nodes.flatMap((node) => [
       node.id,
@@ -300,16 +253,33 @@ export async function readWorkspaceForExport(
     );
   }
 
+  // No `.lbb` de livro, só as tags que as questões dele usam: as outras são da biblioteca.
+  const usedTags = new Set(
+    publications.flatMap((publication) =>
+      publication.nodes.flatMap((node) => node.question?.tags.map((link) => link.tag.name) ?? []),
+    ),
+  );
+
   const workspace: RuntimeWorkspace = {
     name: row.name,
     slug: row.slug,
     description: row.description,
     legacyId: row.legacyId,
     legacySourcePath: row.legacySourcePath,
-    tags: row.tags,
-    templates: row.templates,
+    tags: book ? row.tags.filter((tag) => usedTags.has(tag.name)) : row.tags,
+    templates: book ? [] : row.templates,
+    sharedIn: book
+      ? []
+      : row.sharedPublications.map(({ publication }) => ({
+          id: publication.id,
+          title: publication.title,
+          isbn: publication.isbn,
+          legacyUuid: publication.legacyUuid,
+          origin: publication.workspace,
+        })),
+    includes: book ? [] : row.inclusions.map((inclusion) => inclusion.child),
     revisions: revisions.map((revision) => ({ ...revision, createdAt: revision.createdAt.toISOString() })),
-    assessments: row.assessments.map((assessment) => ({
+    assessments: (book ? [] : row.assessments).map((assessment) => ({
       title: assessment.title,
       subtitle: assessment.subtitle,
       notes: assessment.notes,
@@ -333,7 +303,7 @@ export async function readWorkspaceForExport(
         createdAt: variant.createdAt.toISOString(),
       })),
     })),
-    publications: row.publications.map((publication) => {
+    publications: publications.map((publication) => {
       // Os arquivos das questões deste livro; o que o livro citar e não estiver aqui é dele.
       const questionAssets = new Map<string, readonly OwnedAssetRow[]>();
       const inQuestions = new Set<string>();
@@ -384,6 +354,7 @@ export async function readWorkspaceForExport(
         authors: publication.authors.map((entry) => entry.author.name),
         captureProfileId: publication.captureProfileId,
         resolvesPublicationId: publication.resolvesPublicationId,
+        sharedWith: book ? [] : publication.shares.map((share) => share.workspace),
         legacyId: publication.legacyId,
         legacyUuid: publication.legacyUuid,
         legacyUpdatedAt: iso(publication.legacyUpdatedAt),
@@ -481,4 +452,127 @@ function parseIds(raw: string): readonly string[] {
   } catch {
     return [];
   }
+}
+
+/**
+ * O que vai no `.lbb` de um livro (ADR 0024): o livro e, se pedido, o par — o livro que ele resolve
+ * e os que o resolvem —, desde que da mesma biblioteca de origem. O par mora junto (PR 1), então
+ * de origem diferente só sobra dado antigo, e esse fica de fora em vez de arrastar outra biblioteca.
+ * `null` quando o livro não existe.
+ */
+export async function bookExportScope(
+  publicationId: string,
+  withPair: boolean,
+): Promise<{ readonly workspaceId: string; readonly title: string; readonly publicationIds: readonly string[] } | null> {
+  const book = await prisma.publication.findUnique({
+    where: { id: publicationId },
+    select: {
+      id: true,
+      title: true,
+      workspaceId: true,
+      resolvesPublication: { select: { id: true, workspaceId: true } },
+      resolutionBooks: { select: { id: true, workspaceId: true } },
+    },
+  });
+  if (!book) return null;
+  const pair = withPair
+    ? [...(book.resolvesPublication ? [book.resolvesPublication] : []), ...book.resolutionBooks]
+        .filter((other) => other.workspaceId === book.workspaceId)
+        .map((other) => other.id)
+    : [];
+  return { workspaceId: book.workspaceId, title: book.title, publicationIds: [book.id, ...pair] };
+}
+
+/** O nó com âncoras, questão, tags e alternativas — carregado em fatias por `loadNodes`. */
+const NODE_SELECT = {
+  id: true,
+  parentId: true,
+  kind: true,
+  title: true,
+  slug: true,
+  sortKey: true,
+  numberingStyle: true,
+  originalLabel: true,
+  legacyId: true,
+  deletedAt: true,
+  bodyLatex: true,
+  anchors: {
+    orderBy: { sortOrder: "asc" },
+    select: {
+      role: true,
+      sourceAnchor: {
+        select: {
+          pageNumber: true,
+          xNormalized: true,
+          yNormalized: true,
+          widthNormalized: true,
+          heightNormalized: true,
+          rotation: true,
+          sourceText: true,
+          extractionMethod: true,
+          extractionModel: true,
+          metadataJson: true,
+          sourceAssetId: true,
+          cropAssetId: true,
+        },
+      },
+    },
+  },
+  question: {
+    select: {
+      id: true,
+      type: true,
+      nickname: true,
+      statementLatex: true,
+      solutionLatex: true,
+      answerLatex: true,
+      complementLatex: true,
+      originalLatex: true,
+      instructionsLatex: true,
+      shuffleSubquestions: true,
+      boundToParent: true,
+      difficulty: true,
+      year: true,
+      board: true,
+      institution: true,
+      role: true,
+      roleLevel: true,
+      publisher: true,
+      videoUrl: true,
+      status: true,
+      validationStatus: true,
+      legacyId: true,
+      tags: { select: { tag: { select: { name: true } } } },
+      options: {
+        orderBy: { sortKey: "asc" },
+        select: {
+          id: true,
+          sortKey: true,
+          statementLatex: true,
+          solutionLatex: true,
+          originalLatex: true,
+          isCorrect: true,
+          weight: true,
+          legacyId: true,
+          legacyMarcacao: true,
+        },
+      },
+    },
+  },
+} as const satisfies Prisma.DocumentNodeSelect;
+
+/** Os nós de um livro em ordem, com o que o arquivo leva de cada um, `IN_LIST_LIMIT` por consulta. */
+async function loadNodes(publicationId: string) {
+  const order = await prisma.documentNode.findMany({
+    where: { publicationId },
+    orderBy: { sortKey: "asc" },
+    select: { id: true },
+  });
+  const byId = new Map<string, Prisma.DocumentNodeGetPayload<{ select: typeof NODE_SELECT }>>();
+  for (const ids of inChunks(order.map((node) => node.id))) {
+    for (const node of await prisma.documentNode.findMany({ where: { id: { in: ids } }, select: NODE_SELECT })) {
+      byId.set(node.id, node);
+    }
+  }
+  return order.flatMap((node) => byId.get(node.id) ?? []);
 }

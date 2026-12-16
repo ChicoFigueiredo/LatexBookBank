@@ -8,6 +8,7 @@ import {
   assetPath,
   CorruptArchiveError,
   PORTABLE_FORMAT_VERSION,
+  type PortableScope,
   type PortableManifest,
   type PortableWorkspace,
 } from "./portable-schema";
@@ -51,6 +52,8 @@ export interface ArchiveAsset {
 }
 
 export interface WriteInput {
+  /** Biblioteca inteira (padrão) ou um livro só (ADR 0024). */
+  readonly scope?: PortableScope;
   readonly workspace: PortableWorkspace;
   readonly assets: readonly ArchiveAsset[];
   readonly appVersion: string;
@@ -113,6 +116,7 @@ export async function writeArchive(
 
   const manifest: PortableManifest = {
     formatVersion: PORTABLE_FORMAT_VERSION,
+    scope: input.scope ?? "workspace",
     appVersion: input.appVersion,
     exportedAt: input.exportedAt,
     workspace: { name: input.workspace.name, slug: input.workspace.slug },

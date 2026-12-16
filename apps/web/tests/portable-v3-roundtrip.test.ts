@@ -244,9 +244,9 @@ describe("exportar um acervo e restaurá-lo noutro banco", () => {
     await disposeB?.();
   });
 
-  it("o arquivo é um .lbb v3", async () => {
+  it("o arquivo é um .lbb v4", async () => {
     const { readArchive } = await import("@modules/portability/domain/portable-archive");
-    expect((await readArchive(archiveBytes)).manifest.formatVersion).toBe(3);
+    expect((await readArchive(archiveBytes)).manifest.formatVersion).toBe(4);
   });
 
   it("exportar de novo o que foi restaurado dá o mesmo arquivo, campo a campo", () => {

@@ -53,7 +53,21 @@ testável sem banco.
   livro de todas as bibliotecas. No livro compartilhado aparece "Deixar de compartilhar aqui"; no
   que veio por uma incluída, nada.
 - **O `.lbb` da biblioteca continua levando só os livros de que ela é a origem.** Os
-  compartilhamentos e as inclusões vão como referência, no formato novo, no PR do `.lbb` de um livro.
-  Até lá, exportar uma biblioteca não leva nem a referência.
+  compartilhamentos e as inclusões vão como referência (formato v4): os livros compartilhados com
+  ela (id, título, ISBN, `legacyUuid` e a biblioteca de origem), as bibliotecas que ela inclui e, em
+  cada livro dela, as bibliotecas com que ele é compartilhado. Ao restaurar, cada referência é
+  refeita se o destino tiver o livro (pelo id, depois `legacyUuid`, ISBN e título na origem de mesmo
+  nome) ou a biblioteca (pelo slug, depois pelo nome). O que não existe lá entra no relatório da
+  importação, e nada é inventado. A inclusão que fecharia laço também fica de fora.
+- **O `.lbb` de um livro entra numa biblioteca escolhida.** Ele leva o livro e, por padrão, o par;
+  as tags que as questões dele usam; o histórico; os arquivos. Não leva provas, modelos nem
+  referências, que são da biblioteca. Importado, não cria biblioteca: os livros nascem na escolhida,
+  e as tags se juntam às dela pelo nome. As colisões seguem a regra de sempre: o conflito aparece, e
+  sem o aceite nada é gravado; aceito, o livro entra como cópia. O manifesto diz o escopo
+  (`workspace` ou `book`). O `.lbb` de biblioteca não entra dentro de outra, e o de livro não vira
+  biblioteca.
+- **O formato sobe para a v4, e a v3 continua abrindo.** Um app que só conhecesse a v3 leria o
+  `.lbb` de livro como biblioteca nova, e isso é a restauração plausível e errada que a regra do
+  formato recusa. A v3 lê como biblioteca sem referências: é o backup de antes.
 - **A contagem de livros dos cards em `/bibliotecas` é a dos livros de origem;** a estante mostra
   todos, com selo. O card de quem inclui diz "inclui Cálculo, EDO".

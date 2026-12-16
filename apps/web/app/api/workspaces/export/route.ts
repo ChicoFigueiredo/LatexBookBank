@@ -1,6 +1,9 @@
 import { toPortable } from "@modules/portability/application/export-workspace";
 import { writeArchive } from "@modules/portability/domain/portable-archive";
-import { readWorkspaceForExport } from "@modules/portability/infrastructure/prisma-workspace-source";
+import {
+  bookExportScope,
+  readWorkspaceForExport,
+} from "@modules/portability/infrastructure/prisma-workspace-source";
 import { storage } from "@infrastructure/composition";
 import { env } from "@/shared/config/env";
 import { NextResponse } from "next/server";
@@ -20,16 +23,32 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   try {
-    const workspaceId = new URL(request.url).searchParams.get("workspaceId");
+    const params = new URL(request.url).searchParams;
+    // `publicationId` faz o `.lbb` de um livro (ADR 0024); `withPair=0` deixa o par de fora.
+    const publicationId = params.get("publicationId");
+    const book =
+      publicationId === null ? null : await bookExportScope(publicationId, params.get("withPair") !== "0");
+    if (publicationId !== null && book === null) {
+      return NextResponse.json(
+        { error: "publication_not_found", message: "Este livro não existe." },
+        { status: 404 },
+      );
+    }
+
+    const workspaceId = book?.workspaceId ?? params.get("workspaceId");
     if (workspaceId === null) {
       return NextResponse.json(
-        { error: "bad_request", message: "`workspaceId` é obrigatório." },
+        { error: "bad_request", message: "`workspaceId` ou `publicationId` é obrigatório." },
         { status: 400 },
       );
     }
 
     const files = storage();
-    const source = await readWorkspaceForExport(workspaceId, files);
+    const source = await readWorkspaceForExport(
+      workspaceId,
+      files,
+      book === null ? {} : { publicationIds: book.publicationIds },
+    );
 
     if (source === null) {
       return NextResponse.json(
@@ -39,16 +58,28 @@ export async function GET(request: Request) {
     }
 
     const archive = await writeArchive({
+      scope: book === null ? "workspace" : "book",
       workspace: toPortable(source.workspace),
       assets: source.assets,
       appVersion: env().appVersion,
       exportedAt: new Date().toISOString(),
     });
 
+    // O nome do arquivo: o slug da biblioteca, ou o título do livro sem o que o cabeçalho não aceita.
+    const filename =
+      book === null
+        ? source.workspace.slug
+        : book.title
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .replace(/[^A-Za-z0-9]+/g, "-")
+            .replace(/^-|-$/g, "")
+            .toLowerCase() || "livro";
+
     return new NextResponse(archive as unknown as BodyInit, {
       headers: {
         "content-type": "application/zip",
-        "content-disposition": `attachment; filename="${source.workspace.slug}.lbb"`,
+        "content-disposition": `attachment; filename="${filename}.lbb"`,
         /**
          * **O tamanho, para o navegador desenhar a barra** (#195).
          *

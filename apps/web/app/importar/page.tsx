@@ -15,10 +15,19 @@ import { ImportScreen } from "./import-screen";
  */
 export const dynamic = "force-dynamic";
 
-export default async function ImportPage() {
+export default async function ImportPage({
+  searchParams,
+}: {
+  readonly searchParams: Promise<{ readonly destino?: string }>;
+}) {
   const libraries = await new PrismaLibraryRepository().list();
+  // `?destino=` vem do "Adicionar livro" de uma biblioteca: o `.lbb` de livro entra nela.
+  const { destino } = await searchParams;
 
   return (
-    <ImportScreen libraries={libraries.map(({ id, name }) => ({ id, name }))} />
+    <ImportScreen
+      libraries={libraries.map(({ id, name }) => ({ id, name }))}
+      initialTarget={destino ?? null}
+    />
   );
 }

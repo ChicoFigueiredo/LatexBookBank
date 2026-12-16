@@ -60,7 +60,7 @@ describe("exportar e importar um livro escaneado", () => {
     });
 
     const read = await readArchive(bytes);
-    expect(read.manifest.formatVersion).toBe(3);
+    expect(read.manifest.formatVersion).toBe(4);
     const report = await writeImportedWorkspace(toRuntime(read.workspace), read.assets, storage);
     expect(report.missingAssets).toEqual([]);
 

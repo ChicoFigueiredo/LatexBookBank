@@ -48,11 +48,13 @@ export async function POST(request: Request) {
       {
         dryRun: params.get("dryRun") === "1",
         acceptCollisions: params.get("acceptCollisions") === "1",
+        // A biblioteca onde entra o `.lbb` de um livro (ADR 0024); o de biblioteca não leva.
+        targetWorkspaceId: params.get("workspaceId"),
       },
       {
         readIndex: readExistingIndex,
         describeConflicts,
-        write: (plan, assets) => writeImportedWorkspace(plan, assets, files),
+        write: (plan, assets, target) => writeImportedWorkspace(plan, assets, files, target),
       },
     );
 

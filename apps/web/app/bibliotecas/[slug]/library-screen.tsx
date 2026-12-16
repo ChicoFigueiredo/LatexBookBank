@@ -506,10 +506,10 @@ export function LibraryScreen({
             desc="PDF, imagem ou EPUB como PDF fonte de um livro novo."
           />
           <Origem
-            href="/importar"
+            href={`/importar?destino=${library.id}`}
             icon="download-cloud"
-            title="Importar acervo .lbb"
-            desc="Traz bibliotecas, livros e questões já estruturados — não cria um livro novo."
+            title="Importar livro .lbb"
+            desc="Um livro já digitalizado, com questões, figuras e histórico, exportado de outra biblioteca ou de outro acervo."
           />
         </div>
       </Modal>

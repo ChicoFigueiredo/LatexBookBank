@@ -139,10 +139,26 @@ export function LibrariesBlock({
         </div>
       )}
 
-      {pairTitle && (sharedWith.length > 0 || candidates.length > 0) && (
+      {/*
+        O `.lbb` de um livro só (ADR 0024): as questões, as figuras e o histórico dele, para entrar
+        em outra biblioteca ou outro acervo. O par vai junto se a caixa abaixo estiver marcada.
+      */}
+      <div style={ROW}>
+        <Button
+          size="sm"
+          variant="secondary"
+          icon="download-cloud"
+          // Download de arquivo, não navegação: a rota devolve `Content-Disposition`.
+          href={`/api/workspaces/export?publicationId=${bookId}${pairTitle && !comPar ? "&withPair=0" : ""}`}
+        >
+          Exportar livro (.lbb)
+        </Button>
+      </div>
+
+      {pairTitle && (
         <label style={ROW}>
           <input type="checkbox" checked={comPar} onChange={(event) => setComPar(event.target.checked)} />
-          <span>Levar junto “{pairTitle}”, o par deste livro</span>
+          <span>Levar junto “{pairTitle}”, o par deste livro — ao compartilhar e ao exportar</span>
         </label>
       )}
 
