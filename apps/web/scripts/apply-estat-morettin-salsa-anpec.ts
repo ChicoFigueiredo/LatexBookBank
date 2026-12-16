@@ -2,7 +2,7 @@
  * Captura e aprova os livros da biblioteca **Estatística** com os perfis `book-*-estatistica-*`.
  *
  *   DATABASE_URL=file:<banco> STORAGE_ROOT=<pasta> AI_BASE_URL=… AI_VISION_MODEL=… \
- *   bun --conditions=react-server run scripts/apply-estat-morettin-salsa-anpec.ts --livro morettin|salsa|anpec [--respostas]
+ *   bun --conditions=react-server run scripts/apply-estat-morettin-salsa-anpec.ts --livro morettin|salsa|anpec|anpec5 [--respostas]
  *     [--etapa capturar|aprovar|tudo] [--paginas A-B] [--sem-visao | --ia | --contar] [--aplicar] [--cache <pasta>] [--saida <json>]
  *
  * As publicações (PDF digital já importado do Calibre) existem no banco; o script não importa nada:
@@ -71,6 +71,14 @@ const BOOKS: Readonly<Record<string, Book>> = {
     answers: { profile: "book-anpec-estatistica-respostas-v1", pages: [1, 358] },
     label: "Questões ANPEC: Estatística",
   },
+  // A 5ª edição (2006 a 2015, Schmidt, Elsevier, A4, 318 páginas; a conta é imagem: a visão lê o recorte do item). Os outros
+  // quatro livros da série (Matemática, Microeconomia, Macroeconomia, Economia Brasileira) entram aqui com `anpecLayout5ed`.
+  anpec5: {
+    publicationId: "ed3b8165-ba5c-471a-8efe-172a4de975c6",
+    profile: "book-anpec-estatistica-5ed-v1",
+    answers: { profile: "book-anpec-estatistica-5ed-respostas-v1", pages: [1, 318] },
+    label: "Questões ANPEC: Estatística 2006-2015 (5ª ed.)",
+  },
 };
 
 // ─── Argumentos ─────────────────────────────────────────────────────────────
@@ -88,7 +96,7 @@ const ALLOW_AI = flag("ia");
 /** `--contar`: só conta as leituras que o cache não tem com o código de agora (use com `--etapa capturar`; não aprove). */
 const COUNT_ONLY = flag("contar");
 const APPLY = flag("aplicar");
-const CACHE_DIR = option("cache") ?? "/mnt/bak/LatexBookBank/ensaios/estatistica-cache";
+const CACHE_DIR = option("cache") ?? (BOOK === "anpec5" ? "/mnt/bak/LatexBookBank/ensaios/anpec-estatistica5-cache" : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
 const OUT = option("saida");
 const ANSWERS = flag("respostas");
 const NO_VISION = flag("sem-visao");
@@ -215,7 +223,7 @@ const lettersOfMarks = (latex: string): string =>
   });
 
 const recognizer: MathRecognitionProvider =
-  BOOK === "anpec"
+  BOOK.startsWith("anpec")
     ? {
         id: cached.id,
         recognize: async (request) => {
