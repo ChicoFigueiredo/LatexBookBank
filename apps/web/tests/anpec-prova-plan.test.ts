@@ -254,10 +254,23 @@ describe.skipIf(YEARS.length === 0).each(YEARS)("transcrição do Exame ANPEC %s
     expect([10, 15]).toContain(PER_PROVA);
   });
 
-  it("é do ano certo e tem as cinco provas na ordem oficial, o número de questões objetivas de cada uma, e nenhuma resposta vazia nas objetivas", () => {
+  // A Resposta vem só do gabarito oficial (ADR 0025): fica vazia exatamente onde o `gabarito.json` do ano não traz valor
+  // (anos sem gabarito, como 1990–1992, ou quesito em branco no gabarito). Nunca se deduz.
+  const gabaritoFile = path.join(ROOT, year, "rascunho", "gabarito.json");
+  const gabarito = existsSync(gabaritoFile)
+    ? (JSON.parse(readFileSync(gabaritoFile, "utf8")) as { gabarito: Record<string, Record<string, { valores: string[] }>> }).gabarito
+    : null;
+  const semValorNoGabarito = (slug: string, numero: number, indice: number): boolean => gabarito === null || (gabarito[slug]?.[String(numero)]?.valores[indice] ?? "") === "";
+
+  it("é do ano certo e tem as cinco provas na ordem oficial, o número de questões objetivas de cada uma, e Resposta vazia só onde o gabarito não traz valor", () => {
     expect(String(real.ano)).toBe(year);
     expect(real.capitulos.map((c) => c.prova)).toEqual(["Macroeconomia", "Estatística", "Economia Brasileira", "Matemática", "Microeconomia"]);
-    for (const row of countProvas(real)) expect(row.semResposta).toBe(0);
+    for (const cap of real.capitulos) {
+      const vazias = cap.questoes
+        .filter((q) => q.tipo !== "discursiva")
+        .flatMap((q) => (q.tipo === "numerica" ? (q.resposta === "" ? [[q.numero, 0] as const] : []) : q.itens.filter((i) => i.resposta === "").map((i) => [q.numero, i.indice] as const)));
+      expect(vazias.filter(([numero, indice]) => !semValorNoGabarito(cap.slug, numero, indice))).toEqual([]);
+    }
     for (const cap of real.capitulos) {
       const groups = new Map<string, number>();
       for (const q of cap.questoes.filter((q) => q.tipo !== "discursiva")) groups.set(q.secao ?? "", (groups.get(q.secao ?? "") ?? 0) + 1);
@@ -266,8 +279,8 @@ describe.skipIf(YEARS.length === 0).each(YEARS)("transcrição do Exame ANPEC %s
       const onlyEssays = cap.slug === "economia-brasileira" && cap.questoes.every((q) => q.tipo === "discursiva");
       expect(groups.size).toBe(onlyEssays ? 0 : cap.slug === "estatistica" && year === "2022" ? 2 : 1);
       for (const q of cap.questoes) {
-        if (q.tipo === "vf") expect(q.itens.map((i) => i.resposta).every((r) => ["V", "F", "Anulado"].includes(r))).toBe(true);
-        if (q.tipo === "numerica") expect(q.resposta).toMatch(/^(\d\d|Anulado)$/);
+        if (q.tipo === "vf") expect(q.itens.every((i) => ["V", "F", "Anulado"].includes(i.resposta) || (i.resposta === "" && semValorNoGabarito(cap.slug, q.numero, i.indice)))).toBe(true);
+        if (q.tipo === "numerica") expect(q.resposta === "" ? semValorNoGabarito(cap.slug, q.numero, 0) : /^(\d\d|Anulado)$/.test(q.resposta)).toBe(true);
       }
     }
   });
