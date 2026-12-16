@@ -7,7 +7,7 @@ const CIRCLED_MARKS = "⓪①②③④";
  * o círculo "de zero" em LaTeX, o dígito do `\textcircled`, o glifo, e a letra que já está no texto ("b) ").
  */
 const VISION_ITEM_MARK =
-  /(^|\n)?[ \t]*(?:(\$?\\(?:odot|bigcirc|circledcirc|circ|ominus|oplus|otimes|Circle)\$?)|\$?\\(?:textcircled|mathcircled)\{(?:\\scriptsize\s*)?([0-4])\}\$?|([◎⊙○◯Ⓞ⓪①②③④])|([a-e])\)(?=\s))[ \t]*/gu;
+  /(^|\n)?[ \t]*(?:(\$?\\(?:odot|bigcirc|circledcirc|circ|ominus|oplus|otimes|Circle)\$?)|\$?\\(?:textcircled|mathcircled)\{(?:\\scriptsize\s*)?([0-4])\}\$?|([◎⊙○◯Ⓞ⓪①②③④⑩⑪⑫⑬⑭])|([a-e])\)(?=\s)|\(([0-4])\)(?=\s))[ \t]*/gu;
 /** `\begin{itemize}` com 2 a 5 `\item`: os itens (0) a (4) que a visão escreveu como lista. */
 const ITEM_LIST = /\\begin\{(?:itemize|enumerate)\}([\s\S]*?)\\end\{(?:itemize|enumerate)\}/g;
 /** Os `\item` soltos, sem o `\begin`, que fecham a leitura. */
@@ -21,7 +21,9 @@ const LETTERED_DISPLAY = /\\\[\s*([a-e]\)[\s\S]*?)\s*\\\]/g;
  * subquestões reconhece.
  */
 export function lettersOutOfMath(latex: string): string {
-  return latex.replace(
+  // "…afirmativas. $a)$ Se…": a letra sozinha entre `$`, no meio da linha depois de um ponto, também abre parágrafo.
+  const alone = latex.replace(/([.:;?!])[ \t]+\$\s*\(?([a-e])\)\s*\$[ \t]*/gu, "$1\n\n$2) ");
+  return alone.replace(
     /(^|\n)[ \t]*\$\s*\(?([a-e])\)\s*([^$\n]*?)\s*\$/gu,
     (_all, before: string, letter: string, content: string) => content === "" ? `${before}${letter})` : `${before}${letter}) $${content}$`,
   );
@@ -90,13 +92,27 @@ export function lettersOfMarks(latex: string, positional = true): string {
   let last = -1;
   const marked = head.replace(
     VISION_ITEM_MARK,
-    (all: string, before: string | undefined, zero: string | undefined, digit: string | undefined, glyph: string | undefined, letter: string | undefined, offset: number) => {
+    (all: string, before: string | undefined, zero: string | undefined, digit: string | undefined, glyph: string | undefined, letter: string | undefined, paren: string | undefined, offset: number) => {
+      // "(4) …" no começo da linha (a visão copia a numeração da camada) é o item ④; no meio da linha é texto.
+      if (paren !== undefined) {
+        if (before === undefined && offset > 0) return all;
+        last = Number(paren);
+        return `${before ?? "\n\n"}${LETTERS_OF_MARKS[last]!}) `;
+      }
       // A letra que já está no texto só diz onde a contagem está.
       if (letter !== undefined) {
         if (before !== undefined || offset === 0) last = LETTERS_OF_MARKS.indexOf(letter as (typeof LETTERS_OF_MARKS)[number]);
         return all;
       }
-      const explicit = digit !== undefined ? Number(digit) : glyph !== undefined && CIRCLED_MARKS.includes(glyph) && glyph !== "⓪" ? CIRCLED_MARKS.indexOf(glyph) : null;
+      // O círculo pequeno do livro lido como "⑩ ⑪ ⑫…" (o ⓪ e o ① que a visão confunde com o dez e o onze) vale o dígito menos dez.
+      const explicit =
+        digit !== undefined
+          ? Number(digit)
+          : glyph !== undefined && "⑩⑪⑫⑬⑭".includes(glyph)
+            ? "⑩⑪⑫⑬⑭".indexOf(glyph)
+            : glyph !== undefined && CIRCLED_MARKS.includes(glyph) && glyph !== "⓪"
+              ? CIRCLED_MARKS.indexOf(glyph)
+              : null;
       if (explicit === null && !positional) return all;
       // No meio da linha só vale o círculo "solto" entre espaços (`$\circ$`), que não é o grau de `20^\circ`.
       if (zero !== undefined && before === undefined && offset > 0 && !(/^\s/.test(all) && zero.startsWith("$"))) return all;
@@ -117,6 +133,28 @@ const plainWords = (text: string): string[] =>
     .toLowerCase()
     .match(/[a-z]{3,}/g) ?? [];
 
+/** "b) … c) …" no mesmo parágrafo (a visão juntou as linhas): cada letra seguinte, depois de um ponto, abre o parágrafo dela. */
+function splitInlineLetters(paragraph: string): string[] {
+  const head = /^\s*\(?([a-e])\)\s/.exec(paragraph);
+  if (head === null) return [paragraph];
+  const parts: string[] = [];
+  let next = LETTERS_OF_MARKS.indexOf(head[1] as (typeof LETTERS_OF_MARKS)[number]) + 1;
+  let from = 0;
+  for (let at = paragraph.search(/[.;:?!)]\s+[a-e]\)\s/); at >= 0 && next < LETTERS_OF_MARKS.length; ) {
+    const mark = /^[.;:?!)]\s+([a-e])\)\s/.exec(paragraph.slice(at))!;
+    const cut = at + 1;
+    if (mark[1] === LETTERS_OF_MARKS[next]) {
+      parts.push(paragraph.slice(from, cut).trim());
+      from = cut;
+      next++;
+    }
+    const rest = paragraph.slice(at + mark[0].length).search(/[.;:?!)]\s+[a-e]\)\s/);
+    at = rest < 0 ? -1 : at + mark[0].length + rest;
+  }
+  parts.push(paragraph.slice(from).trim());
+  return parts;
+}
+
 /**
  * A leitura da visão que perdeu o marcador dos itens: o recorte da questão inteira às vezes sai com cada item como um parágrafo
  * sem o "a)" (a visão trata o círculo do livro como enfeite). Os itens do perfil (`itemTexts`, na ordem, cada um com o texto da
@@ -124,8 +162,8 @@ const plainWords = (text: string): string[] =>
  * Só vale quando **todos** os itens se acham (a metade das palavras, pelo menos), e o parágrafo que já abre pela letra certa fica.
  */
 export function lettersFromItems(latex: string, itemTexts: readonly string[]): string {
-  if (itemTexts.length < 2 || itemTexts.length > 5) return latex;
-  const paragraphs = latex.split(/\n{2,}/);
+  if (itemTexts.length < 1 || itemTexts.length > 5) return latex;
+  const paragraphs = latex.split(/\n{2,}/).flatMap(splitInlineLetters);
   const found: number[] = [];
   let from = 0;
   for (const text of itemTexts) {
@@ -147,12 +185,42 @@ export function lettersFromItems(latex: string, itemTexts: readonly string[]): s
     from = best + 1;
   }
   const lettersAt = new Map(found.map((index, order) => [index, LETTERS_OF_MARKS[order]!]));
-  return paragraphs
-    .map((paragraph, index) => {
-      const letter = lettersAt.get(index);
-      if (letter === undefined) return paragraph;
-      if (new RegExp(`^\\s*${letter}\\)\\s`).test(paragraph)) return paragraph;
-      return `${letter}) ${paragraph.replace(/^\s*(?:\$?\s*[a-e]\)\s*\$?\s*)/, "")}`;
-    })
-    .join("\n\n");
+  const lettered = paragraphs.map((paragraph, index) => {
+    const letter = lettersAt.get(index);
+    if (letter === undefined) return paragraph;
+    if (new RegExp(`^\\s*${letter}\\)\\s`).test(paragraph)) return paragraph;
+    return `${letter}) ${paragraph.replace(/^\s*(?:\$?\s*[a-e]\)\s*\$?\s*)/, "")}`;
+  });
+  return listBeforeItems(lettered, found[0]!).join("\n\n");
+}
+
+/** A questão sem item ⓪ a ④ (a numérica): "a) … b) …" são dados do enunciado, e viram uma lista rotulada que o divisor não toma por subquestões. */
+export function itemizeLetterLists(latex: string): string {
+  const paragraphs = latex.split(/\n{2,}/);
+  return listBeforeItems(paragraphs, paragraphs.length).join("\n\n");
+}
+
+/**
+ * A lista "a) … f)" do próprio enunciado (as operações do balanço, os dados da economia) vem **antes** dos itens ⓪ a ④ e usa as mesmas letras.
+ * Para o divisor de subquestões só os itens são subquestões: a lista vira um `itemize` rotulado, que ele não enxerga e que fica no
+ * enunciado do pai com o "a)" do livro (ADR 0025). `firstItem` é o parágrafo do item (0) do livro.
+ */
+function listBeforeItems(paragraphs: readonly string[], firstItem: number): string[] {
+  const out: string[] = [];
+  let run: { label: string; body: string }[] = [];
+  const flush = () => {
+    if (run.length === 0) return;
+    out.push(`\\begin{itemize}\n${run.map((entry) => `\\item[${entry.label}] ${entry.body}`).join("\n")}\n\\end{itemize}`);
+    run = [];
+  };
+  paragraphs.forEach((paragraph, index) => {
+    const entry = index < firstItem ? /^\s*(\(?[a-z]\))\s+([\s\S]*)$/.exec(paragraph) : null;
+    if (entry !== null) run.push({ label: entry[1]!, body: entry[2]!.trim() });
+    else {
+      flush();
+      out.push(paragraph);
+    }
+  });
+  flush();
+  return out;
 }
