@@ -116,7 +116,8 @@ sua resolução, que pode ser tão longa quanto a de qualquer questão, e pode t
 A ordem é a da letra ou do numeral do livro (a, b, c; I, II, III), não a da leitura da página; a
 letra é projeção da ordem, como na alternativa, e a do livro fica como rótulo original.
 
-- **Subquestão livre**: a que se responde sozinha (as letras de uma discursiva). Numa avaliação
+- **Subquestão livre**: a que se responde sozinha (as letras de uma discursiva; o item (0)–(4)
+  da ANPEC, julgado V ou F e pontuado um a um, com Resposta e Resolução próprias). Numa avaliação
   pode ficar de fora, e se embaralha quando a questão-pai diz que pode.
 - **Subquestão presa**: a afirmação que só se responde junto com as outras: a que as
   alternativas citam ("só I", "I e II"), a que se julga V ou F numa lista ("quantas são
