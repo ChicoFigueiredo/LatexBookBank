@@ -97,6 +97,7 @@ const libraries: LibraryRepository = {
   findBySlug: async () => LIBRARY,
   listSlugs: async () => [LIBRARY.slug],
   existsByName: async () => false,
+  deletionBlockers: async () => ({ sharedBooks: [], foreignAssessments: [] }),
   create: async () => LIBRARY,
   rename: async () => LIBRARY,
   // Importar do Calibre não exclui nada; estão aqui só porque a porta os exige.

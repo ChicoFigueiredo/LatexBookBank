@@ -32,7 +32,15 @@ const models = [...code.matchAll(/^model\s+(\w+)\s*\{([\s\S]*?)^\}/gm)].map(([, 
 /** Tabelas de junção: identidade composta, sem `id` nem timestamps próprios. */
 // `DocumentNodeAnchor` (D50) é junção com dois atributos — ordem e papel —, e a data dela seria a
 // do nó: "quando esta âncora entrou" não é pergunta que a aba Origem faz.
-const JOIN_TABLES = new Set(["PublicationAuthor", "QuestionTag", "DocumentNodeAnchor"]);
+// `PublicationShare` e `WorkspaceInclusion` (ADR 0024) são o par e a data de quando nasceu; mudar
+// um compartilhamento é apagar a linha, nunca atualizá-la.
+const JOIN_TABLES = new Set([
+  "PublicationAuthor",
+  "QuestionTag",
+  "DocumentNodeAnchor",
+  "PublicationShare",
+  "WorkspaceInclusion",
+]);
 
 /**
  * Imutáveis por design (D29): registram `createdAt` e nunca `updatedAt`.
@@ -113,6 +121,7 @@ describe("o schema tem os 37 modelos esperados", () => {
       "OAuthGrant",
       "Publication",
       "PublicationAuthor",
+      "PublicationShare",
       "Question",
       "QuestionOption",
       "QuestionTag",
@@ -124,6 +133,7 @@ describe("o schema tem os 37 modelos esperados", () => {
       "SourceAnchor",
       "Tag",
       "Workspace",
+      "WorkspaceInclusion",
     ]);
   });
 });

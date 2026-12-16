@@ -3,6 +3,7 @@ import "server-only";
 import { prisma } from "@infrastructure/database/sqlite/client";
 import type { TagRecord, TagRepository } from "@modules/questions/application/tag-question";
 import type { TagSuggestion } from "@modules/questions/domain/tag";
+import { publicationsVisibleInWhere } from "@modules/workspaces/infrastructure/prisma-library-reach";
 
 /**
  * Persistência de tags.
@@ -52,9 +53,9 @@ export class PrismaTagRepository implements TagRepository {
     await prisma.questionTag.deleteMany({ where: { questionId, tagId } });
   }
 
-  async listQuestionTags(questionId: string): Promise<readonly TagRecord[]> {
+  async listQuestionTags(questionId: string, workspaceId?: string): Promise<readonly TagRecord[]> {
     const rows = await prisma.questionTag.findMany({
-      where: { questionId },
+      where: { questionId, ...(workspaceId ? { tag: { workspaceId } } : {}) },
       select: { tag: { select: { id: true, name: true } } },
       orderBy: { tag: { name: "asc" } },
     });
@@ -71,4 +72,28 @@ export async function workspaceOfQuestion(questionId: string): Promise<string | 
   });
 
   return row?.node?.publication.workspaceId ?? null;
+}
+
+/**
+ * A biblioteca cujas tags valem para esta questão, neste pedido (ADR 0024).
+ *
+ * Sem pedido, a de origem do livro — o caminho de sempre. Com pedido, a biblioteca pedida, **desde
+ * que a questão apareça nela** (o livro é dela, compartilhado com ela ou de uma que ela inclui):
+ * cada biblioteca vê e põe as próprias tags, também nos livros compartilhados. A conferência é do
+ * servidor, pela mesma razão da #141: aceitar o id do navegador sem conferir seria deixá-lo criar
+ * tag na biblioteca dos outros. `null` é "não existe" ou "não aparece ali" — os dois viram 404.
+ */
+export async function tagWorkspaceFor(
+  questionId: string,
+  requested: string | null,
+): Promise<string | null> {
+  if (requested === null || requested === "") return workspaceOfQuestion(questionId);
+
+  const visible = await prisma.question.count({
+    where: {
+      id: questionId,
+      node: { is: { publication: await publicationsVisibleInWhere(requested) } },
+    },
+  });
+  return visible > 0 ? requested : null;
 }

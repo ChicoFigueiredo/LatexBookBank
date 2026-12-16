@@ -3,6 +3,8 @@ import "server-only";
 import { prisma } from "@infrastructure/database/sqlite/client";
 
 import { caminhoDe } from "@modules/questions/domain/search-location";
+import { loadLibraryReach } from "@modules/workspaces/infrastructure/prisma-library-reach";
+
 import { buildWhere } from "./prisma-question-search-where";
 import { isQuestionType, isDifficulty } from "@modules/questions/domain/question-type";
 import type {
@@ -30,7 +32,9 @@ const EXCERPT_CHARS = 180;
 
 export class PrismaQuestionSearch implements QuestionSearchService {
   async search(query: SearchQuery): Promise<SearchResult> {
-    const where = buildWhere(query);
+    const workspaceId = query.scope?.workspaceId;
+    const reach = workspaceId ? (await loadLibraryReach(workspaceId)).libraryIds : undefined;
+    const where = buildWhere(query, reach);
 
     /**
      * Uma linha a mais que a página, e **nenhum `COUNT`**.
@@ -54,7 +58,11 @@ export class PrismaQuestionSearch implements QuestionSearchService {
         board: true,
         year: true,
         difficulty: true,
-        tags: { select: { tag: { select: { name: true } } } },
+        // Numa biblioteca, só as tags dela (ADR 0024); sem escopo, todas.
+        tags: {
+          ...(workspaceId ? { where: { tag: { workspaceId } } } : {}),
+          select: { tag: { select: { name: true } } },
+        },
         /*
          * Onde a questão mora — o `crumb` do protótipo (2190).
          *

@@ -19,6 +19,10 @@ import { TagsPanel } from "@modules/questions/ui/TagsPanel";
 
 export interface TagsPaneProps {
   readonly questionId: string;
+  /**
+   * A biblioteca de onde o livro foi aberto: as tags que se veem e se põem são as dela (ADR 0024).
+   * A de origem quando o livro foi aberto pela biblioteca dele.
+   */
   readonly workspaceId: string;
   readonly disabled?: boolean;
 }
@@ -42,7 +46,7 @@ export function TagsPane({ questionId, workspaceId, disabled = false }: TagsPane
   useEffect(() => {
     let cancelled = false;
 
-    void fetch(`/api/questions/${questionId}/tags`)
+    void fetch(`/api/questions/${questionId}/tags?workspaceId=${encodeURIComponent(workspaceId)}`)
       .then(async (response) => {
         const payload = (await response.json()) as { tags?: TagRow[]; message?: string };
         if (cancelled) return;
@@ -60,7 +64,7 @@ export function TagsPane({ questionId, workspaceId, disabled = false }: TagsPane
     return () => {
       cancelled = true;
     };
-  }, [questionId, generation]);
+  }, [questionId, workspaceId, generation]);
 
   useEffect(() => {
     let cancelled = false;
@@ -115,7 +119,7 @@ export function TagsPane({ questionId, workspaceId, disabled = false }: TagsPane
         disabled={disabled || busy}
         onQueryChange={setQuery}
         onApply={(names) =>
-          void mutate(`/api/questions/${questionId}/tags`, {
+          void mutate(`/api/questions/${questionId}/tags?workspaceId=${encodeURIComponent(workspaceId)}`, {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ names }),

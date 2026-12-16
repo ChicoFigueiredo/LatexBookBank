@@ -106,6 +106,15 @@ import {
   LibraryConfirmationMismatchError,
   LibraryNotFoundError,
 } from "@modules/workspaces/domain/library";
+import {
+  InclusionLoopError,
+  LibraryHasSharedBooksError,
+  LibraryInForeignAssessmentsError,
+  NotSharedWithError,
+  OriginLegacyCollisionError,
+  SharedBookNotFoundError,
+  ShareWithOriginError,
+} from "@modules/workspaces/domain/sharing";
 import { QuestionOutOfScopeError } from "@/shared/authorization/question-out-of-scope";
 import { PayloadTooLargeError } from "@/shared/http/read-capped-body";
 import { InvalidBundleError } from "@latexbookbank/render-contract";
@@ -368,6 +377,18 @@ const rules = (): readonly ErrorRule[] =>
       assessments: error.assessments,
     })),
     on(LibraryNotFoundError, 404, "library_not_found"),
+    // Compartilhar e incluir (ADR 0024). As listas vão junto para a tela nomear o que trava.
+    on(SharedBookNotFoundError, 404, "publication_not_found"),
+    on(ShareWithOriginError, 409, "share_with_origin"),
+    on(NotSharedWithError, 409, "not_shared_with"),
+    on(InclusionLoopError, 409, "inclusion_loop"),
+    on(OriginLegacyCollisionError, 409, "origin_legacy_collision"),
+    on(LibraryHasSharedBooksError, 409, "library_has_shared_books", (error) => ({
+      books: error.books,
+    })),
+    on(LibraryInForeignAssessmentsError, 409, "library_in_foreign_assessments", (error) => ({
+      assessments: error.assessments,
+    })),
     on(InvalidPublicationError, 400, "invalid_publication", (error) => ({ field: error.field })),
     on(PublicationNotFoundError, 404, "publication_not_found"),
     on(ResolutionBookNotFoundError, 404, "publication_not_found"),

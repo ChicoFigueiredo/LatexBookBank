@@ -17,13 +17,21 @@ import { candidatesWhere } from "@modules/assessments/infrastructure/prisma-cand
  * e recusado depois, que ensina a desconfiar da lista.
  */
 
-const where = candidatesWhere("ws-1", "a-1");
+const where = candidatesWhere(["ws-1", "ws-incluida"], "a-1");
 
 describe("a condição de candidata", () => {
   it("exige a biblioteca da prova", () => {
     // Mesma regra da #177, agora do lado da leitura: oferecer o que não se pode acrescentar seria
     // convidar ao 400.
-    expect(where["node"]).toMatchObject({ publication: { workspaceId: "ws-1" } });
+    // O alcance (ADR 0024): a origem no alcance **ou** compartilhado com alguma do alcance.
+    expect(where["node"]).toMatchObject({
+      publication: {
+        OR: [
+          { workspaceId: { in: ["ws-1", "ws-incluida"] } },
+          { shares: { some: { workspaceId: { in: ["ws-1", "ws-incluida"] } } } },
+        ],
+      },
+    });
   });
 
   it("**exclui a lixeira** — nó excluído não vira questão de prova", () => {

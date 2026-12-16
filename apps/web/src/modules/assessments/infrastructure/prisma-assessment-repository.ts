@@ -3,6 +3,9 @@ import "server-only";
 import { prisma } from "@infrastructure/database/sqlite/client";
 import { generateKeyBetween } from "@/shared/ordering/fractional-index";
 
+import { publicationsInReachWhere } from "@modules/workspaces/infrastructure/library-reach-where";
+import { loadLibraryReach } from "@modules/workspaces/infrastructure/prisma-library-reach";
+
 import { candidatesWhere } from "./prisma-candidate-where";
 import { assessmentContentOf, subquestionOptionsOf } from "@modules/assessments/domain/question-content";
 import type { AssessmentQuestionContent } from "@modules/assessments/domain/assessment-template";
@@ -136,7 +139,7 @@ function parseIds(raw: string): readonly string[] {
 }
 
 /**
- * A questão vista da prova: é desta biblioteca, e está na lixeira? `null` quando a prova não existe.
+ * A questão vista da prova: aparece nesta biblioteca (ADR 0024), e está na lixeira? `null` quando a prova não existe.
  *
  * A decisão é do domínio (`admissionRefusal`); aqui só os fatos — e na **mesma** consulta, porque
  * duas idas ao banco poderiam ler estados diferentes.
@@ -145,33 +148,31 @@ export async function standingOf(
   assessmentId: string,
   questionId: string,
 ): Promise<QuestionStanding | null> {
-  const escopo = await prisma.assessment.findUnique({
+  const prova = await prisma.assessment.findUnique({
     where: { id: assessmentId },
+    select: { workspaceId: true },
+  });
+  if (prova === null) return null;
+
+  // O acervo da prova é o alcance da biblioteca dela (ADR 0024): os livros dela, os compartilhados
+  // com ela e os das incluídas. O alcance é sobre bibliotecas e muda pouco; o estado do nó, que é
+  // o que muda, continua vindo numa consulta só.
+  const alcance = publicationsInReachWhere((await loadLibraryReach(prova.workspaceId)).libraryIds);
+
+  const publication = await prisma.publication.findFirst({
+    where: { AND: [alcance, { nodes: { some: { questionId } } }] },
+    // O nó vem junto para a conferência da lixeira: é da biblioteca, mas pode estar excluído (#263).
     select: {
-      workspace: {
-        select: {
-          publications: {
-            where: { nodes: { some: { questionId } } },
-            take: 1,
-            // O nó vem junto para a conferência da lixeira: é da biblioteca, mas pode estar
-            // excluído (#263).
-            select: {
-              id: true,
-              // O pai do nó diz se é subquestão: a prova leva a questão-pai, não a filha avulsa.
-              nodes: {
-                where: { questionId },
-                select: { deletedAt: true, parent: { select: { kind: true } } },
-              },
-            },
-          },
-        },
+      id: true,
+      // O pai do nó diz se é subquestão: a prova leva a questão-pai, não a filha avulsa.
+      nodes: {
+        where: { questionId },
+        select: { deletedAt: true, parent: { select: { kind: true } } },
       },
     },
   });
 
-  if (escopo === null) return null;
-  const [publication] = escopo.workspace.publications;
-  if (publication === undefined) return { kind: "foreign" };
+  if (publication === null) return { kind: "foreign" };
   return {
     kind: "own",
     inTrash: publication.nodes.some((node) => node.deletedAt !== null),
@@ -566,7 +567,7 @@ export async function listCandidateQuestions(
   if (assessment === null) return [];
 
   const rows = await prisma.question.findMany({
-    where: candidatesWhere(assessment.workspaceId, assessmentId),
+    where: candidatesWhere((await loadLibraryReach(assessment.workspaceId)).libraryIds, assessmentId),
     orderBy: { updatedAt: "desc" },
     take: limit,
     select: { id: true, nickname: true, statementLatex: true },

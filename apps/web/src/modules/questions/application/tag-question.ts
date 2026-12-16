@@ -19,7 +19,8 @@ export interface TagRepository {
   createTag(workspaceId: string, name: string): Promise<TagRecord>;
   attach(questionId: string, tagId: string): Promise<void>;
   detach(questionId: string, tagId: string): Promise<void>;
-  listQuestionTags(questionId: string): Promise<readonly TagRecord[]>;
+  /** Com `workspaceId`, só as tags daquela biblioteca (ADR 0024); sem ele, todas. */
+  listQuestionTags(questionId: string, workspaceId?: string): Promise<readonly TagRecord[]>;
 }
 
 /**

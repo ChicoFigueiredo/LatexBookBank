@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -65,6 +66,11 @@ function DeleteLibraryConfirmation({
   const [typed, setTyped] = useState("");
   const [contents, setContents] = useState<Contents | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /**
+   * O que trava a exclusão (ADR 0024): livros compartilhados de que esta é a origem, ou provas de
+   * outras bibliotecas com questões daqui. Cada um vira link para onde se resolve.
+   */
+  const [travas, setTravas] = useState<readonly { href: string; title: string }[]>([]);
   const [busy, setBusy] = useState(false);
 
   const targetId = target.id;
@@ -102,8 +108,16 @@ function DeleteLibraryConfirmation({
       });
 
       if (!response.ok) {
-        const payload = (await response.json()) as { message?: string };
+        const payload = (await response.json()) as {
+          message?: string;
+          books?: { id: string; title: string }[];
+          assessments?: { id: string; title: string }[];
+        };
         setError(payload.message ?? "Não deu para excluir a biblioteca.");
+        setTravas([
+          ...(payload.books ?? []).map((b) => ({ href: `/publications/${b.id}`, title: b.title })),
+          ...(payload.assessments ?? []).map((a) => ({ href: `/avaliacoes/${a.id}`, title: a.title })),
+        ]);
         return;
       }
 
@@ -142,6 +156,16 @@ function DeleteLibraryConfirmation({
         {contents ? describe(contents) : "Levantando o que existe dentro…"} Isso sai do banco e do
         disco. O único caminho de volta é um backup .lbb feito antes.
       </Callout>
+
+      {travas.length > 0 && (
+        <ul style={{ marginTop: "var(--space-3)" }} aria-label="O que impede a exclusão">
+          {travas.map((trava) => (
+            <li key={trava.href}>
+              <Link href={trava.href}>{trava.title}</Link>
+            </li>
+          ))}
+        </ul>
+      )}
 
       <div style={{ marginTop: "var(--space-4)" }}>
         <Field

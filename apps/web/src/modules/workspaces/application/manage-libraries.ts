@@ -13,6 +13,10 @@ import type {
   LibrarySummary,
   LibraryRepository,
 } from "@modules/workspaces/domain/library-repository";
+import {
+  LibraryHasSharedBooksError,
+  LibraryInForeignAssessmentsError,
+} from "@modules/workspaces/domain/sharing";
 import { asStorageKey, type StorageProvider } from "@/shared/ports";
 
 /**
@@ -93,6 +97,15 @@ export async function deleteLibrary(
 
   if (!matchesLibraryName(confirmation.name, library.name)) {
     throw new LibraryConfirmationMismatchError(library.name);
+  }
+
+  // Antes de tudo: apagar a origem de um livro compartilhado o tiraria de quem o vê (ADR 0024).
+  const blockers = await repository.deletionBlockers(id);
+  if (blockers.sharedBooks.length > 0) {
+    throw new LibraryHasSharedBooksError(library.name, blockers.sharedBooks);
+  }
+  if (blockers.foreignAssessments.length > 0) {
+    throw new LibraryInForeignAssessmentsError(library.name, blockers.foreignAssessments);
   }
 
   const contents = (await repository.contentsOf(id)) ?? {

@@ -1,5 +1,6 @@
 import type { SearchQuery } from "@modules/questions/domain/search-query";
 import { REVIEW_SOURCES } from "@modules/questions/domain/to-review";
+import { publicationsInReachWhere } from "@modules/workspaces/infrastructure/library-reach-where";
 
 /**
  * O `where` da busca, montado — e **sem tocar no cliente do banco**.
@@ -15,7 +16,15 @@ import { REVIEW_SOURCES } from "@modules/questions/domain/to-review";
  * Ver spec §21 · issue #181.
  */
 
-export function buildWhere(query: SearchQuery): Record<string, unknown> {
+/**
+ * `reach` é o alcance da biblioteca do escopo (ADR 0024): ela e as que inclui. Com ele, a busca
+ * numa biblioteca acha também as questões dos livros compartilhados com ela e dos das incluídas;
+ * sem ele, só as dos livros de que ela é a origem.
+ */
+export function buildWhere(
+  query: SearchQuery,
+  reach?: readonly string[],
+): Record<string, unknown> {
   /**
    * **A busca só enxerga questão pendurada num nó vivo** (#181).
    *
@@ -39,7 +48,15 @@ export function buildWhere(query: SearchQuery): Record<string, unknown> {
   // O escopo do servidor MCP: biblioteca, livro e o conjunto de nós de um capítulo.
   const { scope } = query;
   if (scope?.workspaceId !== undefined) {
-    and.push({ node: { is: { publication: { workspaceId: scope.workspaceId } } } });
+    and.push({
+      node: {
+        is: {
+          publication: reach
+            ? publicationsInReachWhere(reach)
+            : { workspaceId: scope.workspaceId },
+        },
+      },
+    });
   }
   if (scope?.publicationId !== undefined) {
     and.push({ node: { is: { publicationId: scope.publicationId } } });
@@ -62,8 +79,10 @@ export function buildWhere(query: SearchQuery): Record<string, unknown> {
 
   // Tags em `E`: cada uma vira uma condição própria. Um `in` faria `OU`, e "juros **e** simples"
   // é o que alguém quer dizer ao marcar duas tags (mesma regra do filtro da árvore).
+  // Numa biblioteca, a tag é a dela: o mesmo nome em outra biblioteca é outra tag (ADR 0024).
+  const tagScope = scope?.workspaceId !== undefined ? { workspaceId: scope.workspaceId } : {};
   for (const tag of query.tags) {
-    and.push({ tags: { some: { tag: { name: tag } } } });
+    and.push({ tags: { some: { tag: { name: tag, ...tagScope } } } });
   }
 
   if (query.boards.length > 0) and.push({ board: { in: [...query.boards] } });

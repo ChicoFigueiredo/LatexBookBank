@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { describeHumanReviewWait } from "@modules/publications/domain/human-review";
 import { readLibraryShelf } from "@modules/publications/infrastructure/prisma-library-shelf";
 import { PrismaLibraryRepository } from "@modules/workspaces/infrastructure/prisma-library-repository";
+import { readInclusions } from "@modules/workspaces/infrastructure/prisma-library-reach";
 import { relativeTime } from "@/shared/format/relative-time";
 
 import { LibraryScreen } from "./library-screen";
@@ -25,7 +26,10 @@ export default async function LibraryPage({
   const library = await new PrismaLibraryRepository().findBySlug(slug);
   if (!library) notFound();
 
-  const shelf = await readLibraryShelf(library.id);
+  const [shelf, inclusions] = await Promise.all([
+    readLibraryShelf(library.id),
+    readInclusions(library.id),
+  ]);
 
   // Um relógio só para a página: formatar no cliente faz servidor e hidratação discordarem na
   // virada do minuto, e hidratação abortada deixa a tela sem reagir a clique.
@@ -47,6 +51,8 @@ export default async function LibraryPage({
         updatedLabel: relativeTime(updatedAt, agora),
       }))}
       questionTotal={shelf.questionTotal}
+      included={inclusions.included}
+      otherLibraries={inclusions.others}
       lastActivityLabel={shelf.lastActivity ? relativeTime(shelf.lastActivity, agora) : null}
     />
   );

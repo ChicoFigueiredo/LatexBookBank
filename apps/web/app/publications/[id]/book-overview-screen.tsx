@@ -11,6 +11,7 @@ import { useAcervoStyles } from "../../acervo-styles";
 import { AppShell } from "../../app-shell";
 import { useHumanReviewMarks } from "../../human-review/use-human-review-marks";
 import { OcrBlock } from "./ocr-block";
+import { LibrariesBlock, type LibrariesBlockData } from "./libraries-block";
 import { ResolutionBlock, type ResolutionBlockData } from "./resolution-block";
 import type { OcrStatusView } from "@modules/ocr/ui/ocr-client";
 
@@ -57,6 +58,13 @@ export interface BookOverviewScreenProps {
   readonly resolution?: ResolutionBlockData | null;
   /** O estado do "Reconhecer texto (OCR)"; `null` quando o livro não tem PDF fonte. */
   readonly ocr?: OcrStatusView | null;
+  /** Em quais bibliotecas o livro aparece (ADR 0024). */
+  readonly libraries?: LibrariesBlockData | null;
+  /**
+   * A biblioteca de onde o livro foi aberto, quando não é a de origem (`?biblioteca=`): o caminho
+   * de volta aponta para ela, e o editor abre com as tags dela.
+   */
+  readonly context?: { readonly id: string; readonly name: string; readonly slug: string } | null;
   readonly book: {
     readonly id: string;
     readonly title: string;
@@ -97,7 +105,13 @@ export interface BookOverviewScreenProps {
   };
 }
 
-export function BookOverviewScreen({ book, resolution = null, ocr = null }: BookOverviewScreenProps) {
+export function BookOverviewScreen({
+  book,
+  resolution = null,
+  ocr = null,
+  libraries = null,
+  context = null,
+}: BookOverviewScreenProps) {
   useAcervoStyles();
   const router = useRouter();
 
@@ -110,7 +124,11 @@ export function BookOverviewScreen({ book, resolution = null, ocr = null }: Book
   );
   const espera = marks.waitOf(book.id);
 
-  const editor = `/publications/${book.id}/editor`;
+  // De outra biblioteca, o editor abre no contexto dela (as tags são as dela, ADR 0024).
+  const daqui = context ? `biblioteca=${encodeURIComponent(context.slug)}` : "";
+  const editorBase = `/publications/${book.id}/editor`;
+  const editor = daqui ? `${editorBase}?${daqui}` : editorBase;
+  const editorCom = (query: string) => `${editorBase}?${query}${daqui ? `&${daqui}` : ""}`;
   const captura = `/publications/${book.id}/ingestao`;
   const scan = `/publications/${book.id}/scan`;
   /**
@@ -151,7 +169,7 @@ export function BookOverviewScreen({ book, resolution = null, ocr = null }: Book
         return;
       }
 
-      router.push(`${editor}?node=${payload.id}`);
+      router.push(editorCom(`node=${payload.id}`));
     } catch {
       setErro("Não deu para falar com o servidor.");
     } finally {
@@ -165,7 +183,9 @@ export function BookOverviewScreen({ book, resolution = null, ocr = null }: Book
       publicationId={book.id}
       breadcrumb={[
         { label: "Bibliotecas", href: "/bibliotecas" },
-        { label: book.libraryName, href: `/bibliotecas/${book.librarySlug}` },
+        context
+          ? { label: context.name, href: `/bibliotecas/${context.slug}` }
+          : { label: book.libraryName, href: `/bibliotecas/${book.librarySlug}` },
         { label: book.title },
       ]}
     >
@@ -260,7 +280,7 @@ export function BookOverviewScreen({ book, resolution = null, ocr = null }: Book
                     Escanear o livro
                   </Button>
                 )}
-                <Button variant="ghost" icon="settings-2" href={`${editor}?metadados=1`}>
+                <Button variant="ghost" icon="settings-2" href={editorCom("metadados=1")}>
                   Metadados
                 </Button>
                 {/* Sem a marca, a ação de marcar mora aqui; com ela, a faixa de cima é a ação. */}
@@ -279,6 +299,7 @@ export function BookOverviewScreen({ book, resolution = null, ocr = null }: Book
         </div>
 
         {resolution && <ResolutionBlock bookId={book.id} data={resolution} />}
+        {libraries && <LibrariesBlock bookId={book.id} data={libraries} />}
 
         {/*
           No livro vazio a faixa some. Ela diria "o livro ainda não tem questão nenhuma" e "sem
@@ -395,7 +416,7 @@ export function BookOverviewScreen({ book, resolution = null, ocr = null }: Book
                   <Link
                     key={capitulo.id}
                     className="lbb-chapter"
-                    href={`${editor}?node=${capitulo.id}`}
+                    href={editorCom(`node=${capitulo.id}`)}
                   >
                     <span className="lbb-chapter-n">{capitulo.label}</span>
                     <span className="lbb-chapter-title">{capitulo.title}</span>

@@ -11,9 +11,30 @@ de idioma inteira está na D74 do planejamento.
 ## Acervo
 
 **Biblioteca** (`Workspace`):
-Unidade de isolamento do acervo: um conjunto independente de livros, questões, tags e
-avaliações. O legado tem treze; cada uma virou uma biblioteca.
+Uma coleção de livros com as suas tags e avaliações. Tem os livros de que é a origem, os livros
+compartilhados com ela e o que mostram as bibliotecas que inclui. O legado tem treze; cada uma
+virou uma biblioteca.
 _Avoid_: workspace (em texto de tela), espaço de trabalho, acervo (quando se refere a uma só)
+
+**Biblioteca de origem**:
+A única biblioteca dona de um livro: guarda as imagens dele e é a que, apagada, leva o livro
+junto. Pode ser trocada por uma das bibliotecas com que o livro é compartilhado; não pode ser
+apagada enquanto tiver livro compartilhado.
+_Avoid_: dona (sozinho), biblioteca principal, biblioteca mãe
+
+**Compartilhar** (um livro):
+Fazer um livro aparecer em outra biblioteca sem copiá-lo. Lá ele é um **livro compartilhado** e
+vale como livro dela na estante, na busca e nas avaliações; uma correção numa questão vale em
+todo lugar, porque a questão é a mesma. Deixar de compartilhar tira o livro só daquela biblioteca.
+Livro e resolucionário têm sempre a mesma biblioteca de origem e, compartilhados ou trocados de
+origem, andam juntos.
+_Avoid_: atalho, link, espelho, copiar (copiar faz outro livro)
+
+**Incluir** (uma biblioteca):
+Fazer uma biblioteca aparecer dentro de outra sem copiá-la: a **biblioteca que inclui** mostra
+tudo o que a **biblioteca incluída** mostra, inclusive o que esta compartilha e inclui. Uma
+biblioteca pode ser incluída por várias, e nenhuma pode acabar incluindo a si mesma.
+_Avoid_: sub-biblioteca, pasta, filha (sugerem um pai só)
 
 **Acervo**:
 O conjunto de todas as bibliotecas, e o que o legado acumulou em vinte anos.
@@ -25,7 +46,9 @@ quando existe, o PDF fonte. Uma biblioteca é uma coleção de livros, não um l
 _Avoid_: publicação (fora de identificadores), obra, coleção
 
 **Estante**:
-A tela que lista os livros de uma biblioteca, com o que cada um tem e o que lhe falta.
+A tela que lista os livros de uma biblioteca, com o que cada um tem e o que lhe falta. Mostra
+também os livros compartilhados com ela e os das bibliotecas que inclui, cada um com o selo de por
+onde chega (↗ a origem, ⊂ a incluída).
 _Avoid_: catálogo (é o do Calibre), lista de publicações
 
 **Pronto Revisão Humana**:
@@ -141,7 +164,7 @@ _Avoid_: gabarito (é das alternativas), resolução (é o caminho), solução
 
 **Tag**:
 Rótulo livre que classifica uma questão dentro de uma biblioteca, para filtrar na árvore e na
-busca.
+busca. Cada biblioteca vê e põe só as próprias, também nas questões de um livro compartilhado.
 _Avoid_: etiqueta, categoria, tema
 
 **Metadados da questão**:
@@ -459,8 +482,11 @@ duplicar.
 _Avoid_: migração, conversão
 
 **Arquivo portátil** (`.lbb`):
-Um zip com uma biblioteca inteira, dados e assets, autocontido e versionado. Serve à exportação
-manual e ao backup, pelo mesmo caminho.
+Um zip autocontido e versionado com uma biblioteca inteira ou com um livro só, com dados e
+assets. Serve à exportação manual e ao backup, pelo mesmo caminho. O de uma biblioteca leva só os
+livros de que ela é a origem; os livros compartilhados com ela e as bibliotecas que ela inclui vão
+como referência, refeita no destino quando o livro ou a biblioteca existe lá. O de um livro pode
+levar junto o resolucionário vinculado.
 _Avoid_: export, dump, backup (quando se refere ao formato)
 
 **Catálogo do Calibre**:

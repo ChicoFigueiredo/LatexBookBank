@@ -1,4 +1,5 @@
 import { PrismaLibraryRepository } from "@modules/workspaces/infrastructure/prisma-library-repository";
+import { readIncludedNames } from "@modules/workspaces/infrastructure/prisma-library-reach";
 import { relativeTime } from "@/shared/format/relative-time";
 
 import { LibrariesScreen } from "./libraries-screen";
@@ -7,7 +8,10 @@ import { LibrariesScreen } from "./libraries-screen";
 export const dynamic = "force-dynamic";
 
 export default async function LibrariesPage() {
-  const libraries = await new PrismaLibraryRepository().listByActivity();
+  const [libraries, includes] = await Promise.all([
+    new PrismaLibraryRepository().listByActivity(),
+    readIncludedNames(),
+  ]);
   const agora = new Date();
 
   return (
@@ -19,6 +23,7 @@ export default async function LibrariesPage() {
         publicationCount: library.publicationCount,
         humanReviewReadyCount: library.humanReviewReadyCount,
         updatedLabel: relativeTime(library.lastActivityAt, agora),
+        includes: includes.get(library.id) ?? [],
       }))}
     />
   );

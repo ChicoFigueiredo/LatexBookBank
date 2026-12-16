@@ -4,6 +4,7 @@ import { describeAiSetup } from "@modules/agents/application/describe-ai-setup";
 import { getPublicationTree } from "@modules/document-tree/application/get-publication-tree";
 import { PrismaDocumentTreeRepository } from "@modules/document-tree/infrastructure/prisma-document-tree-repository";
 import { PrismaPublicationRepository } from "@modules/publications/infrastructure/prisma-publication-repository";
+import { libraryContextFor } from "@modules/workspaces/infrastructure/prisma-library-reach";
 
 import { PublicationWorkbench } from "./publication-workbench";
 
@@ -25,12 +26,14 @@ export default async function PublicationPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { id } = await params;
-  const { node } = await searchParams;
+  const { node, biblioteca } = await searchParams;
 
   const publication = await new PrismaPublicationRepository().findById(id);
   if (!publication) notFound();
 
   const nodes = await getPublicationTree(new PrismaDocumentTreeRepository(), id);
+  // Aberto de outra biblioteca (`?biblioteca=<slug>`), as tags são as dela — se o livro aparece lá.
+  const contexto = await libraryContextFor(id, typeof biblioteca === "string" ? biblioteca : null);
 
   return (
     <PublicationWorkbench
@@ -43,8 +46,8 @@ export default async function PublicationPage({
        */
       {...(typeof node === "string" ? { requestedNodeId: node } : {})}
       // Resolvido aqui, no servidor: a tag é por workspace, e aceitar o valor do navegador seria
-      // deixá-lo criar tag na biblioteca dos outros.
-      workspaceId={publication.workspaceId}
+      // deixá-lo criar tag na biblioteca dos outros. A rota confere de novo.
+      workspaceId={contexto?.id ?? publication.workspaceId}
       publicationTitle={publication.title}
       publisher={publication.publisher}
       nodes={nodes}
