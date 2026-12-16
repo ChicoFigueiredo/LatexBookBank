@@ -82,6 +82,8 @@ export interface AnpecLayout {
   readonly minFigureHeight?: number;
   /** O recorte do item refaz-se pelas linhas depois de tirar o "Questão N"/"Resolução:" (a imagem da visão não os leva). */
   readonly reboxAfterHeading?: boolean;
+  /** O fim do livro é Resolução comentada (ADR 0025): o texto vai para a Resolução da questão, e não para a Resposta (`metadata.answerField`). */
+  readonly answersAsSolution?: boolean;
 }
 
 const FRONT_LABEL = "Capa e apresentação";
@@ -418,7 +420,7 @@ function buildAnswers(rawPages: readonly PageModel[]): DraftItem[] {
       text: lettersOfResolution(item.text),
       latex: item.latex === null ? null : lettersOfResolution(item.latex),
       evidence: [`${group?.title ?? `Prova ${groupLabel}`}, questão ${number}`, ...item.evidence],
-      metadata: { ...item.metadata, answerGroup: groupLabel, answersTo: "QUESTION", ...(figures > 0 ? { hasFigure: 1 } : {}) },
+      metadata: { ...item.metadata, answerGroup: groupLabel, answersTo: "QUESTION", ...(layout.answersAsSolution === true ? { answerField: "solution" } : {}), ...(figures > 0 ? { hasFigure: 1 } : {}) },
       lines: [],
     });
   }
