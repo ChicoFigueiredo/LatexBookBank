@@ -6,7 +6,7 @@ import { captureProfile } from "@modules/scan/domain/profiles";
 import { decodeMicroText } from "@modules/scan/domain/profiles/book-anpec-micro-v1";
 import { UNREADABLE_SYMBOL } from "@modules/scan/domain/symbol-fonts";
 import { buildProposal } from "@modules/scan/domain/structure";
-import { questionLatex } from "@modules/scan/domain/approval-latex";
+import { cutAtNextItem, cutStem, markerFreeGroups, questionLatex } from "@modules/scan/domain/approval-latex";
 import { decideSubquestions } from "@modules/questions/domain/subquestion-split";
 
 /**
@@ -73,6 +73,18 @@ describe("a estrutura", () => {
     expect(decision.parts[1]!.statementLatex).toBe("As preferências são convexas.");
     expect(decision.statementLatex).not.toMatch(/(^|\n)\s*[a-e]\)/);
     expect(decision.statementLatex).toMatch(/os preços:/);
+  });
+
+  it("o recorte que pega a linha do item seguinte é cortado nela, e \"(a + b)\" do gráfico não vira marcador de item", () => {
+    expect(cutAtNextItem("Primeiro item, com $x$.\n\nb) Segundo item que vazou.", "a")).toBe("Primeiro item, com $x$.");
+    // A letra anterior no começo de linha é a citação "(b)" quebrada no meio da frase; a resolução que o recorte alcançou não é do item.
+    expect(cutAtNextItem("Supondo os dados do item\n\nb) , temos 6.", "d")).toBe("Supondo os dados do item b) , temos 6.");
+    expect(cutAtNextItem("Quinto item.\n\nSolução:\n\nDados w.", "e")).toBe("Quinto item.");
+    expect(cutStem("Julgue:\n\nb) A primeira linha do item vazou.")).toBe("Julgue:");
+    expect(cutStem("Julgue as afirmativas (a ou b) abaixo.")).toBe("Julgue as afirmativas (a ou b) abaixo.");
+    expect(markerFreeGroups("(a + b) é a redução; (a + b + d) é o aumento; $(c - e)$ fica.")).toBe("$(a + b)$ é a redução; $(a + b + d)$ é o aumento; $(c - e)$ fica.");
+    const decision = decideSubquestions({ type: "DISCURSIVE", statementLatex: `Julgue:\n\na) Um.\n\nb) ${markerFreeGroups("(a + b) é a redução.")}\n\nc) Três.`, answerLatex: "", solutionLatex: "", options: [] });
+    expect(decision.kind).toBe("split");
   });
 
   it("a questão numerada com zero à esquerda (\"Questão 01\") tem o número 1, e o rótulo fica como está", () => {

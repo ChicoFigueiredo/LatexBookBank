@@ -52,7 +52,7 @@ const ANYWHERE = words(`
   begin end item text textbf textit textrm textsf texttt emph textcircled textbackslash textasciitilde textasciicircum
   textbullet textendash textemdash textquoteleft textquoteright textquotedblleft textquotedblright
   quad qquad ldots dots hline noindent par newline hspace vspace centering includegraphics caption label
-  fbox mbox underline small scriptsize footnotesize large tiny normalsize textwidth linewidth columnwidth hfill
+  multicolumn cline fbox mbox underline small scriptsize footnotesize large tiny normalsize textwidth linewidth columnwidth hfill
 `);
 
 const MATH_ENVIRONMENTS = words("cases array aligned align gathered matrix pmatrix bmatrix vmatrix Vmatrix split equation multline");

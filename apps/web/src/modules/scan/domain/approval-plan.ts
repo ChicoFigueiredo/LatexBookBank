@@ -538,6 +538,7 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
       answerLatex: optionsOf(type) === null ? answerText || book.answerLatex : "",
       solutionLatex: latex.solutionLatex,
       options: latex.options.map((statementLatex) => ({ statementLatex, isCorrect: false })),
+      ...(item.metadata["stemOnly"] === 1 ? { freeItems: true } : {}),
     };
     const byText = decideSubquestions(splitInput);
     /*

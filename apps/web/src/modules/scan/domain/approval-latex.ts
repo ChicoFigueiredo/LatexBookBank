@@ -1130,16 +1130,26 @@ const SINGLE_LIST = /^\s*\\begin\{(itemize|enumerate)\}\s*\\item\s*(?:\[[^\]]*\]
  * O recorte do item às vezes pega a linha do item seguinte (a fração do "(b)" cai na altura do "(a)"): a leitura que abre o item
  * seguinte ("\n\nb) …") acaba o texto deste.
  */
-function cutAtNextItem(body: string, letter: string): string {
+export function cutAtNextItem(body: string, letter: string): string {
   const own = letter.charCodeAt(0);
-  for (const found of body.matchAll(/\n\s*\$?\s*([a-e])\)\s/g)) {
-    if ((found[1] ?? "a").charCodeAt(0) > own) return body.slice(0, found.index).trim();
+  // A resolução que o recorte alcançou ("Solução:", "(0) Falso.") não é do item.
+  const cue = /\n\s*(?:(?:Resolu[çc][ãa]o|Solu[çc][ãa]o)\s*:|\(?[0-4]\)\s*(?:Verdadeir|Fals))/.exec(body);
+  const head = cue === null ? body : body.slice(0, cue.index);
+  for (const found of head.matchAll(/\n\s*\$?\s*([a-e])\)\s/g)) {
+    if ((found[1] ?? "a").charCodeAt(0) > own) return head.slice(0, found.index).trim();
   }
-  return body;
+  // A letra igual ou anterior no começo de linha é a quebra do "(b)" citado no meio da frase ("os mesmos dados do item\n\nb) , temos").
+  return head.replace(/\s*\n\s*(\$?\s*[a-e]\)\s)/g, " $1").trim();
+}
+
+/** O enunciado comum sem o primeiro item que o recorte pegou (a primeira linha do "a)" cai na altura da última do enunciado). */
+export function cutStem(stem: string): string {
+  const found = /\n\s*(?:\$?\s*[a-e]\)\s|[◎⊙○◯Ⓞ⓪①②③④]|\$?\\(?:odot|bigcirc|circledcirc|circ)\$?\s)/u.exec(stem);
+  return (found === null ? stem : stem.slice(0, found.index)).trim();
 }
 
 /** "(a + b) é a redução…": a conta com as letras do gráfico entre parênteses não é marcador de item; vai para dentro de `$…$`. */
-function markerFreeGroups(body: string): string {
+export function markerFreeGroups(body: string): string {
   return body
     .split(/(\$[^$]*\$)/)
     .map((piece, index) => (index % 2 === 1 ? piece : piece.replace(/\(\s*[a-e](?:\s*[+\-−–]\s*[a-e])+\s*\)/g, (group) => `$${group.replace(/\s*[−–]\s*/g, " - ").replace(/\s+/g, " ")}$`)))
@@ -1162,7 +1172,7 @@ function withItemParagraphs(item: ScanItem, children: readonly ScanItem[]): Ques
     const own = (SINGLE_LIST.exec(raw)?.[2] ?? raw).replace(ITEM_MARKER, "").replace(ITEM_MARKER, "").trim();
     return `${child.number}) ${markerFreeGroups(cutAtNextItem(own, child.number ?? "a"))}`;
   });
-  return { ...stem, statementLatex: [stem.statementLatex, ...paragraphs].filter((piece) => piece.trim() !== "").join("\n\n") };
+  return { ...stem, statementLatex: [cutStem(stem.statementLatex), ...paragraphs].filter((piece) => piece.trim() !== "").join("\n\n") };
 }
 
 /**

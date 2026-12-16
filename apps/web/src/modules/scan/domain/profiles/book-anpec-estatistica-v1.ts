@@ -72,6 +72,8 @@ export interface AnpecLayout {
    * junta ao enunciado com a letra da estrutura (`metadata.stemOnly`; a visão confunde o ⓪ com o ① e não serve para dar a letra).
    */
   readonly stemOnlyQuestions?: boolean;
+  /** O título em negrito que abre a resolução, quando não é só "Resolução:" (a Microeconomia também traz "Solução:"). */
+  readonly resolutionHeading?: RegExp;
   /** A conta que a camada só refaz pela geometria dos glifos também vai à visão (a camada fica de reserva). */
   readonly mathToVision?: boolean;
   /** A faixa de abertura do capítulo (o número e a ilustração decorativa) não é figura do livro. */
@@ -87,6 +89,7 @@ const TEXT_LABEL = "Texto principal";
 const BACK_LABEL = "Gabarito, referências e anexo";
 const EXTRA_LABEL = "Material complementar";
 
+const RESOLUTION_HEADING = /^Resolu[çc][ãa]o:?$/;
 const ITEM_MARK = /^\(([0-4])\)\s*(.*)$/;
 const LETTERS = ["a", "b", "c", "d", "e"] as const;
 
@@ -153,7 +156,7 @@ const classifyWith = (layout: AnpecLayout) => (context: WalkContext): AnchorMatc
     return { ...match("QUESTION", `Questão ${question[1]}`, layout.plainQuestionNumbers === true ? String(Number.parseInt(question[1]!, 10)) : question[1]!, null, "until-boundary", "\"Questão N\" em Swiss 13 pt, dentro da prova"), confidence: { pattern: 0.95, typography: 0.92, layout: 0.9 } };
   }
 
-  if (/^Resolu[çc][ãa]o:?$/.test(text) && isSwissBold(line) && context.open.some((element) => element.kind === "QUESTION")) {
+  if ((layout.resolutionHeading ?? RESOLUTION_HEADING).test(text) && isSwissBold(line) && context.open.some((element) => element.kind === "QUESTION")) {
     return match("NOTE", null, null, "Resolução", "until-boundary", "\"Resolução:\" em Swiss 12 pt depois do enunciado");
   }
 
@@ -219,8 +222,8 @@ function letterStatement(draft: DraftItem, starts: ReadonlyMap<number, string>):
 }
 
 /** O enunciado sem a linha "Questão N" e a resolução sem a linha "Resolução:": o rótulo vai em `originalLabel`, não no texto. */
-function withoutHeading(draft: DraftItem): DraftItem {
-  const pattern = draft.kind === "QUESTION" ? /^Quest[ãa]o\s+\d+\s*/ : draft.kind === "NOTE" ? /^Resolu[çc][ãa]o:?\s*/ : null;
+function withoutHeading(draft: DraftItem, heading: RegExp = RESOLUTION_HEADING): DraftItem {
+  const pattern = draft.kind === "QUESTION" ? /^Quest[ãa]o\s+\d+\s*/ : draft.kind === "NOTE" ? new RegExp(heading.source.replace(/\$$/, "\\s*")) : null;
   if (pattern === null) return draft;
   const [head, ...rest] = draft.lines;
   if (head === undefined || !pattern.test(head.text.trim())) return draft;
@@ -286,7 +289,7 @@ function refineWith(layout: AnpecLayout, keepNotes: boolean) {
         return whole.needsMath ? (splitRuns(draft, tools, furnitureSpan) ?? [whole]) : [whole];
       }
       if (draft.kind === "QUESTION" || draft.kind === "ITEM" || draft.kind === "NOTE") {
-        const stripped = withoutHeading(letterStatement(letterItem(draft), itemStarts));
+        const stripped = withoutHeading(letterStatement(letterItem(draft), itemStarts), layout.resolutionHeading);
         // O recorte que vai à visão não leva o "Questão N" nem o "Resolução:": o rótulo vai em `originalLabel`.
         const reboxed = layout.reboxAfterHeading === true;
         const relatexed = relatex(reboxed ? reboxByLines(stripped, tools) : stripped, tools, furnitureSpan, layout.mathToVision === true);
@@ -332,7 +335,7 @@ const sharedFieldsOf = (layout: AnpecLayout) => ({
   classifyLine: classifyWith(layout),
   canContain: (parent: ScanKind | null, child: ScanKind) => (CONTAINS[parent ?? "ROOT"] ?? []).includes(child),
   isProtected: (line: { readonly text: string; readonly size: number; readonly spans: readonly { readonly fontName: string }[] }) =>
-    layout.protectAll === true || layout.isOpeningLine(line) || /^PROVA DE \d{4}$/.test(line.text.trim()) || (/^Quest[ãa]o\s+\d{1,2}$/.test(line.text.trim()) && line.size >= 12) || (/^Resolu[çc][ãa]o:?$/.test(line.text.trim()) && layout.isBold(line)) || /^REVIS[ÃA]O DE CONCEITOS$/.test(line.text.trim()),
+    layout.protectAll === true || layout.isOpeningLine(line) || /^PROVA DE \d{4}$/.test(line.text.trim()) || (/^Quest[ãa]o\s+\d{1,2}$/.test(line.text.trim()) && line.size >= 12) || ((layout.resolutionHeading ?? RESOLUTION_HEADING).test(line.text.trim()) && layout.isBold(line)) || /^REVIS[ÃA]O DE CONCEITOS$/.test(line.text.trim()),
   singleColumn: true,
   decodeSpanText: layout.decodeSpanText ?? decodeAnpecText,
   zones: layout.zones,
@@ -440,7 +443,7 @@ const answers: CaptureProfile = {
   score(sample) {
     const paginas = Math.max(1, sample.length);
     let resolucoes = 0;
-    for (const page of sample) for (const line of page.lines) if (/^Resolu[çc][ãa]o:?$/.test(line.text.trim()) && isSwissBold(line)) resolucoes++;
+    for (const page of sample) for (const line of page.lines) if ((layout.resolutionHeading ?? RESOLUTION_HEADING).test(line.text.trim()) && isSwissBold(line)) resolucoes++;
     return { score: Math.min(1, resolucoes / paginas), evidence: `${resolucoes} "Resolução:" em Swiss bold em ${paginas} páginas` };
   },
   classifyLine: () => null,
