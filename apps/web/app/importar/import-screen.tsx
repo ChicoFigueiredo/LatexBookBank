@@ -6,7 +6,10 @@ import { useRef, useState } from "react";
 import { Banner, Button, Callout, Field, Icon, Select } from "@/design-system";
 import { describeConflict, formatCount } from "@modules/portability/domain/import-conflicts";
 import { LBB_CARRIES, LBB_LEAVES } from "@modules/portability/domain/backup-scope";
-import type { ImportSimulationResponse } from "@modules/portability/application/import-contract";
+import type {
+  ImportArchiveResponse,
+  ImportSimulationResponse,
+} from "@modules/portability/application/import-contract";
 import { importApi } from "@modules/portability/ui/import-client";
 import { ApiError } from "@/shared/http/api-client";
 import { formatarTamanho } from "@/shared/format/bytes";
@@ -42,9 +45,11 @@ const CELULAS: readonly {
 export interface ImportScreenProps {
   /** As bibliotecas do acervo — a exportação é por biblioteca, e escolher exige a lista. */
   readonly libraries: readonly { readonly id: string; readonly name: string }[];
+  /** A biblioteca de onde a pessoa veio ("Adicionar livro"): o destino já escolhido do `.lbb` de livro. */
+  readonly initialTarget?: string | null;
 }
 
-export function ImportScreen({ libraries }: ImportScreenProps) {
+export function ImportScreen({ libraries, initialTarget = null }: ImportScreenProps) {
   useAcervoStyles();
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
@@ -53,8 +58,13 @@ export function ImportScreen({ libraries }: ImportScreenProps) {
   const [preview, setPreview] = useState<ImportSimulationResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<ImportArchiveResponse | null>(null);
   const [alvo, setAlvo] = useState(libraries[0]?.id ?? "");
+  // O destino do `.lbb` de livro (ADR 0024): ele entra numa biblioteca que já existe.
+  const [destino, setDestino] = useState(
+    libraries.some((library) => library.id === initialTarget) ? (initialTarget as string) : (libraries[0]?.id ?? ""),
+  );
+  const isBook = preview?.manifest.scope === "book";
 
   const escolhida = libraries.find((library) => library.id === alvo) ?? libraries[0];
   const infra = useInfraStatus();
@@ -68,8 +78,12 @@ export function ImportScreen({ libraries }: ImportScreenProps) {
       // conflito que surja entre a simulação e a gravação volta como recusa, não passa calado.
       if (dryRun) setPreview(await importApi.simulate(chosen));
       else {
-        await importApi.run(chosen, { acceptCollisions: (preview?.conflicts.length ?? 0) > 0 });
-        setDone(true);
+        setDone(
+          await importApi.run(chosen, {
+            acceptCollisions: (preview?.conflicts.length ?? 0) > 0,
+            workspaceId: isBook ? destino : null,
+          }),
+        );
         router.refresh();
       }
     } catch (failure) {
@@ -110,7 +124,27 @@ export function ImportScreen({ libraries }: ImportScreenProps) {
         {done ? (
           <div style={{ marginTop: "var(--space-5)" }}>
             <Callout tone="ok" title="Importação concluída">
-              A biblioteca foi criada. Ela aparece no Início e na lista de bibliotecas.
+              {done.manifest.scope === "book"
+                ? `O livro entrou em “${libraries.find((library) => library.id === done.report.workspaceId)?.name ?? "biblioteca"}”.`
+                : "A biblioteca foi criada. Ela aparece no Início e na lista de bibliotecas."}
+              {done.report.references.restored > 0 && (
+                <div style={{ marginTop: "var(--space-2)" }}>
+                  {done.report.references.restored === 1
+                    ? "1 compartilhamento ou inclusão refeito."
+                    : `${formatCount(done.report.references.restored)} compartilhamentos e inclusões refeitos.`}
+                </div>
+              )}
+              {/* O que o arquivo citava e este acervo não tem: dito, e não inventado. */}
+              {done.report.references.missing.length > 0 && (
+                <div style={{ marginTop: "var(--space-2)" }}>
+                  Ficaram de fora, porque não existem aqui:
+                  <ul style={{ margin: "4px 0 0", paddingLeft: "1.2em" }}>
+                    {done.report.references.missing.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <div style={{ marginTop: "var(--space-3)" }}>
                 <Button variant="primary" size="sm" href="/bibliotecas">
                   Ver bibliotecas
@@ -143,8 +177,8 @@ export function ImportScreen({ libraries }: ImportScreenProps) {
               />
               <Origem
                 icon="download-cloud"
-                title="Importar acervo .lbb"
-                desc="Traz bibliotecas, livros, questões e assets já estruturados."
+                title="Importar .lbb"
+                desc="Uma biblioteca inteira, que entra como biblioteca nova, ou um livro só, que entra numa biblioteca sua — o arquivo diz qual."
                 onClick={() => input.current?.click()}
               />
             </div>
@@ -162,7 +196,7 @@ export function ImportScreen({ libraries }: ImportScreenProps) {
                 </header>
 
                 <div className="lbb-dryrun-grid">
-                  <Celula valor={1} rotulo="biblioteca" />
+                  {!isBook && <Celula valor={1} rotulo="biblioteca" />}
                   {CELULAS.map((celula) => (
                     <Celula
                       key={celula.key}
@@ -185,6 +219,28 @@ export function ImportScreen({ libraries }: ImportScreenProps) {
                   </div>
                 ))}
 
+                {/*
+                  O `.lbb` de um livro não vira biblioteca: entra numa que já existe, e a pessoa
+                  escolhe qual antes de gravar. Vinda de "Adicionar livro", a escolha já vem feita.
+                */}
+                {isBook && (
+                  <div style={{ padding: "var(--space-3) var(--space-4) 0" }}>
+                    <Field label="Entra na biblioteca">
+                      <Select
+                        value={destino}
+                        onChange={(event) => setDestino(event.target.value)}
+                        aria-label="Biblioteca onde o livro entra"
+                      >
+                        {libraries.map((library) => (
+                          <option key={library.id} value={library.id}>
+                            {library.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                  </div>
+                )}
+
                 <footer className="lbb-dryrun-foot">
                   <Button
                     variant="primary"
@@ -197,7 +253,11 @@ export function ImportScreen({ libraries }: ImportScreenProps) {
                       cria uma biblioteca nova ao lado. "Importar" sozinho deixaria a pessoa
                       supondo o contrário justamente quando há conflito na tela.
                     */}
-                    {conflitos.length > 0 ? "Importar (mantendo os dois)" : "Importar biblioteca"}
+                    {conflitos.length > 0
+                      ? "Importar (mantendo os dois)"
+                      : isBook
+                        ? "Importar livro"
+                        : "Importar biblioteca"}
                   </Button>
                   <Button variant="ghost" size="sm" disabled={busy} onClick={abortar}>
                     Abortar
@@ -212,8 +272,8 @@ export function ImportScreen({ libraries }: ImportScreenProps) {
                   Exportar
                 </div>
                 <p className="lbb-book-sub" style={{ margin: "8px 0 4px" }}>
-                  Uma biblioteca inteira num único <code>.lbb</code>, que é também o backup. Ele
-                  leva:
+                  Uma biblioteca inteira num único <code>.lbb</code>, que é também o backup — um
+                  livro só se exporta pela página dele. Ele leva:
                 </p>
                 {/*
                   O que o arquivo leva, item por item (#269). "Uma biblioteca inteira" sozinho deixava
@@ -293,8 +353,8 @@ export function ImportScreen({ libraries }: ImportScreenProps) {
                 </p>
                 <p className="lbb-book-sub" style={{ margin: "0 0 12px" }}>
                   Cada backup é o mesmo <code>.lbb</code> da exportação, com tudo o que ela leva — e
-                  só abre o formato atual (v3): um <code>.lbb</code> v1 ou v2 é recusado, e o
-                  caminho é exportar de novo.
+                  abre o formato atual (v4) e o anterior (v3): um <code>.lbb</code> v1 ou v2 é
+                  recusado, e o caminho é exportar de novo.
                 </p>
                 <span className="lbb-source-size">
                   {infra === null

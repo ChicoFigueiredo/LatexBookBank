@@ -25,14 +25,29 @@
  * 2026-10): um `.lbb` v1 ou v2 é recusado com mensagem, sem migrador. Um migrador teria de
  * inventar o que o arquivo antigo nunca teve — o nome das figuras, por exemplo —, e uma
  * restauração plausível e errada é pior que uma recusa clara.
+ *
+ * **A v4 (ADR 0024)** acrescenta o escopo — o arquivo é de uma biblioteca inteira ou de um livro
+ * só — e as referências: os livros compartilhados com a biblioteca, as bibliotecas que ela inclui
+ * e, em cada livro, com quem ele é compartilhado. Sobe de versão porque um app que só conhece a v3
+ * abriria o `.lbb` de um livro como se fosse uma biblioteca nova, e isso é a restauração plausível e
+ * errada que a regra acima recusa. **A v3 continua abrindo**: é o backup de antes, e lida como v4
+ * sem referências e com escopo de biblioteca.
  */
-export const PORTABLE_FORMAT_VERSION = 3;
-export const KNOWN_FORMAT_VERSIONS = [3] as const;
+export const PORTABLE_FORMAT_VERSION = 4;
+export const KNOWN_FORMAT_VERSIONS = [3, 4] as const;
+
+/**
+ * O que o arquivo carrega: uma biblioteca inteira, que se importa como biblioteca nova, ou um
+ * livro só (com o resolucionário, se pedido), que se importa **dentro** de uma biblioteca escolhida.
+ */
+export type PortableScope = "workspace" | "book";
 /** Versões que existiram e deixaram de abrir — a recusa delas diz o que fazer, não só "não sei". */
 export const RETIRED_FORMAT_VERSIONS = [1, 2] as const;
 
 export interface PortableManifest {
   readonly formatVersion: number;
+  /** Ausente na v3, que é sempre de biblioteca. */
+  readonly scope?: PortableScope;
   /** Versão do app que exportou. Informativa: o formato é quem manda. */
   readonly appVersion: string;
   readonly exportedAt: string;
@@ -76,6 +91,33 @@ export interface PortableWorkspace {
   readonly assessments: readonly PortableAssessment[];
   readonly templates: readonly PortableTemplate[];
   readonly revisions: readonly PortableRevision[];
+  /**
+   * Os livros de outras bibliotecas compartilhados com esta (v4). Vão como referência, nunca como
+   * cópia: o livro está no backup da biblioteca de origem. No destino, o compartilhamento é refeito
+   * se o livro existir lá; se não, o relatório diz.
+   */
+  readonly sharedIn?: readonly PortableBookRef[];
+  /** As bibliotecas que esta inclui (v4), por referência. */
+  readonly includes?: readonly PortableLibraryRef[];
+}
+
+/** Uma biblioteca citada pelo arquivo, que pode existir ou não no destino. */
+export interface PortableLibraryRef {
+  readonly slug: string;
+  readonly name: string;
+}
+
+/**
+ * Um livro citado pelo arquivo, de outra biblioteca. O `id` é o do banco de origem — casa quando o
+ * destino é o mesmo banco (restaurar o próprio backup) —; `legacyUuid`, ISBN e título são o que
+ * casa em outro banco.
+ */
+export interface PortableBookRef {
+  readonly id: string;
+  readonly title: string;
+  readonly isbn: string | null;
+  readonly legacyUuid: string | null;
+  readonly origin: PortableLibraryRef;
 }
 
 /**
@@ -254,6 +296,8 @@ export interface PortablePublication {
   readonly sourcePdfAsset: string | null;
 
   readonly nodes: readonly PortableNode[];
+  /** As bibliotecas com que este livro é compartilhado (v4), por referência. */
+  readonly sharedWith?: readonly PortableLibraryRef[];
 }
 
 export interface PortableNode {
@@ -478,4 +522,22 @@ export const ARCHIVE_EXTENSIONS: ReadonlySet<string> = new Set([
 export function assetPath(sha256: string, extension: string): string {
   const clean = extension.startsWith(".") ? extension : extension ? `.${extension}` : "";
   return `assets/${sha256.slice(0, 2)}/${sha256}${clean}`;
+}
+
+/** O `.lbb` de um livro entra numa biblioteca que já existe, e o pedido não disse qual (ADR 0024). */
+export class BookArchiveNeedsLibraryError extends Error {
+  constructor() {
+    super("Este arquivo é de um livro só: escolha em qual biblioteca ele entra.");
+    this.name = "BookArchiveNeedsLibraryError";
+  }
+}
+
+/** O `.lbb` de uma biblioteca inteira vira biblioteca nova; não entra dentro de outra. */
+export class LibraryArchiveIntoLibraryError extends Error {
+  constructor() {
+    super(
+      "Este arquivo é de uma biblioteca inteira: ele vira uma biblioteca nova, e não entra dentro de outra.",
+    );
+    this.name = "LibraryArchiveIntoLibraryError";
+  }
 }

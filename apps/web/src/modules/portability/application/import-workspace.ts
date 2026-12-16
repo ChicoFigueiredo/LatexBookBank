@@ -1,4 +1,4 @@
-import type { PortableWorkspace } from "../domain/portable-schema";
+import type { PortableScope, PortableWorkspace } from "../domain/portable-schema";
 import { normalizeIsbn } from "@modules/publications/domain/isbn";
 
 import type { ImportCollision } from "../domain/import-conflicts";
@@ -87,6 +87,7 @@ export function toRuntime(
   portable: PortableWorkspace,
   existing: ExistingIndex = EMPTY_INDEX,
   newId: (ref: string) => string = (ref) => ref,
+  scope: PortableScope = "workspace",
 ): ImportPlan {
   const collisions: ImportCollision[] = [];
 
@@ -94,7 +95,9 @@ export function toRuntime(
   // livro quer dizer alguma coisa.
   const sameOrigin =
     portable.legacyId === null ? undefined : existing.workspacesByLegacyId.get(portable.legacyId);
-  if (sameOrigin !== undefined && portable.legacyId !== null) {
+  // O `.lbb` de livro não cria biblioteca (ADR 0024): a de origem já estar aqui não é colisão. Ela
+  // continua servindo para achar o mesmo livro pelo id do legado.
+  if (scope === "workspace" && sameOrigin !== undefined && portable.legacyId !== null) {
     collisions.push({
       kind: "workspace",
       by: "legacyId",
@@ -165,6 +168,7 @@ export function toRuntime(
       legacyUuid: publication.legacyUuid,
       legacyUpdatedAt: publication.legacyUpdatedAt,
       metadataJson: publication.metadataJson,
+      sharedWith: publication.sharedWith ?? [],
       assets: publication.assets,
       coverAssetSha256: publication.coverAsset,
       sourcePdfAssetSha256: publication.sourcePdfAsset,
@@ -320,6 +324,8 @@ export function toRuntime(
         })),
       })),
       templates: portable.templates,
+      sharedIn: portable.sharedIn ?? [],
+      includes: portable.includes ?? [],
       revisions: portable.revisions.map((revision) => ({
         entityType: revision.entityType,
         entityId: newId(revision.entity),

@@ -9,7 +9,12 @@ import {
   type ArchiveAsset,
   type ArchiveLimits,
 } from "../domain/portable-archive";
-import type { PortableManifest, PortableWorkspace } from "../domain/portable-schema";
+import {
+  BookArchiveNeedsLibraryError,
+  LibraryArchiveIntoLibraryError,
+  type PortableManifest,
+  type PortableWorkspace,
+} from "../domain/portable-schema";
 import { toRuntime, type ExistingIndex, type ImportPlan } from "./import-workspace";
 
 /**
@@ -34,6 +39,11 @@ export interface ImportReport {
   /** Assets que o dado referencia e o arquivo não trouxe. */
   readonly missingAssets: readonly string[];
   readonly tags: number;
+  /**
+   * As referências do arquivo (ADR 0024): compartilhamentos e inclusões refeitos no destino, e os
+   * que não acharam o livro ou a biblioteca citados — em texto que a pessoa lê.
+   */
+  readonly references: { readonly restored: number; readonly missing: readonly string[] };
 }
 
 export interface ImportArchivePorts {
@@ -42,7 +52,12 @@ export interface ImportArchivePorts {
     collisions: readonly ImportCollision[],
     portable: PortableWorkspace,
   ) => Promise<readonly ImportConflict[]>;
-  readonly write: (plan: ImportPlan, assets: readonly ArchiveAsset[]) => Promise<ImportReport>;
+  /** `target` é a biblioteca de destino do `.lbb` de livro; `null` cria uma biblioteca nova. */
+  readonly write: (
+    plan: ImportPlan,
+    assets: readonly ArchiveAsset[],
+    target: string | null,
+  ) => Promise<ImportReport>;
 }
 
 export interface ImportDecision {
@@ -50,6 +65,11 @@ export interface ImportDecision {
   readonly dryRun: boolean;
   /** A pessoa viu os conflitos e escolheu importar mesmo assim — uma cópia ao lado. */
   readonly acceptCollisions: boolean;
+  /**
+   * A biblioteca onde o `.lbb` de livro entra (ADR 0024). Obrigatória para ele, e recusada para o
+   * de biblioteca inteira — que sempre vira biblioteca nova.
+   */
+  readonly targetWorkspaceId?: string | null;
 }
 
 interface Seen {
@@ -72,7 +92,13 @@ export async function importArchive(
   limits: ArchiveLimits = DEFAULT_ARCHIVE_LIMITS,
 ): Promise<ImportArchiveOutcome> {
   const { manifest, workspace, assets } = await readArchive(bytes, limits);
-  const plan = toRuntime(workspace, await ports.readIndex());
+  const scope = manifest.scope ?? "workspace";
+  const target = decision.targetWorkspaceId ?? null;
+  // A simulação de um livro pode vir sem destino: ela só diz o que o arquivo é, e a tela pergunta.
+  if (scope === "book" && target === null && !decision.dryRun) throw new BookArchiveNeedsLibraryError();
+  if (scope === "workspace" && target !== null) throw new LibraryArchiveIntoLibraryError();
+
+  const plan = toRuntime(workspace, await ports.readIndex(), undefined, scope);
 
   // Uma linha por item, não por chave: um livro que casa por `legacyId` **e** por `legacyUuid`
   // produz duas colisões, e "2 conflitos" para um livro só faz procurar o segundo que não há.
@@ -84,5 +110,5 @@ export async function importArchive(
     return { ...seen, kind: "needs-decision" };
   }
 
-  return { ...seen, kind: "imported", report: await ports.write(plan, assets) };
+  return { ...seen, kind: "imported", report: await ports.write(plan, assets, target) };
 }

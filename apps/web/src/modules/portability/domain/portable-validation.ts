@@ -106,6 +106,9 @@ const node = z.object({
   anchors: z.array(anchor),
 });
 
+/** Uma biblioteca citada (v4, ADR 0024). */
+const libraryRef = z.object({ slug: text, name: text });
+
 const publication = z.object({
   ref: text,
   title: text,
@@ -136,6 +139,8 @@ const publication = z.object({
   coverAsset: sha256.nullable(),
   sourcePdfAsset: sha256.nullable(),
   nodes: z.array(node),
+  // v4: com quem o livro é compartilhado. A v3 não tem o campo e lê como "com ninguém".
+  sharedWith: z.array(libraryRef).default([]),
 });
 
 const assessment = z.object({
@@ -212,10 +217,25 @@ const workspace = z.object({
       createdAt: iso,
     }),
   ),
+  // v4: as referências. A v3 não as tem e lê como "nenhuma".
+  sharedIn: z
+    .array(
+      z.object({
+        id: text,
+        title: text,
+        isbn: optionalText,
+        legacyUuid: optionalText,
+        origin: libraryRef,
+      }),
+    )
+    .default([]),
+  includes: z.array(libraryRef).default([]),
 }) satisfies z.ZodType<PortableWorkspace>;
 
 const manifest = z.object({
   formatVersion: integer,
+  // A v3 é sempre de biblioteca.
+  scope: z.enum(["workspace", "book"]).default("workspace"),
   appVersion: text,
   exportedAt: text,
   workspace: z.object({ name: text, slug: text }),

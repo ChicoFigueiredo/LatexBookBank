@@ -40,6 +40,9 @@ const workspace = (over: Partial<PortableWorkspace> = {}): PortableWorkspace => 
   assessments: [],
   templates: [],
   revisions: [],
+  // v4: as referências (ADR 0024). Vazias aqui; a leitura as preenche assim mesmo.
+  sharedIn: [],
+  includes: [],
   tags: [{ name: "juros simples", kind: "TOPIC" }],
   publications: [
     {
@@ -69,6 +72,7 @@ const workspace = (over: Partial<PortableWorkspace> = {}): PortableWorkspace => 
       assets: [],
       coverAsset: null,
       sourcePdfAsset: null,
+      sharedWith: [],
       nodes: [
         {
           ref: "node-1",
@@ -540,7 +544,7 @@ describe("o dado tem schema (#270)", () => {
   });
 });
 
-describe("a v3: só ela abre (#268, #269)", () => {
+describe("a v4 e a v3 abrem; as anteriores, não (#268, #269, ADR 0024)", () => {
   /** Um `.lbb` íntegro que declara outra versão — o checksum confere, só a versão é antiga. */
   const declaring = async (formatVersion: number) => {
     const files = unzipSync(await write());
@@ -559,6 +563,38 @@ describe("a v3: só ela abre (#268, #269)", () => {
       await expect(refusal).rejects.toThrow(/exporte a biblioteca de novo/);
     },
   );
+
+  it("um .lbb v3 continua abrindo: é de biblioteca, e sem referências", async () => {
+    // O backup de antes do ADR 0024: sem `scope` no manifesto e sem as referências nos dados.
+    const files = unzipSync(await write());
+    const manifest = JSON.parse(new TextDecoder().decode(files["manifest.json"] as Uint8Array));
+    const { scope: _scope, ...v3 } = manifest;
+    const { sharedIn: _sharedIn, includes: _includes, ...data } = workspace();
+    const dataBytes = bytesOf(
+      JSON.stringify({
+        ...data,
+        publications: data.publications.map(({ sharedWith: _sharedWith, ...publication }) => publication),
+      }),
+    );
+    files["data.json"] = dataBytes;
+    files["manifest.json"] = bytesOf(
+      JSON.stringify({ ...v3, formatVersion: 3, dataChecksum: await sha256Of(dataBytes) }),
+    );
+
+    const read = await readArchive(zipSync(files));
+    expect(read.manifest.formatVersion).toBe(3);
+    expect(read.manifest.scope).toBe("workspace");
+    expect(read.workspace.sharedIn).toEqual([]);
+    expect(read.workspace.includes).toEqual([]);
+    expect(read.workspace.publications[0]?.sharedWith).toEqual([]);
+  });
+
+  it("o .lbb v4 diz no manifesto se é de biblioteca ou de livro", async () => {
+    const files = unzipSync(await write());
+    const manifest = JSON.parse(new TextDecoder().decode(files["manifest.json"] as Uint8Array));
+    expect(manifest.formatVersion).toBe(4);
+    expect(manifest.scope).toBe("workspace");
+  });
 
   it("o round-trip de um .lbb v3 com figuras descritas, capa, recorte e lixeira dá identidade", async () => {
     const pdf = bytesOf("%PDF-1.4 fonte");
@@ -636,7 +672,7 @@ describe("a v3: só ela abre (#268, #269)", () => {
     });
     const read = await readArchive(bytes);
 
-    expect(read.manifest.formatVersion).toBe(3);
+    expect(read.manifest.formatVersion).toBe(4);
     expect(read.workspace).toEqual(full);
     expect(read.assets.map((asset) => asset.sha256).sort()).toEqual([pdfSha, coverSha, figureSha].sort());
   });

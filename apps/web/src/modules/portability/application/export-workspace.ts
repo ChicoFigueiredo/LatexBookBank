@@ -1,6 +1,8 @@
 import type {
   PortableAsset,
   PortableAssessment,
+  PortableBookRef,
+  PortableLibraryRef,
   PortableNode,
   PortableOption,
   PortablePublication,
@@ -37,6 +39,10 @@ export interface RuntimeWorkspace {
   readonly assessments: readonly RuntimeAssessment[];
   readonly templates: readonly RuntimeTemplate[];
   readonly revisions: readonly RuntimeRevision[];
+  /** Os livros de outras bibliotecas compartilhados com esta (ADR 0024). Vazio no `.lbb` de livro. */
+  readonly sharedIn?: readonly PortableBookRef[];
+  /** As bibliotecas que esta inclui (ADR 0024). Vazio no `.lbb` de livro. */
+  readonly includes?: readonly PortableLibraryRef[];
 }
 
 export interface RuntimeAssessment {
@@ -130,6 +136,8 @@ export interface RuntimePublication {
   readonly coverAssetSha256: string | null;
   readonly sourcePdfAssetSha256: string | null;
   readonly nodes: readonly RuntimeNode[];
+  /** As bibliotecas com que o livro é compartilhado (ADR 0024). */
+  readonly sharedWith?: readonly PortableLibraryRef[];
 }
 
 export interface RuntimeAnchor {
@@ -247,8 +255,14 @@ export function toPortable(runtime: RuntimeWorkspace): PortableWorkspace {
     assessments: runtime.assessments.map((assessment) => toAssessment(assessment, refOf)),
     templates: [...runtime.templates].sort((a, b) => a.name.localeCompare(b.name, "pt-BR")),
     revisions: toRevisions(runtime.revisions, refOf),
+    // Ordenadas pelo mesmo motivo das tags: dois exports iguais saem iguais byte a byte.
+    sharedIn: [...(runtime.sharedIn ?? [])].sort((a, b) => a.id.localeCompare(b.id)),
+    includes: sortLibraries(runtime.includes ?? []),
   };
 }
+
+const sortLibraries = (refs: readonly PortableLibraryRef[]): readonly PortableLibraryRef[] =>
+  [...refs].sort((a, b) => a.slug.localeCompare(b.slug));
 
 /** Ordem estável de `ref` (`q-2` antes de `q-10`): a mesma nos dois bancos de um round-trip. */
 const byRef = (a: string, b: string): number => a.localeCompare(b, "en", { numeric: true });
@@ -445,6 +459,7 @@ function toPublication(publication: RuntimePublication, mint: RefMinter): Portab
     coverAsset: publication.coverAssetSha256,
     sourcePdfAsset: publication.sourcePdfAssetSha256,
     nodes: nodes.map((node) => toNode(node, refById, mint)),
+    sharedWith: sortLibraries(publication.sharedWith ?? []),
   };
 }
 
