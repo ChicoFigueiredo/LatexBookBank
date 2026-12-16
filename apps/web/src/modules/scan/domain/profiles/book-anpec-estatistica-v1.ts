@@ -4,6 +4,7 @@ import type { PageModel, TextSpan } from "../page";
 import type { ScanKind } from "../proposal";
 import { buildProposal } from "../structure";
 import { letterIndex } from "../text";
+import { lettersOfMarks, lettersOutOfMath } from "./anpec-marcadores";
 import { decodeAnpecText } from "./estatistica-anpec-symbols";
 import { restampKeys } from "./estatistica-keys";
 import { pageTools, reboxByLines, relatex, splitRuns } from "./estatistica-kit";
@@ -35,6 +36,37 @@ import { semanticPrompt } from "./semantic-prompt";
  * A resposta é `ANSWER:<ano>.<capítulo>:<questão>`, com o grupo `<ano>.<capítulo>` (é ele que a aprovação casa com o
  * rótulo do grupo de provas).
  */
+
+/**
+ * O que muda de uma edição do livro para outra (a 2ª, de Moura e Souza, e a 5ª, de Schmidt, têm a mesma estrutura —
+ * capítulo, "REVISÃO DE CONCEITOS", "PROVA DE <ano>", "Questão N", itens ⓪ a ④, "Resolução:" — com outra tipografia):
+ * como se reconhece a abertura do capítulo e o negrito dos títulos, o cabeçalho corrido, o fim do texto e a limpeza das
+ * páginas. O resto (itens, chaves, resolução ligada à questão) é comum e vive em `makeAnpecProfiles`.
+ */
+export interface AnpecLayout {
+  readonly questionsId: string;
+  readonly answersId: string;
+  readonly label: string;
+  readonly description: string;
+  readonly answersDescription: string;
+  readonly subject: string;
+  /** O título em negrito dos cabeçalhos (PROVA, Questão, Resolução). */
+  readonly isBold: (line: { readonly spans: readonly { readonly fontName: string }[] }) => boolean;
+  /** A linha que abre o capítulo: o número e o título, e quantas linhas seguintes são do título. */
+  readonly chapterOpening: (line: DocLine, peek: (offset: number) => DocLine | undefined) => { readonly number: string; readonly title: string; readonly extraLines: number } | null;
+  /** A linha de abertura de capítulo é estrutura (a figura e a mobília não a tocam). */
+  readonly isOpeningLine: (line: { readonly text: string; readonly size: number; readonly spans: readonly { readonly fontName: string }[] }) => boolean;
+  readonly zones: (pages: readonly PageModel[]) => DocumentZone[];
+  /** O cabeçalho corrido e as notas de rodapé não são texto do item. */
+  readonly furniture: (span: TextSpan) => boolean;
+  readonly prepare?: (pages: readonly PageModel[]) => readonly PageModel[];
+  /** Nenhuma linha é mobília (o livro não tem cabeçalho nem rodapé: a primeira linha de cada página é texto). */
+  readonly protectAll?: boolean;
+  /** O recorte do item refaz-se pelas linhas depois de tirar o "Questão N"/"Resolução:" (a imagem da visão não os leva). */
+  readonly reboxAfterHeading?: boolean;
+  /** O fim do livro é Resolução comentada (ADR 0025): o texto vai para a Resolução da questão, e não para a Resposta (`metadata.answerField`). */
+  readonly answersAsSolution?: boolean;
+}
 
 const FRONT_LABEL = "Capa e apresentação";
 const TEXT_LABEL = "Texto principal";
@@ -81,20 +113,15 @@ const isSwissBold = (line: { readonly spans: readonly { readonly fontName: strin
 /** O número do capítulo aberto, sem o "C" do Material Complementar: o grupo "2002.3" é o mesmo nos dois blocos. */
 const chapterOf = (context: WalkContext): string => ([...context.open].reverse().find((element) => element.kind === "CHAPTER")?.number ?? "").replace(/^C/, "");
 
-function classify(context: WalkContext): AnchorMatch | null {
+const classifyWith = (layout: AnpecLayout) => (context: WalkContext): AnchorMatch | null => {
+  const isSwissBold = layout.isBold;
   const { line } = context;
   const text = line.text.replace(/\s+/g, " ").trim();
 
-  const digit = line.spans.find((span) => span.size >= 60 && /^\d$/.test(span.text.trim()));
-  if (digit) {
-    const title: string[] = [];
-    for (let offset = 1; offset <= 3; offset++) {
-      const next = context.peek(offset);
-      if (!next || next.size < 22 || next.size > 30) break;
-      title.push(next.text.replace(/\s+/g, " ").trim());
-    }
+  const opening = layout.chapterOpening(line, context.peek);
+  if (opening) {
     const extra = context.zone?.label === EXTRA_LABEL;
-    return match("CHAPTER", `Capítulo ${digit.text.trim()}`, extra ? `C${digit.text.trim()}` : digit.text.trim(), title.join(" ") || null, "heading", "abertura de capítulo: o número em 90 pt e o título em Swiss 24 pt", 1 + title.length);
+    return match("CHAPTER", `Capítulo ${opening.number}`, extra ? `C${opening.number}` : opening.number, opening.title || null, "heading", "abertura de capítulo: o número e o título em corpo grande", 1 + opening.extraLines);
   }
 
   if (/^REVIS[ÃA]O DE CONCEITOS$/.test(text) && line.size >= 13) {
@@ -127,7 +154,7 @@ function classify(context: WalkContext): AnchorMatch | null {
     return { kind: "ITEM", label: `${letter})`, number: letter, title: null, extent: "until-boundary", lines: 1, confidence: { pattern: 0.95, typography: 0.9 }, evidence: [`item "(${item[1]})" marcado com o número circulado`] };
   }
   return null;
-}
+};
 
 const CONTAINS: Readonly<Record<string, readonly ScanKind[]>> = {
   ROOT: ["CHAPTER"],
@@ -144,7 +171,7 @@ const CONTAINS: Readonly<Record<string, readonly ScanKind[]>> = {
 // ---------------------------------------------------------------------------------------------
 
 /** O cabeçalho corrido (no alto) e as notas de rodapé (Myriad) não são texto do item. */
-const furnitureSpan = (span: TextSpan): boolean => span.baseline < 45 || /Myriad/i.test(span.fontName) || /^ELSEVIER$/.test(span.text.trim());
+const furnitureSpan2ed = (span: TextSpan): boolean => span.baseline < 45 || /Myriad/i.test(span.fontName) || /^ELSEVIER$/.test(span.text.trim());
 
 const ITEM_NUMBER = /^\(([0-4])\)\s*/;
 
@@ -191,7 +218,8 @@ const MARK_BEFORE_VERDICT = /(^|\s+)\(?([0-4])\)\s+(?=Verdadeir|Fals|Anulad|Corr
 export const lettersOfResolution = (text: string): string =>
   text.replace(MARK_BEFORE_VERDICT, (_all, before: string, digit: string, offset: number) => `${offset === 0 || before === "" ? before : "\n\n"}${LETTERS[Number.parseInt(digit, 10)]!}) `);
 
-function refineWith(keepNotes: boolean) {
+function refineWith(layout: AnpecLayout, keepNotes: boolean) {
+  const furnitureSpan = layout.furniture;
   return function refine(drafts: readonly DraftItem[], context: { readonly pages: readonly PageModel[] }): readonly DraftItem[] {
     const tools = pageTools(context.pages);
 
@@ -217,7 +245,17 @@ function refineWith(keepNotes: boolean) {
         const whole = relatex(draft, tools, furnitureSpan);
         return whole.needsMath ? (splitRuns(draft, tools, furnitureSpan) ?? [whole]) : [whole];
       }
-      if (draft.kind === "QUESTION" || draft.kind === "ITEM" || draft.kind === "NOTE") return [relatex(withoutHeading(letterStatement(letterItem(draft), itemStarts)), tools, furnitureSpan)];
+      if (draft.kind === "QUESTION" || draft.kind === "ITEM" || draft.kind === "NOTE") {
+        const stripped = withoutHeading(letterStatement(letterItem(draft), itemStarts));
+        // O recorte que vai à visão não leva o "Questão N" nem o "Resolução:": o rótulo vai em `originalLabel`.
+        const reboxed = layout.reboxAfterHeading === true;
+        const relatexed = relatex(reboxed ? reboxByLines(stripped, tools) : stripped, tools, furnitureSpan);
+        // A linha de conta com a letra do item dentro do `$…$` ("$a) E(X)$") não abre pela letra para o divisor de subquestões.
+        const read = reboxed && relatexed.latex !== null && relatexed.latex !== undefined ? { ...relatexed, latex: lettersOutOfMath(relatexed.latex) } : relatexed;
+        // Sem o "Questão N" no recorte, a leitura da visão não abre com o número: a trava do número não vale (`numberless`). A equação é
+        // imagem, que a camada não lê: a visão é a fonte e a conferência com a camada não a troca pelo texto sem equação (`visionIsSource`).
+        return [reboxed ? { ...read, metadata: { ...read.metadata, visionIsSource: 1, ...(draft.kind === "QUESTION" ? { numberless: 1 } : {}) } } : read];
+      }
       // O título do capítulo, da revisão e da prova não vai à visão: o rótulo e o título já são o texto.
       if (draft.kind === "CHAPTER") return [{ ...draft, needsMath: false, title: draft.text.replace(/^\d+\s*/, "").replace(/\s+/g, " ").trim() || draft.title }];
       if (draft.kind === "SECTION" || draft.kind === "EXERCISE_GROUP") return [{ ...draft, needsMath: false }];
@@ -248,37 +286,42 @@ function refineWith(keepNotes: boolean) {
   };
 }
 
-const sharedFields = {
-  documentKind: "BOOK",
-  kinds: ["CHAPTER", "SECTION", "CONTENT", "EXERCISE_GROUP", "QUESTION", "ITEM", "NOTE", "FIGURE"],
-  classifyLine: classify,
+const sharedFieldsOf = (layout: AnpecLayout) => ({
+  documentKind: "BOOK" as const,
+  kinds: ["CHAPTER", "SECTION", "CONTENT", "EXERCISE_GROUP", "QUESTION", "ITEM", "NOTE", "FIGURE"] as readonly ScanKind[],
+  classifyLine: classifyWith(layout),
   canContain: (parent: ScanKind | null, child: ScanKind) => (CONTAINS[parent ?? "ROOT"] ?? []).includes(child),
   isProtected: (line: { readonly text: string; readonly size: number; readonly spans: readonly { readonly fontName: string }[] }) =>
-    (line.size >= 60 && /^\d$/.test(line.text.trim())) || (line.size >= 22 && line.size <= 30 && isSwissBold(line)) || /^PROVA DE \d{4}$/.test(line.text.trim()) || (/^Quest[ãa]o\s+\d{1,2}$/.test(line.text.trim()) && line.size >= 12) || (/^Resolu[çc][ãa]o:?$/.test(line.text.trim()) && isSwissBold(line)) || /^REVIS[ÃA]O DE CONCEITOS$/.test(line.text.trim()),
+    layout.protectAll === true || layout.isOpeningLine(line) || /^PROVA DE \d{4}$/.test(line.text.trim()) || (/^Quest[ãa]o\s+\d{1,2}$/.test(line.text.trim()) && line.size >= 12) || (/^Resolu[çc][ãa]o:?$/.test(line.text.trim()) && layout.isBold(line)) || /^REVIS[ÃA]O DE CONCEITOS$/.test(line.text.trim()),
   singleColumn: true,
   decodeSpanText: decodeAnpecText,
-  zones: zonesOf,
-} as const;
+  zones: layout.zones,
+  ...(layout.prepare ? { prepare: layout.prepare } : {}),
+});
+
+/** Os dois perfis de um livro da coleção ANPEC (o das questões e o das resoluções), pela tipografia da edição. */
+export function makeAnpecProfiles(layout: AnpecLayout): { readonly book: CaptureProfile; readonly answers: CaptureProfile } {
+  const sharedFields = sharedFieldsOf(layout);
+  const isSwissBold = layout.isBold;
 
 /** A varredura que acha as resoluções junto das questões; as duas perfis a partilham. */
 const walker: CaptureProfile = {
-  id: "book-anpec-estatistica-v1",
+  id: layout.questionsId,
   version: 1,
-  label: "Questões ANPEC: Estatística",
+  label: layout.label,
   description: "",
   ...sharedFields,
   kinds: [...sharedFields.kinds],
   settings: { defaultQuestionType: "DISCURSIVE", emitContent: true, autoAcceptThreshold: 0.85 },
-  refineDrafts: refineWith(true),
+  refineDrafts: refineWith(layout, true),
   score: () => ({ score: 0, evidence: "" }),
   buildSemanticPrompt: () => "",
 };
 
-export const bookAnpecEstatisticaV1: CaptureProfile = {
+const book: CaptureProfile = {
   ...walker,
-  description:
-    'As provas da ANPEC com a teoria e a resolução de cada questão (Moura e Souza, Elsevier), em PDF digital: o capítulo, a "Revisão de Conceitos", a prova do ano, a questão numerada e cada item (⓪ a ④), que vira subquestão. A resolução é lida pela varredura de respostas.',
-  refineDrafts: refineWith(false),
+  description: layout.description,
+  refineDrafts: refineWith(layout, false),
 
   /* A nota: o capítulo com o número em 90 pt, o "PROVA DE <ano>" e o "Questão N" em Swiss bold. */
   score(sample) {
@@ -289,25 +332,26 @@ export const bookAnpecEstatisticaV1: CaptureProfile = {
     for (const page of sample) {
       for (const line of page.lines) {
         const text = line.text.replace(/\s+/g, " ").trim();
-        if (line.size >= 60 && /^\d$/.test(text)) aberturas++;
+        if (layout.isOpeningLine(line)) aberturas++;
         else if (/^PROVA DE \d{4}$/.test(text) && line.size >= 13) provas++;
         else if (/^Quest[ãa]o\s+\d{1,2}$/.test(text) && line.size >= 12 && isSwissBold(line)) questoes++;
       }
     }
     return {
       score: Math.min(1, (aberturas * 6 + provas * 3 + questoes * 2) / (paginas * 2)),
-      evidence: `${aberturas} aberturas de capítulo (90 pt), ${provas} "PROVA DE <ano>" e ${questoes} "Questão N" em Swiss em ${paginas} páginas`,
+      evidence: `${aberturas} aberturas de capítulo, ${provas} "PROVA DE <ano>" e ${questoes} "Questão N" em negrito em ${paginas} páginas`,
     };
   },
 
   buildSemanticPrompt: (input) =>
     semanticPrompt(
       input,
-      'O documento são as provas de Estatística da ANPEC com a resolução, em português: capítulo (CHAPTER), "Revisão de Conceitos" (SECTION), prova do ano (EXERCISE_GROUP), "Questão N" (QUESTION), item ⓪ a ④ (ITEM) e a "Resolução:" (NOTE).',
+      `O documento são as provas de ${layout.subject} da ANPEC com a resolução, em português: capítulo (CHAPTER), "Revisão de Conceitos" (SECTION), prova do ano (EXERCISE_GROUP), "Questão N" (QUESTION), item ⓪ a ④ (ITEM) e a "Resolução:" (NOTE).`,
     ),
 };
 
-function buildAnswers(pages: readonly PageModel[]): DraftItem[] {
+function buildAnswers(rawPages: readonly PageModel[]): DraftItem[] {
+  const pages = layout.prepare ? layout.prepare(rawPages) : rawPages;
   const proposal = buildProposal(pages, walker);
   const byKey = new Map(proposal.items.map((item) => [item.key, item]));
   const answers: DraftItem[] = [];
@@ -331,7 +375,7 @@ function buildAnswers(pages: readonly PageModel[]): DraftItem[] {
       text: lettersOfResolution(item.text),
       latex: item.latex === null ? null : lettersOfResolution(item.latex),
       evidence: [`${group?.title ?? `Prova ${groupLabel}`}, questão ${number}`, ...item.evidence],
-      metadata: { ...item.metadata, answerGroup: groupLabel, answersTo: "QUESTION", ...(figures > 0 ? { hasFigure: 1 } : {}) },
+      metadata: { ...item.metadata, answerGroup: groupLabel, answersTo: "QUESTION", ...(layout.answersAsSolution === true ? { answerField: "solution" } : {}), ...(figures > 0 ? { hasFigure: 1 } : {}) },
       lines: [],
     });
   }
@@ -344,13 +388,12 @@ function buildAnswers(pages: readonly PageModel[]): DraftItem[] {
   });
 }
 
-export const bookAnpecEstatisticaRespostasV1: CaptureProfile = {
-  id: "book-anpec-estatistica-respostas-v1",
+const answers: CaptureProfile = {
+  id: layout.answersId,
   version: 1,
-  label: "Questões ANPEC: Estatística (resoluções)",
-  documentKind: "BOOK",
-  description:
-    'A "Resolução:" de cada questão das provas da ANPEC: cada uma é lida pelo grupo "<ano>.<capítulo>" e pelo número da questão e gravada, na aprovação, como a Resposta da questão já aprovada (o item "(0) Falso." vira o "a)" da questão). Rode sobre as mesmas páginas do livro, na publicação do próprio livro.',
+  label: `${layout.label} (resoluções)`,
+  documentKind: "BOOK" as const,
+  description: layout.answersDescription,
   kinds: ["ANSWER"],
   singleColumn: true,
   settings: { defaultQuestionType: "DISCURSIVE", emitContent: false, autoAcceptThreshold: 0.85 },
@@ -364,5 +407,44 @@ export const bookAnpecEstatisticaRespostasV1: CaptureProfile = {
   canContain: (parent, child) => parent === null && child === "ANSWER",
   decodeSpanText: decodeAnpecText,
   buildItems: buildAnswers,
-  buildSemanticPrompt: (input) => semanticPrompt(input, "O documento são as resoluções das questões de Estatística da ANPEC: cada resolução (ANSWER) leva o ano, o capítulo e o número da questão."),
+  buildSemanticPrompt: (input) => semanticPrompt(input, `O documento são as resoluções das questões de ${layout.subject} da ANPEC: cada resolução (ANSWER) leva o ano, o capítulo e o número da questão.`),
 };
+
+  return { book, answers };
+}
+
+// ---------------------------------------------------------------------------------------------
+// A 2ª edição (Moura e Souza, 482 x 680 pt): capítulo com o número em 90 pt, títulos em Swiss721 bold
+// ---------------------------------------------------------------------------------------------
+
+const LAYOUT_2ED: AnpecLayout = {
+  questionsId: "book-anpec-estatistica-v1",
+  answersId: "book-anpec-estatistica-respostas-v1",
+  label: "Questões ANPEC: Estatística",
+  subject: "Estatística",
+  description:
+    'As provas da ANPEC com a teoria e a resolução de cada questão (Moura e Souza, Elsevier), em PDF digital: o capítulo, a "Revisão de Conceitos", a prova do ano, a questão numerada e cada item (⓪ a ④), que vira subquestão. A resolução é lida pela varredura de respostas.',
+  answersDescription:
+    'A "Resolução:" de cada questão das provas da ANPEC: cada uma é lida pelo grupo "<ano>.<capítulo>" e pelo número da questão e gravada, na aprovação, como a Resposta da questão já aprovada (o item "(0) Falso." vira o "a)" da questão). Rode sobre as mesmas páginas do livro, na publicação do próprio livro.',
+  isBold: (line) => line.spans.some((span) => /Swiss721BT-Bol/i.test(span.fontName)),
+  chapterOpening: (line, peek) => {
+    const digit = line.spans.find((span) => span.size >= 60 && /^\d$/.test(span.text.trim()));
+    if (!digit) return null;
+    const title: string[] = [];
+    for (let offset = 1; offset <= 3; offset++) {
+      const next = peek(offset);
+      if (!next || next.size < 22 || next.size > 30) break;
+      title.push(next.text.replace(/\s+/g, " ").trim());
+    }
+    return { number: digit.text.trim(), title: title.join(" "), extraLines: title.length };
+  },
+  isOpeningLine: (line) => (line.size >= 60 && /^\d$/.test(line.text.trim())) || (line.size >= 22 && line.size <= 30 && line.spans.some((span) => /Swiss721BT-Bol/i.test(span.fontName))),
+  zones: zonesOf,
+  furniture: furnitureSpan2ed,
+};
+
+const second = makeAnpecProfiles(LAYOUT_2ED);
+export const bookAnpecEstatisticaV1: CaptureProfile = second.book;
+export const bookAnpecEstatisticaRespostasV1: CaptureProfile = second.answers;
+
+export { lettersOfMarks };
