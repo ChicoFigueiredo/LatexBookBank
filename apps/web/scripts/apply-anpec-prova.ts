@@ -4,14 +4,16 @@
  * Resposta do gabarito, a numérica sem filhas, banca/ano/tags/chave e a âncora de cada questão na página do PDF.
  *
  *   cd apps/web && DATABASE_URL=file:<banco> STORAGE_ROOT=<pasta> mise exec -- bun --conditions=react-server \
- *     run scripts/apply-anpec-prova.ts --ano <AAAA> [--transcricao <json>] [--pdf <pdf>] [--publicacao <id>] [--aplicar]
+ *     run scripts/apply-anpec-prova.ts --ano <AAAA> [--transcricao <json>] [--pdf <pdf>] [--publicacao <id>] [--substituir] [--aplicar]
  *
  * Figuras (gráficos, curvas): a questão que tem `figuras` na transcrição ganha o recorte do PDF do ano, gravado no acervo
  * como a varredura grava (Asset CROP, PDF/PNG de tela, âncora ILLUSTRATION com `cropAssetId`), e o enunciado cita o arquivo
  * no `figure` do app, no lugar de `[[figura:K]]` (ou no fim). Os recortes saem antes da transação, como na varredura.
  *
  * Não usa IA e não chama rede. Sem `--aplicar` só roda numa cópia do banco (o nome precisa ter "copia"). No banco real:
- * com o app parado e depois de um backup, o mesmo comando com `--aplicar`. Recusa publicação que já tem nós (não duplica).
+ * com o app parado e depois de um backup, o mesmo comando com `--aplicar`. Recusa publicação que já tem nós (não duplica);
+ * com `--substituir`, tira da vista (deletedAt, na lixeira do app) a carga ANPEC já feita daquele ano, na mesma transação que grava a nova —
+ * serve para corrigir um ano que já está no banco. Só toca na publicação pedida e recusa se houver questão que não seja `ANPEC:<ano>:`.
  * Os caminhos de /home/chico/lbb-ensaios/anpec/provas/<ano>/ são o padrão; `ANPEC_PROVAS_DIR` muda a raiz.
  */
 import { execFileSync } from "node:child_process";
@@ -22,6 +24,7 @@ import { prisma } from "@infrastructure/database/sqlite/client";
 import { storage as storageProvider } from "@infrastructure/composition";
 import { generateKeyBetween } from "@/shared/ordering/fractional-index";
 import type { NodeAnchorLink } from "@modules/assets/domain/node-anchors";
+import { softDeleteAnpecProva } from "@modules/scan/infrastructure/prisma-anpec-prova-replace";
 import { insertNode } from "@modules/document-tree/infrastructure/prisma-node-writer";
 import { planQuestion } from "@modules/questions/domain/question-blueprint";
 import { tagKey } from "@modules/questions/domain/tag";
@@ -38,6 +41,7 @@ const option = (name: string): string | undefined => {
   return at >= 0 ? argv[at + 1] : undefined;
 };
 const APPLY = argv.includes("--aplicar");
+const REPLACE = argv.includes("--substituir");
 const ANO = Number(option("ano"));
 if (!Number.isInteger(ANO)) throw new Error("Informe --ano <AAAA>.");
 const ROOT = process.env["ANPEC_PROVAS_DIR"] ?? "/home/chico/lbb-ensaios/anpec/provas";
@@ -98,7 +102,7 @@ const publication = await prisma.publication.findUnique({
 if (!publication) throw new Error(`Publicação ${PUBLICATION} não encontrada neste banco.`);
 if (!publication.sourcePdfAssetId) throw new Error("A publicação não tem o PDF de origem (sourcePdfAssetId): as âncoras não teriam onde apontar.");
 const existing = await prisma.documentNode.count({ where: { publicationId: publication.id, deletedAt: null } });
-if (existing > 0) throw new Error(`A publicação "${publication.title}" já tem ${existing} nós; o script não duplica. Restaure a cópia e rode de novo.`);
+if (existing > 0 && !REPLACE) throw new Error(`A publicação "${publication.title}" já tem ${existing} nós; o script não duplica. Use --substituir para trocar a carga deste ano, ou restaure a cópia.`);
 
 /** Os recortes das figuras, gravados antes da transação (arquivo dentro de transação deixa órfão se ela falha). */
 const figureFiles = new Map<string, { assetId: string; latex: string }[]>();
@@ -139,6 +143,10 @@ const model = "leitura do texto do PDF e da imagem das páginas, revisada por ge
 
 const summary = await prisma.$transaction(
   async (tx) => {
+    if (REPLACE) {
+      const removed = await softDeleteAnpecProva(tx, publication.id, ANO);
+      log(`substituir: ${removed.nodes} nós da carga anterior foram para a lixeira`);
+    }
     const tagIds = new Map<string, string>();
     const known = await tx.tag.findMany({ where: { workspaceId: publication.workspaceId }, select: { id: true, name: true } });
     const tagId = async (name: string, kind: string): Promise<string> => {
