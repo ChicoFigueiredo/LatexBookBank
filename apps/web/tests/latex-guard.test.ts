@@ -20,7 +20,7 @@ describe("latexProblem", () => {
     expect(
       latexProblem("\\begin{tabular}{|c|c|c|}\n\\hline\n & \\multicolumn{2}{c|}{Jogador 2} \\\\\n\\cline{2-3}\n $a$ & $b$ & $c$ \\\\\n\\hline\n\\end{tabular}"),
     ).toBeNull();
-    expect(latexProblem("Se $A \\succsim B$ e $B \\precsim C$, então $A \\succeq B$.")).toBeNull();
+    expect(latexProblem("Se $A \\succsim B$ e $B \\precsim C$, então $A \\succeq B$ e $Y \\backslash X$.")).toBeNull();
     // fora de matemática o \\succsim continua barrado, como os demais símbolos
     expect(latexProblem("A \\succsim B")).toMatch(/succsim/);
   });

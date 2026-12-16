@@ -22,7 +22,7 @@ const words = (list: string): ReadonlySet<string> => new Set(list.split(/\s+/).f
 /** Comandos que só existem em matemática: fora de `$…$`, o LaTeX para com "Missing $ inserted". */
 const MATH_ONLY = words(`
   frac dfrac tfrac sqrt sum prod int oint lim limsup liminf cdot cdots ddots vdots times div pm mp ast star circ bullet
-  leq geq neq le ge ne leqslant geqslant approx equiv cong sim simeq propto doteq prec succ preceq succeq precsim succsim ll gg
+  leq geq neq le ge ne leqslant geqslant approx equiv cong sim simeq propto doteq prec succ preceq succeq precsim succsim ll gg backslash
   in notin ni subset supset subseteq supseteq subsetneq supsetneq nsubseteq cup cap bigcup bigcap setminus varnothing emptyset
   forall exists nexists neg lnot land lor wedge vee oplus otimes therefore because
   rightarrow leftarrow leftrightarrow Rightarrow Leftarrow Leftrightarrow longrightarrow Longrightarrow Longleftrightarrow
