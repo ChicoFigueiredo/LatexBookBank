@@ -276,6 +276,11 @@ export interface DigitalReading {
    * pedaços, e o pedaço que o modelo recusou ("a imagem não contém o item") sai do texto sem deixar rastro — as partes (b) e (c) somem.
    */
   readonly strictCoverage?: boolean;
+  /**
+   * A equação do livro é imagem, que a camada não lê (`metadata.visionIsSource`, a ANPEC 5ª ed.): as palavras que só a visão traz
+   * ("caso contrário" dentro de uma função definida por partes) são a equação, e não invenção. Dígitos e letras seguem conferidos.
+   */
+  readonly visionIsSource?: boolean;
 }
 
 /**
@@ -305,7 +310,7 @@ const META_TEXT = /imagem|transcri|n[ãa]o h[áa]|\bvazia\b|the image|no text/i;
  * não compila, o número do item não é o do perfil, vários itens, "R." num livro que não o imprime, e
  * a leitura não se parece com a página.
  */
-export function questionReadingProblem({ ready, reference, number, answerless, strictCoverage }: DigitalReading): ReadingProblem | null {
+export function questionReadingProblem({ ready, reference, number, answerless, strictCoverage, visionIsSource }: DigitalReading): ReadingProblem | null {
   if (ready.trim() === "") return hard("a leitura da visão veio vazia");
 
   const form = digitalLatexProblem(ready);
@@ -346,7 +351,7 @@ export function questionReadingProblem({ ready, reference, number, answerless, s
     if (pageWords.length >= 10 && words < STRICT_MIN_WORDS) return hard(`a leitura da visão perdeu texto do item (só ${Math.round(words * 100)}% das palavras da página): uma parte do enunciado ficou de fora`);
   }
   const newWords = minus(wordsOf(body), wordsOf(page));
-  if (newWords.length > MAX_NEW_WORDS) {
+  if (visionIsSource !== true && newWords.length > MAX_NEW_WORDS) {
     return hard(`a leitura da visão tem palavras que a página não tem neste item (${newWords.slice(0, 4).join(", ")}): texto inventado`);
   }
   const length = (text: string): number => text.replace(/\\[A-Za-z]+|[\s{}$\\^_]/g, "").length;

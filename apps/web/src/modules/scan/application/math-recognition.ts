@@ -178,6 +178,7 @@ export async function recognizeItem(
   linesFor: LinesOf = (pageNumber) => linesOf(pdf, pageNumber),
   prompt?: string,
   dpi: number = DPI,
+  visionIsSource = false,
 ): Promise<MathResult> {
   if (prompt !== undefined) return recognizeWhole(recognizer, pdf, item, now, prompt, dpi);
   const parts: MathResult[] = [];
@@ -226,7 +227,8 @@ export async function recognizeItem(
         que ela não lê, mas não inventa — salvo quando é a camada que lê mal (`keepsModel`).
       */
       // Sem camada de texto no pedaço — a página escaneada —, o modelo é a única leitura.
-      if (hasLayer(chunk, lines) && !chunkAgrees(expected, piece)) {
+      // `visionIsSource`: a equação do livro é imagem (Word), que a camada não lê; o que a visão traz a mais é a equação, e não invenção.
+      if (!visionIsSource && hasLayer(chunk, lines) && !chunkAgrees(expected, piece)) {
         const halves = chunkBoxes(chunk, lines, { maxHeight: chunk.height / 2, minGap: minGapOf(lines) });
         const retried: string[] = [];
         for (const half of halves.length > 1 ? halves : [chunk]) {
@@ -513,6 +515,7 @@ export function createMathPass(baseRecognizer: MathRecognitionProvider, model: s
                   linesFor,
                   visionPromptOf(item),
                   visionDpiOf(item),
+                  item.metadata["visionIsSource"] === 1,
                 );
           calls += segments.length > 0 ? segments.length : item.regions.length;
           // A saída do modelo é candidata, não conteúdo (CONTEXT.md, *Reconhecimento*): o item
