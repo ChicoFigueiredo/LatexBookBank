@@ -24,6 +24,7 @@ import { bookMorettinEstatisticaRespostasV1 } from "./book-morettin-estatistica-
 import { bookSalsaEstatisticaV1 } from "./book-salsa-estatistica-v1";
 import { bookMorettinEstatisticaV1 } from "./book-morettin-estatistica-v1";
 import { bookAnpecEstatisticaRespostasV1, bookAnpecEstatisticaV1 } from "./book-anpec-estatistica-v1";
+import { bookAnpecMicroRespostasV1, bookAnpecMicroV1 } from "./book-anpec-micro-v1";
 import { bookAnpecEstatistica5edRespostasV1, bookAnpecEstatistica5edV1 } from "./book-anpec-serie-5ed";
 import { bookStewartCalculoV1 } from "./book-stewart-calculo-v1";
 import { bookStewartCalculoRespostasV1 } from "./book-stewart-calculo-respostas-v1";
@@ -118,6 +119,8 @@ registerCaptureProfile(bookAnpecEstatisticaV1);
 registerCaptureProfile(bookAnpecEstatisticaRespostasV1);
 registerCaptureProfile(bookAnpecEstatistica5edV1);
 registerCaptureProfile(bookAnpecEstatistica5edRespostasV1);
+registerCaptureProfile(bookAnpecMicroV1);
+registerCaptureProfile(bookAnpecMicroRespostasV1);
 registerCaptureProfile(bookSalsaEstatisticaV1);
 registerCaptureProfile(bookStewartCalculoV1);
 registerCaptureProfile(bookStewartCalculoRespostasV1);

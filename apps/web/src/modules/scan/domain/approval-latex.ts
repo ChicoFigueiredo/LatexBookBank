@@ -514,7 +514,8 @@ export function guardDigital(item: ScanItem): DigitalGuarded {
     const reading = { ready, reference: { text: item.text, latex: item.latex }, number: item.metadata["numberless"] === 1 ? null : item.number, answerless: item.metadata["answerless"] === 1, strictCoverage: item.metadata["strictCoverage"] === 1, visionIsSource: item.metadata["visionIsSource"] === 1 };
     const loose = mathOutsideDollars(ready);
     const problem = (question ? questionReadingProblem(reading) : contentReadingProblem(reading)) ?? (loose === null ? null : { message: loose, soft: false });
-    if (problem !== null && problem.soft && profile === null) {
+    // `visionIsSource` (ANPEC): o texto da camada não lê a conta (símbolo ilegível, imagem), então a leitura que só destoa nos dígitos fica.
+    if (problem !== null && problem.soft && (profile === null || item.metadata["visionIsSource"] === 1)) {
       // A leitura que a camada não confirma, sem LaTeX do perfil para pôr no lugar: o texto da camada é
       // a conta fora de ordem e piora o que a visão fez. Fica a leitura, marcada para a revisão.
       problems.push(`${problem.message}; a leitura da visão ficou, confira no recorte`);
@@ -1116,10 +1117,67 @@ export interface QuestionLatex {
 const SOLUTION_MARKER = /^\s*(?:solu[çc][ãa]o|resolu[çc][ãa]o|solution)\s*:?\s*$/i;
 
 /**
+ * O marcador que a visão (ou o perfil) deixa na frente do item: o círculo do livro (⓪ a ④, `$\circ$`, `\textcircled{k}`), a letra
+ * ("b) ") ou o "(k)". Sai antes de o item ganhar a letra que a estrutura lhe deu.
+ */
+const ITEM_MARKER =
+  /^\s*(?:\$?\\(?:odot|bigcirc|circledcirc|circ|ominus|oplus|otimes|Circle)\$?|\$?\\(?:textcircled|mathcircled)\{(?:\\scriptsize\s*)?[0-4a-e]\}\$?|[◎⊙○◯Ⓞ⓪①②③④]|\(?[a-e0-4]\))\s*/u;
+
+/** O item que a visão escreveu como lista de um `\item` só. */
+const SINGLE_LIST = /^\s*\\begin\{(itemize|enumerate)\}\s*\\item\s*(?:\[[^\]]*\])?\s*([\s\S]*?)\s*\\end\{\1\}\s*$/;
+
+/**
+ * O recorte do item às vezes pega a linha do item seguinte (a fração do "(b)" cai na altura do "(a)"): a leitura que abre o item
+ * seguinte ("\n\nb) …") acaba o texto deste.
+ */
+function cutAtNextItem(body: string, letter: string): string {
+  const own = letter.charCodeAt(0);
+  for (const found of body.matchAll(/\n\s*\$?\s*([a-e])\)\s/g)) {
+    if ((found[1] ?? "a").charCodeAt(0) > own) return body.slice(0, found.index).trim();
+  }
+  return body;
+}
+
+/** "(a + b) é a redução…": a conta com as letras do gráfico entre parênteses não é marcador de item; vai para dentro de `$…$`. */
+function markerFreeGroups(body: string): string {
+  return body
+    .split(/(\$[^$]*\$)/)
+    .map((piece, index) => (index % 2 === 1 ? piece : piece.replace(/\(\s*[a-e](?:\s*[+\-−–]\s*[a-e])+\s*\)/g, (group) => `$${group.replace(/\s*[−–]\s*/g, " - ").replace(/\s+/g, " ")}$`)))
+    .join("");
+}
+
+/**
+ * ANPEC (`metadata.stemOnly`): a questão guarda só o **enunciado comum** (as linhas antes do primeiro item), e cada item (⓪ a ④) é
+ * lido pelo próprio recorte. O enunciado que o divisor de subquestões vê é o do pai e, depois dele, um parágrafo por item com a
+ * **letra que a estrutura deu** (ADR 0025): a visão confunde o ⓪ com o ①, escreve o primeiro item como lista e junta o resto, e a
+ * letra que ela põe não serve para dividir.
+ */
+function withItemParagraphs(item: ScanItem, children: readonly ScanItem[]): QuestionLatex {
+  const stem = questionLatexOf(item, [], false);
+  const parts = children.filter((child) => child.kind === "ITEM" && child.reviewState !== "REJECTED" && child.number !== null).sort((a, b) => a.sortOrder - b.sortOrder);
+  const paragraphs = parts.map((child) => {
+    const guarded = guardDigital(child).item;
+    const ready = reviewedOrRecognized(guarded);
+    const raw = ready === null ? escapeLatexText(joinLines(textOf(guarded).split("\n"))) : lettersOfMarks(ready);
+    const own = (SINGLE_LIST.exec(raw)?.[2] ?? raw).replace(ITEM_MARKER, "").replace(ITEM_MARKER, "").trim();
+    return `${child.number}) ${markerFreeGroups(cutAtNextItem(own, child.number ?? "a"))}`;
+  });
+  return { ...stem, statementLatex: [stem.statementLatex, ...paragraphs].filter((piece) => piece.trim() !== "").join("\n\n") };
+}
+
+/**
  * Exercício ou questão: o enunciado, com os itens como `enumerate` de rótulo explícito
  * (`\item[a)]`, que compila sem pacote nenhum), e as alternativas separadas quando o tipo pede.
  */
 export function questionLatex(
+  item: ScanItem,
+  children: readonly ScanItem[],
+  wantsOptions: boolean,
+): QuestionLatex {
+  return item.metadata["stemOnly"] === 1 && children.some((child) => child.kind === "ITEM") ? withItemParagraphs(item, children) : questionLatexOf(item, children, wantsOptions);
+}
+
+function questionLatexOf(
   item: ScanItem,
   children: readonly ScanItem[],
   wantsOptions: boolean,

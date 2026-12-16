@@ -6,6 +6,7 @@ import { buildProposal } from "../structure";
 import { letterIndex } from "../text";
 import { lettersOfMarks, lettersOutOfMath } from "./anpec-marcadores";
 import { decodeAnpecText } from "./estatistica-anpec-symbols";
+import type { SpanTextDecoder } from "../symbol-fonts";
 import { restampKeys } from "./estatistica-keys";
 import { pageTools, reboxByLines, relatex, splitRuns } from "./estatistica-kit";
 import { semanticPrompt } from "./semantic-prompt";
@@ -62,6 +63,21 @@ export interface AnpecLayout {
   readonly prepare?: (pages: readonly PageModel[]) => readonly PageModel[];
   /** Nenhuma linha é mobília (o livro não tem cabeçalho nem rodapé: a primeira linha de cada página é texto). */
   readonly protectAll?: boolean;
+  /** Decodificador dos trechos de fontes de símbolos do livro (a série traz `decodeAnpecText`, que serve à 2ª ed. de Estatística). */
+  readonly decodeSpanText?: SpanTextDecoder;
+  /** "Questão 01" é a questão 1: o número do rótulo perde o zero à esquerda (a chave da ANPEC é `…:<questão>`). */
+  readonly plainQuestionNumbers?: boolean;
+  /**
+   * A questão guarda só o enunciado comum (as linhas antes do primeiro item): cada item é lido pelo próprio recorte e a aprovação o
+   * junta ao enunciado com a letra da estrutura (`metadata.stemOnly`; a visão confunde o ⓪ com o ① e não serve para dar a letra).
+   */
+  readonly stemOnlyQuestions?: boolean;
+  /** A conta que a camada só refaz pela geometria dos glifos também vai à visão (a camada fica de reserva). */
+  readonly mathToVision?: boolean;
+  /** A faixa de abertura do capítulo (o número e a ilustração decorativa) não é figura do livro. */
+  readonly dropChapterBanner?: boolean;
+  /** A "figura" mais baixa que isto (fração da página, uma linha de texto) é a conta em imagem dentro da linha, não gráfico. */
+  readonly minFigureHeight?: number;
   /** O recorte do item refaz-se pelas linhas depois de tirar o "Questão N"/"Resolução:" (a imagem da visão não os leva). */
   readonly reboxAfterHeading?: boolean;
 }
@@ -134,7 +150,7 @@ const classifyWith = (layout: AnpecLayout) => (context: WalkContext): AnchorMatc
 
   const question = /^Quest[ãa]o\s+(\d{1,2})$/.exec(text);
   if (question && line.size >= 12 && isSwissBold(line) && context.open.some((element) => element.kind === "EXERCISE_GROUP")) {
-    return { ...match("QUESTION", `Questão ${question[1]}`, question[1]!, null, "until-boundary", "\"Questão N\" em Swiss 13 pt, dentro da prova"), confidence: { pattern: 0.95, typography: 0.92, layout: 0.9 } };
+    return { ...match("QUESTION", `Questão ${question[1]}`, layout.plainQuestionNumbers === true ? String(Number.parseInt(question[1]!, 10)) : question[1]!, null, "until-boundary", "\"Questão N\" em Swiss 13 pt, dentro da prova"), confidence: { pattern: 0.95, typography: 0.92, layout: 0.9 } };
   }
 
   if (/^Resolu[çc][ãa]o:?$/.test(text) && isSwissBold(line) && context.open.some((element) => element.kind === "QUESTION")) {
@@ -172,12 +188,17 @@ const CONTAINS: Readonly<Record<string, readonly ScanKind[]>> = {
 const furnitureSpan2ed = (span: TextSpan): boolean => span.baseline < 45 || /Myriad/i.test(span.fontName) || /^ELSEVIER$/.test(span.text.trim());
 
 const ITEM_NUMBER = /^\(([0-4])\)\s*/;
+const SPAN_ITEM_NUMBER = /^\s*\(([0-4])\)\s*/;
 
 /** A linha que abria com "(k)" passa a abrir com a letra: "(0) o valor…" vira "a) o valor…". */
 const letterLine = (line: DocLine, letter: string): DocLine => ({
   ...line,
   text: line.text.replace(ITEM_NUMBER, `${letter}) `),
-  spans: line.spans.map((span, index) => (index === 0 ? { ...span, text: span.text.replace(ITEM_NUMBER, `${letter}) `) } : span)),
+  // O marcador é o primeiro trecho que abre com "(k)" (a camada pode pôr um trecho vazio ou um espaço antes dele).
+  spans: (() => {
+    const at = line.spans.findIndex((span) => SPAN_ITEM_NUMBER.test(span.text));
+    return line.spans.map((span, index) => (index === (at < 0 ? 0 : at) ? { ...span, text: span.text.replace(at < 0 ? ITEM_NUMBER : SPAN_ITEM_NUMBER, `${letter}) `) } : span));
+  })(),
 });
 
 /** O item "(0)" vira "a)": a letra é o rótulo que a aprovação usa para repartir o enunciado e a resposta. */
@@ -206,7 +227,7 @@ function withoutHeading(draft: DraftItem): DraftItem {
   return { ...draft, lines: rest, text: draft.text.replace(pattern, "") };
 }
 
-const MARK_BEFORE_VERDICT = /(^|\s+)\(?([0-4])\)\s+(?=Verdadeir|Fals|Anulad|Correto|Incorret|Certo|Errad)/g;
+const MARK_BEFORE_VERDICT = /(^|\s+)\(?([0-4])\)\s*(?=Verdadeir|Fals|Anulad|Correto|Incorret|Certo|Errad)/g;
 
 /**
  * "(0) Falso." na resolução vira "a) Falso.", para a aprovação repartir pelas letras. O marcador vem logo antes do
@@ -223,7 +244,14 @@ function refineWith(layout: AnpecLayout, keepNotes: boolean) {
 
     // A resolução e as figuras dela: na varredura das questões não entram.
     const noteKeys = new Set(drafts.filter((draft) => draft.kind === "NOTE").map((draft) => draft.key));
-    const kept = keepNotes ? drafts : drafts.filter((draft) => draft.kind !== "NOTE" && !(draft.parentKey !== null && noteKeys.has(draft.parentKey)));
+    const chapterKeys = new Set(drafts.filter((draft) => draft.kind === "CHAPTER").map((draft) => draft.key));
+    const notFigureNoise = (draft: DraftItem): boolean => {
+      if (draft.kind !== "FIGURE") return true;
+      if (layout.dropChapterBanner === true && draft.parentKey !== null && chapterKeys.has(draft.parentKey)) return false;
+      const height = draft.regions[0]?.box.height;
+      return !(layout.minFigureHeight !== undefined && height !== undefined && height < layout.minFigureHeight);
+    };
+    const kept = (keepNotes ? drafts : drafts.filter((draft) => draft.kind !== "NOTE" && !(draft.parentKey !== null && noteKeys.has(draft.parentKey)))).filter(notFigureNoise);
 
     // O enunciado vai até a "Resolução:": as linhas que o percurso deixou na questão depois dela saem (e o recorte encolhe).
     const noteStart = new Map<string, number>();
@@ -236,9 +264,23 @@ function refineWith(layout: AnpecLayout, keepNotes: boolean) {
     });
 
     const itemStarts = new Map<number, string>();
+    const firstItemLine = new Map<string, number>();
+    for (const draft of trimmed) {
+      const order = draft.kind === "ITEM" && draft.parentKey !== null ? draft.lines[0]?.order : undefined;
+      if (order !== undefined && draft.parentKey !== null) firstItemLine.set(draft.parentKey, Math.min(order, firstItemLine.get(draft.parentKey) ?? order));
+    }
+    const stemmed = layout.stemOnlyQuestions !== true ? trimmed : trimmed.map((draft): DraftItem => {
+      // O item de uma questão que só guarda o enunciado comum é lido pelo próprio recorte (`readOwnCrop`).
+      if (draft.kind === "ITEM" && draft.parentKey !== null && firstItemLine.has(draft.parentKey)) return { ...draft, metadata: { ...draft.metadata, readOwnCrop: 1 } };
+      const start = draft.kind === "QUESTION" ? firstItemLine.get(draft.key) : undefined;
+      if (start === undefined) return draft;
+      const stem = draft.lines.filter((line) => line.order < start);
+      if (stem.length === 0 || stem.length === draft.lines.length) return draft;
+      return reboxByLines({ ...draft, lines: stem, text: stem.map((line) => line.text).join("\n"), metadata: { ...draft.metadata, stemOnly: 1 } }, tools);
+    });
     for (const draft of trimmed) if (draft.kind === "ITEM" && draft.number !== null && draft.lines[0] !== undefined) itemStarts.set(draft.lines[0].order, draft.number);
 
-    const read = trimmed.flatMap((draft): DraftItem[] => {
+    const read = stemmed.flatMap((draft): DraftItem[] => {
       if (draft.kind === "CONTENT") {
         const whole = relatex(draft, tools, furnitureSpan);
         return whole.needsMath ? (splitRuns(draft, tools, furnitureSpan) ?? [whole]) : [whole];
@@ -247,7 +289,7 @@ function refineWith(layout: AnpecLayout, keepNotes: boolean) {
         const stripped = withoutHeading(letterStatement(letterItem(draft), itemStarts));
         // O recorte que vai à visão não leva o "Questão N" nem o "Resolução:": o rótulo vai em `originalLabel`.
         const reboxed = layout.reboxAfterHeading === true;
-        const relatexed = relatex(reboxed ? reboxByLines(stripped, tools) : stripped, tools, furnitureSpan);
+        const relatexed = relatex(reboxed ? reboxByLines(stripped, tools) : stripped, tools, furnitureSpan, layout.mathToVision === true);
         // A linha de conta com a letra do item dentro do `$…$` ("$a) E(X)$") não abre pela letra para o divisor de subquestões.
         const read = reboxed && relatexed.latex !== null && relatexed.latex !== undefined ? { ...relatexed, latex: lettersOutOfMath(relatexed.latex) } : relatexed;
         // Sem o "Questão N" no recorte, a leitura da visão não abre com o número: a trava do número não vale (`numberless`). A equação é
@@ -292,7 +334,7 @@ const sharedFieldsOf = (layout: AnpecLayout) => ({
   isProtected: (line: { readonly text: string; readonly size: number; readonly spans: readonly { readonly fontName: string }[] }) =>
     layout.protectAll === true || layout.isOpeningLine(line) || /^PROVA DE \d{4}$/.test(line.text.trim()) || (/^Quest[ãa]o\s+\d{1,2}$/.test(line.text.trim()) && line.size >= 12) || (/^Resolu[çc][ãa]o:?$/.test(line.text.trim()) && layout.isBold(line)) || /^REVIS[ÃA]O DE CONCEITOS$/.test(line.text.trim()),
   singleColumn: true,
-  decodeSpanText: decodeAnpecText,
+  decodeSpanText: layout.decodeSpanText ?? decodeAnpecText,
   zones: layout.zones,
   ...(layout.prepare ? { prepare: layout.prepare } : {}),
 });
@@ -403,7 +445,7 @@ const answers: CaptureProfile = {
   },
   classifyLine: () => null,
   canContain: (parent, child) => parent === null && child === "ANSWER",
-  decodeSpanText: decodeAnpecText,
+  decodeSpanText: layout.decodeSpanText ?? decodeAnpecText,
   buildItems: buildAnswers,
   buildSemanticPrompt: (input) => semanticPrompt(input, `O documento são as resoluções das questões de ${layout.subject} da ANPEC: cada resolução (ANSWER) leva o ano, o capítulo e o número da questão.`),
 };
@@ -415,7 +457,7 @@ const answers: CaptureProfile = {
 // A 2ª edição (Moura e Souza, 482 x 680 pt): capítulo com o número em 90 pt, títulos em Swiss721 bold
 // ---------------------------------------------------------------------------------------------
 
-const LAYOUT_2ED: AnpecLayout = {
+export const LAYOUT_2ED: AnpecLayout = {
   questionsId: "book-anpec-estatistica-v1",
   answersId: "book-anpec-estatistica-respostas-v1",
   label: "Questões ANPEC: Estatística",

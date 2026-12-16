@@ -57,6 +57,13 @@ interface Book {
 }
 
 const BOOKS: Readonly<Record<string, Book>> = {
+  // Questões ANPEC: Microeconomia, 2ª ed. (2003 a 2012 e a prova de 2002 no fim; 406 páginas; a resolução é intercalada).
+  micro: {
+    publicationId: "52cbb258-17e4-4ff8-97ab-11f277c79bef",
+    profile: "book-anpec-micro-v1",
+    answers: { profile: "book-anpec-micro-respostas-v1", pages: [1, 406] },
+    label: "Questões ANPEC: Microeconomia (2ª ed.)",
+  },
   morettin: {
     publicationId: "bab1c91f-bfd7-401f-ab0d-921c6509f510",
     profile: "book-morettin-estatistica-v1",
@@ -96,7 +103,7 @@ const ALLOW_AI = flag("ia");
 /** `--contar`: só conta as leituras que o cache não tem com o código de agora (use com `--etapa capturar`; não aprove). */
 const COUNT_ONLY = flag("contar");
 const APPLY = flag("aplicar");
-const CACHE_DIR = option("cache") ?? (BOOK === "anpec5" ? "/mnt/bak/LatexBookBank/ensaios/anpec-estatistica5-cache" : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
+const CACHE_DIR = option("cache") ?? (BOOK === "micro" ? "/mnt/bak/LatexBookBank/ensaios/anpec-micro-cache" : BOOK === "anpec5" ? "/mnt/bak/LatexBookBank/ensaios/anpec-estatistica5-cache" : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
 const OUT = option("saida");
 const ANSWERS = flag("respostas");
 const NO_VISION = flag("sem-visao");
@@ -214,7 +221,7 @@ const cached = cachedRecognizer(visionProvider === null ? null : new VisionMathR
  *   vira a letra ("a)" a "e)"), que é a marca que o divisor de subquestões reconhece.
  */
 const recognizer: MathRecognitionProvider =
-  BOOK.startsWith("anpec")
+  BOOK.startsWith("anpec") || BOOK === "micro"
     ? {
         id: cached.id,
         recognize: async (request) => {
