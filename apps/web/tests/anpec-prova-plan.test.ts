@@ -147,6 +147,14 @@ describe("planAnpecProva (ADR 0025)", () => {
     expect(byRef("q:ANPEC:2027:macroeconomia:3").anchors[0]?.pageNumber).toBe(6);
   });
 
+  it("dá referência própria a cada anexo, mesmo com dois na mesma página (as tabelas t e F do exame de 2005)", () => {
+    const anexo = (titulo: string) => ({ titulo, paginas: [21], latex: "\\begin{tabular}{c}x\\end{tabular}" });
+    const t: Transcricao = { ...FIXTURE, capitulos: [{ ...FIXTURE.capitulos[0]!, anexos: [anexo("Tabela t"), anexo("Tabela F")] }] };
+    const refs = planAnpecProva(t).map((node) => node.ref);
+    expect(new Set(refs).size).toBe(refs.length);
+    expect(refs.filter((ref) => ref.includes(":anexo:"))).toHaveLength(2);
+  });
+
   it("conta questões, subquestões, numéricas e anuladas por prova", () => {
     expect(countProvas(FIXTURE)[0]).toMatchObject({ prova: "Macroeconomia", questoes: 2, subquestoes: 5, numericas: 1, anuladas: 1, semResposta: 0 });
   });

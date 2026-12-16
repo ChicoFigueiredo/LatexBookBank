@@ -294,9 +294,9 @@ export function planAnpecProva(transcricao: Transcricao, options: PlanOptions = 
       }
     }
 
-    for (const anexo of capitulo.anexos) {
+    for (const [at, anexo] of capitulo.anexos.entries()) {
       nodes.push({
-        ref: `${chapterRef}:anexo:${anexo.paginas[0]}`,
+        ref: `${chapterRef}:anexo:${at + 1}:p${anexo.paginas[0]}`,
         parent: chapterRef,
         kind: "SECTION",
         title: anexo.titulo,
