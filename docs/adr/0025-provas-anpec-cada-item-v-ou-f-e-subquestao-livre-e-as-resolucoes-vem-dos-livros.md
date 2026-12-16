@@ -89,3 +89,9 @@ depois dos recursos.
   varredura própria (ADR 0017).
 - A cópia das resoluções é um passo de aprovação cruzada, como o do livro de resoluções (ADR 0013), com a
   chave acima. Vem depois de a prova e o livro estarem aprovados.
+- **A carga do Exame 2027 (nota de implementação).** Sem a visão (Hub em manutenção), o texto e o LaTeX do exame foram lidos da
+  camada do PDF e das imagens das páginas, revistos por gente e gravados em `lbb-ensaios/anpec/provas/2027/transcricao.json`. Em
+  vez de um perfil de captura, a árvore entra por `scripts/apply-anpec-prova.ts`, sobre o plano puro de
+  `modules/scan/domain/anpec-prova-plan.ts`: a aprovação genérica decide as subquestões pelo texto, reparte a Resposta por letra e
+  casa a resposta por número, e as cinco provas do ano repetem 1–10. A chave `ANPEC:<ano>:<prova>:<questão>[:<item>]` fica em
+  `Question.nickname`; banca e ano, nas colunas `board` e `year`; a matéria, a tag `ANPEC <ano>` e `anulada`, em tags.
