@@ -535,6 +535,8 @@ export const bookStockWatsonV1: CaptureProfile = {
       if (draft.needsMath || draft.latex === null) return draft;
       let latex = draft.latex;
       // O número do exercício, sem o ponto final ("2.13 X"), não é conta: o rótulo fica fora da fórmula.
+      // O ")" que a fonte de matemática deixa fora do cifrão: "$E(Y$)" vira "$E(Y)$" (só quando o "(" está dentro e não fechou).
+      latex = latex.replace(/\$([^$]*?\([^$()]*)\$\)/g, "$$$1)$");
       if (draft.kind === "QUESTION") latex = latex.replace(/^\$(E?\d{1,2}\.\d{1,2}\.?)\s+/, "$1 $");
       if (draft.kind === "NOTE" && draft.metadata["keyConcept"] !== undefined) latex = `\\textbf{Key Concept ${String(draft.metadata["keyConcept"])}: ${escapeLatexText(draft.title ?? "")}}\n${latex}`;
       return latex === draft.latex ? draft : { ...draft, latex };
