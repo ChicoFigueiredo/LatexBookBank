@@ -236,7 +236,7 @@ const recognizer: MathRecognitionProvider =
         id: cached.id,
         recognize: async (request) => {
           const result = await cached.recognize(request);
-          return { ...result, latex: ANSWERS ? lettersOfResolution(BOOK === "anpec5" ? anpecAnswerMath(result.latex) : result.latex) : lettersOfMarks(result.latex, false) };
+          return { ...result, latex: ANSWERS ? lettersOfResolution(BOOK === "anpec5" || BOOK === "anpec" ? anpecAnswerMath(result.latex) : result.latex) : lettersOfMarks(result.latex, false) };
         },
       }
     : cached;
