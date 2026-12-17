@@ -24,7 +24,7 @@ export const LAYOUT_MACRO: AnpecLayout = {
   description:
     'As provas da ANPEC de Macroeconomia com a teoria e a resolução de cada questão (2ª ed., Elsevier), em PDF digital: o capítulo, a "Revisão de Conceitos", a prova do ano, a questão numerada e cada item (⓪ a ④), que vira subquestão livre. A conta e o gráfico em figura; a resolução é lida pela varredura de respostas.',
   answersDescription:
-    'A "Resolução:" de cada questão das provas da ANPEC de Macroeconomia: lida pelo grupo "<ano>.<capítulo>" e pelo número da questão, e gravada, na aprovação, como a Resposta da questão já aprovada (o item "(0) Falso." vira o "a)" da questão). Rode sobre as mesmas páginas do livro.',
+    'A "Resolução:" de cada questão das provas da ANPEC de Macroeconomia: lida pelo grupo "<ano>.<capítulo>" e pelo número da questão, e gravada, na aprovação, como a Resolução da questão já aprovada (o item "(0) Falso." vira o "a)" da questão); a Resposta fica só com o gabarito oficial (ADR 0025). Rode sobre as mesmas páginas do livro.',
   // A tabela da resolução é Myriad: só o cabeçalho corrido e o "ELSEVIER" são mobília.
   furniture: (span) => span.baseline < 45 || /^ELSEVIER$/.test(span.text.trim()),
   decodeSpanText: decodeMacroText,
@@ -33,6 +33,8 @@ export const LAYOUT_MACRO: AnpecLayout = {
   numericThroughVision: true,
   verdictOpensResolution: true,
   noteFromLayer: true,
+  // ADR 0025: a Resposta vem só do gabarito oficial; o texto do livro é Resolução.
+  answersAsSolution: true,
 };
 
 const macro = makeAnpecProfiles(LAYOUT_MACRO);
