@@ -76,6 +76,8 @@ describe("registro de perfis", () => {
       "book-boyce-edo-respostas-v1@1",
       "book-boyce-edo-v1@1",
       "book-bronson-edo-v1@1",
+      "book-chiang-respostas-v1@1",
+      "book-chiang-v1@1",
       "book-devore-estatistica-respostas-v1@1",
       "book-devore-estatistica-v1@1",
       "book-djairo-edo-v1@1",
