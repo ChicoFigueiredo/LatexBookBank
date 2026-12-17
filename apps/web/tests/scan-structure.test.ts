@@ -100,6 +100,8 @@ describe("registro de perfis", () => {
       "book-feynman-dicas-respostas-v1@1",
       "book-feynman-dicas-v1@1",
       "book-feynman-licoes-v1@1",
+      "book-fiani-respostas-v1@1",
+      "book-fiani-teoria-jogos-v1@1",
       "book-fme-resolucoes-v1@2",
       "book-fme-v1@4",
       "book-guidorizzi-respostas-v1@1",
