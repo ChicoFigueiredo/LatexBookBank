@@ -1,0 +1,440 @@
+/**
+ * *Microeconomia: Exercícios resolvidos da ANPEC (1991-2003)* (Mônica Viegas Andrade e Luiz Fernando Alves, Editora UFMG, 2004;
+ * Calibre 2689; biblioteca ANPEC Microeconomia). O PDF é só imagem (Paper Capture): a camada de texto é lixo (acha 20 das ~190
+ * "Questão N"), então a leitura do livro inteiro vem da **visão**, página a página, e este módulo (puro, sem banco nem rede)
+ * monta a árvore a partir dessas transcrições. É o "perfil" do livro: o motor de varredura não serve sem camada de texto.
+ *
+ * O livro é organizado por assunto (capítulo: "Teoria do Consumidor", …), dentro dele por prova ("ANPEC/1998") e por questão. A
+ * página só traz "Questão N"; o ano e o capítulo vêm do sumário (as páginas 7 a 13 do PDF; página impressa = página do PDF − 3).
+ *
+ * Cada questão: enunciado comum + itens "(0)" a "(4)" (subquestão livre, ADR 0025), "Solução:" e, por item, "(0) Falso." /
+ * "(1) Verdadeiro." com o texto. O texto da solução do livro vai para a Resolução (`solutionLatex`) do item (ou da questão, quando
+ * o livro resolve a questão de uma vez); a Resposta fica vazia (o gabarito oficial é a única fonte, ADR 0025; 1991 e 1992 não
+ * tiveram gabarito divulgado). O ano do livro é o ano do exame (conferido contra o Exame ANPEC 1991, 1998 etc.).
+ *
+ * Convenção do Markdown de cada página (o prompt da visão em `lbb-ensaios/anpec/andrade/p-pag.txt`): `# ANPEC/AAAA`,
+ * `## Questão N`, `### Solução`, itens "(k)" no começo da linha, `$…$` / `$$…$$`, `[[FIGURA x0 y0 x1 y1]]` (milésimos da página),
+ * `[^N]` + `[^N]: nota`, `[[PAGINA N]]`.
+ */
+
+import { escapeLatexText } from "@modules/latex/domain/latex-escape";
+
+export interface PaginaLida {
+  /** Página do PDF (1-based). */
+  readonly pagina: number;
+  readonly md: string;
+}
+
+export interface EntradaSumario {
+  readonly capitulo: string;
+  readonly ano: number;
+  readonly questao: number;
+  /** Página impressa (o PDF tem 3 a mais). */
+  readonly paginaImpressa: number;
+}
+
+export interface FiguraLida {
+  readonly pagina: number;
+  /** [x0, y0, x1, y1] em milésimos da página, origem no canto superior esquerdo. */
+  readonly caixa: readonly [number, number, number, number];
+}
+
+export interface ItemLido {
+  readonly indice: number;
+  /** Markdown do enunciado do item; as figuras vêm como `[[figura:K]]`. */
+  readonly texto: string;
+  readonly figuras: readonly FiguraLida[];
+  readonly solucao: string;
+  readonly solucaoFiguras: readonly FiguraLida[];
+  readonly paginasSolucao: readonly number[];
+}
+
+export interface QuestaoLida {
+  readonly capitulo: string;
+  readonly ano: number;
+  readonly numero: number;
+  /** `#2` quando a mesma questão do mesmo ano reaparece em outro capítulo (o livro a divide por assunto). */
+  readonly sufixo: string;
+  readonly chave: string;
+  readonly paginas: readonly number[];
+  readonly enunciado: string;
+  readonly figuras: readonly FiguraLida[];
+  readonly itens: readonly ItemLido[];
+  /** A solução do que não é de um item (a questão sem itens, ou o texto antes de "(0) Falso."). */
+  readonly solucao: string;
+  readonly solucaoFiguras: readonly FiguraLida[];
+  readonly paginasSolucao: readonly number[];
+  /** O que a leitura não resolveu com segurança: vira tag de revisão. */
+  readonly avisos: readonly string[];
+}
+
+export interface CapituloLido {
+  readonly titulo: string;
+  readonly pagina: number;
+  readonly questoes: readonly QuestaoLida[];
+}
+
+// ─── Sumário ────────────────────────────────────────────────────────────────
+
+/**
+ * O sumário lido pela visão, no formato do prompt do sumário: `CAP: Teoria do Consumidor`, `ANO: 1991`, `Q: 1 21`.
+ * Linhas fora desse formato são ignoradas.
+ */
+export function parseSumario(text: string): EntradaSumario[] {
+  const out: EntradaSumario[] = [];
+  let capitulo = "";
+  let ano = 0;
+  for (const raw of text.split("\n")) {
+    const line = raw.replace(/[*_`]/g, "").trim();
+    let m = /^CAP\s*:\s*(.+)$/i.exec(line);
+    if (m) {
+      capitulo = m[1]!.trim();
+      ano = 0;
+      continue;
+    }
+    m = /^ANO\s*:\s*(?:ANPEC\/)?(\d{4})/i.exec(line);
+    if (m) {
+      ano = Number(m[1]);
+      continue;
+    }
+    m = /^Q\s*:\s*(\d{1,2})\s+(\d{1,3})\b/i.exec(line);
+    if (m && capitulo !== "" && ano > 0) out.push({ capitulo, ano, questao: Number(m[1]), paginaImpressa: Number(m[2]) });
+  }
+  return out;
+}
+
+// ─── Página → linhas ────────────────────────────────────────────────────────
+
+interface Linha {
+  readonly pagina: number;
+  readonly texto: string;
+  readonly figura?: FiguraLida;
+}
+
+const clean = (s: string): string => s.replace(/[*_`]/g, "").replace(/\s+/g, " ").trim();
+
+const FIGURA = /^\[\[\s*FIGURA\s+(\d{1,4})[ ,]+(\d{1,4})[ ,]+(\d{1,4})[ ,]+(\d{1,4})\s*\]\]$/i;
+const PAGINA = /^\[\[\s*PAGINA\s+\S+\s*\]\]$/i;
+const MARCA_DAGUA = /^Digitalizado\s+por|^VDNM/i;
+
+/** As linhas de uma página, sem a marca d'água e o número da página; as notas de rodapé já dentro do texto que as chama. */
+export function linhasDaPagina(page: PaginaLida): Linha[] {
+  const notes = new Map<string, string>();
+  const body: string[] = [];
+  for (const raw of page.md.replace(/\r/g, "").split("\n")) {
+    const line = raw.trim();
+    const def = /^\[\^(\w+)\]:\s*(.*)$/.exec(line);
+    if (def) {
+      notes.set(def[1]!, def[2]!.trim());
+      continue;
+    }
+    if (PAGINA.test(line) || MARCA_DAGUA.test(line)) continue;
+    body.push(raw);
+  }
+  const out: Linha[] = [];
+  for (const raw of body) {
+    const line = raw.replace(/\[\^(\w+)\]/g, (whole, key: string) => (notes.has(key) ? `{{nota:${notes.get(key)}}}` : whole));
+    const t = line.trim();
+    const fig = FIGURA.exec(t);
+    if (fig) {
+      const [x0, y0, x1, y1] = [Number(fig[1]), Number(fig[2]), Number(fig[3]), Number(fig[4])];
+      out.push({ pagina: page.pagina, texto: "", figura: { pagina: page.pagina, caixa: [x0, y0, x1, y1] } });
+    } else out.push({ pagina: page.pagina, texto: line });
+  }
+  // A nota sem chamada no texto (a visão a lê no pé da página) fica no fim da página, para não se perder.
+  const used = new Set([...out.map((l) => l.texto).join("\n").matchAll(/\{\{nota:([^}]*)\}\}/g)].map((m) => m[1]));
+  for (const text of notes.values()) if (!used.has(text) && text !== "") out.push({ pagina: page.pagina, texto: `{{nota:${text}}}` });
+  return out;
+}
+
+// ─── Montagem ───────────────────────────────────────────────────────────────
+
+const HEAD_Q = /^#{1,4}\s*Quest[ãa]o\s+(\d{1,2})\b/i;
+const HEAD_SOL = /^(?:#{1,4}\s*)?(?:\*\*)?Solu[çc][ãa]o\s*:?(?:\*\*)?\s*:?\s*$/i;
+const HEAD_ANO = /^#{1,4}\s*ANPEC\s*\/\s*\d{4}/i;
+const HEAD_CAP = /^#{1,4}\s*CAPITULO\s*:/i;
+const ITEM = /^\(([0-4])\)\s*(.*)$/;
+const VEREDITO = /^\(([0-4])\)\s*(?:[*_]*)\s*(Verdadeir[oa]|Fals[oa]|Anulad[oa]|Certo|Errado)\b/i;
+
+const LETTERS = ["a", "b", "c", "d", "e"] as const;
+
+interface Acc {
+  text: string[];
+  figs: FiguraLida[];
+  pages: Set<number>;
+}
+const acc = (): Acc => ({ text: [], figs: [], pages: new Set() });
+function push(a: Acc, line: Linha): void {
+  if (line.figura) {
+    a.figs.push(line.figura);
+    a.text.push(`[[figura:${a.figs.length}]]`);
+  } else a.text.push(line.texto);
+  a.pages.add(line.pagina);
+}
+const join = (a: Acc): string => a.text.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+
+interface Building {
+  entry: EntradaSumario | null;
+  numero: number;
+  paginaInicio: number;
+  paginas: Set<number>;
+  stmt: Acc;
+  items: Acc[]; // índice no vetor = índice na lista aberta; guarda `indice` em `itemIndices`
+  itemIndices: number[];
+  sols: Map<number, Acc>;
+  solPreamble: Acc;
+  part: "stmt" | "sol";
+  currentSol: number | null; // índice do item cuja solução está aberta; null = preâmbulo
+  avisos: string[];
+}
+
+export interface AssembleResult {
+  readonly capitulos: readonly CapituloLido[];
+  readonly avisos: readonly string[];
+}
+
+/** Monta as questões a partir das páginas lidas (na ordem do PDF) e do sumário. */
+export function montarLivro(paginas: readonly PaginaLida[], sumario: readonly EntradaSumario[]): AssembleResult {
+  const warnings: string[] = [];
+  const sorted = [...paginas].sort((a, b) => a.pagina - b.pagina);
+  const lines = sorted.flatMap(linhasDaPagina);
+
+  const done: { entry: EntradaSumario | null; b: Building }[] = [];
+  let pointer = 0;
+  let cur: Building | null = null;
+  let lastEntry: EntradaSumario | null = null;
+
+  const close = () => {
+    if (cur) done.push({ entry: cur.entry, b: cur });
+    cur = null;
+  };
+
+  const open = (numero: number, pagina: number): Building => {
+    // O sumário é a ordem do livro: a próxima entrada com este número, perto da página.
+    let found = -1;
+    for (let k = pointer; k < Math.min(sumario.length, pointer + 8); k++) {
+      const e = sumario[k]!;
+      if (e.questao === numero && Math.abs(e.paginaImpressa + 3 - pagina) <= 2) {
+        found = k;
+        break;
+      }
+    }
+    if (found < 0) {
+      for (let k = pointer; k < Math.min(sumario.length, pointer + 8); k++) {
+        if (sumario[k]!.questao === numero) {
+          found = k;
+          break;
+        }
+      }
+    }
+    const avisos: string[] = [];
+    let entry: EntradaSumario | null = null;
+    if (found >= 0) {
+      entry = sumario[found]!;
+      pointer = found + 1;
+      lastEntry = entry;
+    } else {
+      avisos.push("sem-sumario");
+      warnings.push(`Questão ${numero} (p. ${pagina}) não casa com o sumário.`);
+    }
+    return {
+      entry,
+      numero,
+      paginaInicio: pagina,
+      paginas: new Set([pagina]),
+      stmt: acc(),
+      items: [],
+      itemIndices: [],
+      sols: new Map(),
+      solPreamble: acc(),
+      part: "stmt",
+      currentSol: null,
+      avisos,
+    };
+  };
+
+  for (const line of lines) {
+    const t = clean(line.texto);
+    const head = line.texto.trim();
+    if (!line.figura) {
+      if (HEAD_ANO.test(head) || HEAD_CAP.test(head)) continue;
+      const hq = HEAD_Q.exec(head);
+      if (hq) {
+        close();
+        cur = open(Number(hq[1]), line.pagina);
+        continue;
+      }
+    }
+    const b: Building | null = cur;
+    if (!b) continue;
+    b.paginas.add(line.pagina);
+    if (!line.figura && HEAD_SOL.test(head)) {
+      b.part = "sol";
+      b.currentSol = null;
+      continue;
+    }
+    if (b.part === "stmt") {
+      const m = !line.figura ? ITEM.exec(head) : null;
+      const last = b.itemIndices.length > 0 ? b.itemIndices[b.itemIndices.length - 1]! : -1;
+      if (m && Number(m[1]) > last) {
+        const k = Number(m[1]);
+        const a = acc();
+        push(a, { pagina: line.pagina, texto: head.replace(ITEM, "$2") });
+        b.items.push(a);
+        b.itemIndices.push(k);
+      } else if (b.items.length > 0) push(b.items[b.items.length - 1]!, line);
+      else push(b.stmt, line);
+    } else {
+      const m = !line.figura ? VEREDITO.exec(t) : null;
+      const lastSol = b.currentSol ?? -1;
+      if (m && Number(m[1]) > lastSol) {
+        const k = Number(m[1]);
+        const a = acc();
+        // O "Falso." / "Verdadeiro." fica no texto da Resolução (não vira Resposta).
+        push(a, line);
+        b.sols.set(k, a);
+        b.currentSol = k;
+      } else if (b.currentSol !== null) push(b.sols.get(b.currentSol)!, line);
+      else push(b.solPreamble, line);
+    }
+  }
+  close();
+
+  // Fecha: monta as questões, o sufixo das repetidas e os capítulos na ordem do sumário.
+  const seen = new Map<string, number>();
+  const chapters = new Map<string, { titulo: string; pagina: number; questoes: QuestaoLida[] }>();
+  for (const { entry, b } of done) {
+    const ano = entry?.ano ?? 0;
+    const capTitulo = entry?.capitulo ?? "Sem capítulo";
+    const baseKey = `ANPEC:${ano}:microeconomia:${b.numero}`;
+    const n = (seen.get(baseKey) ?? 0) + 1;
+    seen.set(baseKey, n);
+    const sufixo = n > 1 ? `#${n}` : "";
+    const avisos = [...b.avisos];
+
+    const itemIndices = new Set(b.itemIndices);
+    const itens: ItemLido[] = b.itemIndices.map((k, at) => {
+      const a = b.items[at]!;
+      const s = b.sols.get(k);
+      return {
+        indice: k,
+        texto: join(a),
+        figuras: a.figs,
+        solucao: s ? join(s) : "",
+        solucaoFiguras: s ? s.figs : [],
+        paginasSolucao: s ? [...s.pages].sort((x, y) => x - y) : [],
+      };
+    });
+    if (itens.length > 0) {
+      for (const k of b.sols.keys()) if (!itemIndices.has(k)) avisos.push(`solucao-sem-item-${k}`);
+      for (const it of itens) if (it.solucao === "") avisos.push(`item-${it.indice}-sem-solucao`);
+    }
+    // Sem itens no enunciado: toda a solução vai para a questão (as soluções por item, se houver, entram no texto dela).
+    let solText = join(b.solPreamble);
+    let solFigs = [...b.solPreamble.figs];
+    const solPages = new Set(b.solPreamble.pages);
+    if (itens.length === 0 && b.sols.size > 0) {
+      for (const [, s] of [...b.sols.entries()].sort((x, y) => x[0] - y[0])) {
+        solText = `${solText}\n\n${join(s)}`.trim();
+        solFigs = solFigs.concat(s.figs);
+        for (const p of s.pages) solPages.add(p);
+      }
+    }
+    // A figura numerada por nó: a da solução da questão sem itens segue a ordem do texto concatenado.
+    const q: QuestaoLida = {
+      capitulo: capTitulo,
+      ano,
+      numero: b.numero,
+      sufixo,
+      chave: `${baseKey}${sufixo}`,
+      paginas: [...b.paginas].sort((x, y) => x - y),
+      enunciado: join(b.stmt),
+      figuras: b.stmt.figs,
+      itens,
+      solucao: solText,
+      solucaoFiguras: solFigs,
+      paginasSolucao: [...solPages].sort((x, y) => x - y),
+      avisos,
+    };
+    let chapter = chapters.get(capTitulo);
+    if (!chapter) {
+      chapter = { titulo: capTitulo, pagina: b.paginaInicio, questoes: [] };
+      chapters.set(capTitulo, chapter);
+    }
+    chapter.questoes.push(q);
+  }
+  // Capítulo = grupo de entradas seguidas do sumário; a ordem de aparição já é a do livro.
+  void lastEntry;
+  return { capitulos: [...chapters.values()], avisos: warnings };
+}
+
+// ─── Markdown da visão → LaTeX ──────────────────────────────────────────────
+
+const MATH_SEGMENT = /\$\$([\s\S]+?)\$\$|\$((?:\\.|[^$\\\n])+?)\$/g;
+
+/** O texto fora da matemática: escapado, com ênfase simples. */
+function proseToLatex(text: string): string {
+  const escaped = escapeLatexText(text);
+  return escaped
+    .replace(/\*\*([^*]+)\*\*/g, "\\textbf{$1}")
+    .replace(/(^|[\s(])\*([^*\s][^*]*?)\*(?=[\s).,;:!?]|$)/g, "$1\\emph{$2}")
+    .replace(/(^|[\s(])_([^_\s][^_]*?)_(?=[\s).,;:!?]|$)/g, "$1\\emph{$2}");
+}
+
+/**
+ * O Markdown de uma página lida → LaTeX do texto. `$…$` ficam como estão; `$$…$$` vira `\[ … \]`; "- item" vira `itemize`;
+ * `{{nota:…}}` vira ` \emph{(nota: …)}` (a trava da visão não aceita `\footnote`). As figuras (`[[figura:K]]`) são trocadas depois, pelo chamador.
+ */
+export function mdToLatex(md: string): string {
+  const out: string[] = [];
+  let list = false;
+  const closeList = () => {
+    if (list) out.push("\\end{itemize}");
+    list = false;
+  };
+  const inline = (s: string): string => {
+    let pos = 0;
+    let res = "";
+    const notes: string[] = [];
+    const withoutNotes = s.replace(/\{\{nota:([^}]*)\}\}/g, (_w, n: string) => {
+      notes.push(n);
+      return `NOTAPH${notes.length - 1}XX`;
+    });
+    for (const m of withoutNotes.matchAll(MATH_SEGMENT)) {
+      res += proseToLatex(withoutNotes.slice(pos, m.index));
+      res += m[1] !== undefined ? `\\[${m[1]!.trim()}\\]` : `$${m[2]!.trim()}$`;
+      pos = m.index! + m[0].length;
+    }
+    res += proseToLatex(withoutNotes.slice(pos));
+    return res.replace(/NOTAPH(\d+)XX/g, (_w, i: string) => ` \\emph{(nota: ${mdToLatex(notes[Number(i)]!).replace(/\n+/g, " ")})}`);
+  };
+  // `$$ … $$` em várias linhas vira uma linha só antes de separar por linha.
+  const joined = md.replace(/\$\$([\s\S]+?)\$\$/g, (_w, body: string) => `$$${body.replace(/\s*\n\s*/g, " ")}$$`);
+  for (const raw of joined.split("\n")) {
+    const line = raw.trim();
+    if (line === "") {
+      closeList();
+      out.push("");
+      continue;
+    }
+    if (/^\[\[figura:\d+\]\]$/.test(line)) {
+      closeList();
+      out.push(line);
+      continue;
+    }
+    const li = /^[-•]\s+(.*)$/.exec(line);
+    if (li) {
+      if (!list) out.push("\\begin{itemize}");
+      list = true;
+      out.push(`  \\item ${inline(li[1]!)}`);
+      continue;
+    }
+    closeList();
+    out.push(inline(line));
+  }
+  closeList();
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/** O rótulo de letra do item (0 = a). */
+export const letraDoItem = (indice: number): string => LETTERS[indice] ?? "a";

@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+
+import { latexProblem } from "@modules/scan/domain/latex-guard";
+import { mdToLatex, montarLivro, parseSumario, type PaginaLida } from "@modules/scan/domain/andrade-micro";
+
+const SUMARIO = parseSumario(`CAP: Teoria do Consumidor
+ANO: 1991
+Q: 3 27
+ANO: ANPEC/1992
+Q: 1 30
+CAP: Incerteza
+ANO: 1992
+Q: 4 279`);
+
+const P27 = `## Questão 3
+
+Suponha que $U = 10q_1 + 5q_2$ e $p_1 = \\$2$.
+
+(0) A $TMS_{1,2} = q_2 / q_1$.
+
+(1) Os bens são independentes.
+
+[[FIGURA 100 200 900 500]]
+
+(2) Terceiro item, 50% dos casos.
+
+### Solução:
+
+(0) *Falso.*
+
+Da função U:
+
+$$
+UMg_1 = 10 + q_2
+$$
+
+Sobre este tópico, ver:
+- Varian, H. (2000), p. 69 e 70.
+
+[[PAGINA 30]]`;
+const P28 = `(1) Falso.
+
+Não são independentes.[^1]
+
+[^1]: Nota de rodapé & mais.
+
+(2) Verdadeiro.
+
+Vale.`;
+
+describe("andrade-micro", () => {
+  it("lê o sumário", () => {
+    expect(SUMARIO).toHaveLength(3);
+    expect(SUMARIO[1]).toEqual({ capitulo: "Teoria do Consumidor", ano: 1992, questao: 1, paginaImpressa: 30 });
+  });
+
+  it("monta a questão com itens, solução por item e figura", () => {
+    const livro = montarLivro(
+      [
+        { pagina: 30, md: P27 },
+        { pagina: 31, md: P28 },
+        { pagina: 33, md: "## Questão 1\n\nEnunciado único.\n\n### Solução\n\nTexto solto." },
+      ] as PaginaLida[],
+      SUMARIO,
+    );
+    const cap = livro.capitulos[0]!;
+    expect(cap.titulo).toBe("Teoria do Consumidor");
+    const q = cap.questoes[0]!;
+    expect(q.chave).toBe("ANPEC:1991:microeconomia:3");
+    expect(q.itens.map((i) => i.indice)).toEqual([0, 1, 2]);
+    expect(q.enunciado).toContain("Suponha");
+    expect(q.itens[1]!.figuras).toHaveLength(1);
+    expect(q.itens[1]!.texto).toContain("[[figura:1]]");
+    expect(q.itens[0]!.solucao).toContain("Falso");
+    expect(q.itens[0]!.solucao).toContain("Varian");
+    expect(q.itens[1]!.solucao).toContain("{{nota:Nota de rodapé & mais.}}");
+    expect(q.itens[2]!.solucao).toContain("Vale.");
+    expect(q.avisos).toEqual([]);
+    const q2 = cap.questoes[1]!;
+    expect(q2.chave).toBe("ANPEC:1992:microeconomia:1");
+    expect(q2.itens).toHaveLength(0);
+    expect(q2.solucao).toBe("Texto solto.");
+  });
+
+  it("converte Markdown em LaTeX que a trava aceita", () => {
+    const latex = mdToLatex(P27.split("### Solução:")[1]!.replace(/\[\[PAGINA 30\]\]/, "") + "\nNota{{nota:rodapé 5%}} e 50% $p=\\$2$");
+    expect(latex).toContain("\\emph{Falso.}");
+    expect(latex).toContain("\\[UMg_1 = 10 + q_2\\]");
+    expect(latex).toContain("\\begin{itemize}");
+    expect(latex).toContain("50\\%");
+    expect(latex).toContain("\\emph{(nota: rodapé 5\\%)}");
+    expect(latexProblem(latex)).toBeNull();
+  });
+
+  it("a questão repetida em outro capítulo leva sufixo", () => {
+    const sum = parseSumario("CAP: A\nANO: 1992\nQ: 4 20\nCAP: B\nANO: 1992\nQ: 4 279");
+    const livro = montarLivro(
+      [
+        { pagina: 23, md: "## Questão 4\n\n(2) x" },
+        { pagina: 282, md: "## Questão 4\n\n(3) y" },
+      ],
+      sum,
+    );
+    expect(livro.capitulos.flatMap((c) => c.questoes.map((q) => q.chave))).toEqual(["ANPEC:1992:microeconomia:4", "ANPEC:1992:microeconomia:4#2"]);
+  });
+});
