@@ -63,6 +63,13 @@ export const BOOKS: Readonly<Record<string, Book>> = {
       { id: "respostas", profile: "book-simon-blume-respostas-v1", from: 877, to: 898 },
     ],
   },
+  // O Hadley não tem respostas; o índice começa na p. 293.
+  hadley: {
+    publicationId: "20011de2-90b9-4416-8cc2-58b70940f547",
+    language: "eng",
+    pages: 298,
+    stages: [{ id: "principal", profile: "book-hadley-linear-algebra-v1", from: 1, to: 292 }],
+  },
 };
 
 const [mode, bookName, ...rest] = process.argv.slice(2);
