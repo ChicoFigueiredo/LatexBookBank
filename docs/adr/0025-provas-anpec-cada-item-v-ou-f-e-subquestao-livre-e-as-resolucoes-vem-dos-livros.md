@@ -69,6 +69,28 @@ copiadas e com o crédito "lbr". Uma resolução nossa nunca apaga nem reescreve
 texto de um livro nunca apaga o nosso. Item sem nenhum livro que o resolva é a fila natural do que
 escrever.
 
+## Atualização de 16/12/2026: a Resposta pode vir do livro quando o gabarito não a traz
+
+O dono decidiu que as questões que claramente têm correspondente nos livros já publicados também podem copiar a resposta.
+Isto corrige, só neste ponto, a frase "A Resposta nunca vem de um livro": **o gabarito oficial continua sendo a Resposta
+de todo item que o tem** (e o "Anulado" também), e o que muda é o item que **não tem Resposta no gabarito** (os exames de
+1990 a 1992, que a ANPEC não divulgou, e qualquer item que o gabarito não cobre).
+
+- Nesse item, e só nele, a Resposta passa a ser o veredito ("Verdadeiro."/"Falso.") do trecho que o livro dedica ao item,
+  quando o item casa **claramente** com a questão do livro (chave igual, enunciado da questão e do item parecidos, mesma
+  quantidade de itens). A Resposta leva a tag `resposta-do-livro`, e o crédito do livro e a página ficam na Resolução e na
+  âncora `SOLUTION`. Dois livros que discordam entre si não dão Resposta: o item vai para `resolucao-revisar`.
+- Onde há gabarito e o livro discorda, nada muda na Resposta; a cópia entra como diz a regra acima, o item leva
+  `resolucao-revisar` e a divergência entra numa lista de divergências livro × gabarito, para a revisão.
+- Questão numérica e discursiva não têm veredito: nunca recebem Resposta de livro.
+- Conferência nos exames sem gabarito (17/12/2026, Andrade, Calibre 2689): o gerador confronta o veredito do texto com o anexo
+  de respostas dos autores. Se divergem, ou se o anexo não traz resposta para o item, o veredito é anulado (`veredito` null,
+  `vereditoTexto` guarda o que o texto diz): a Resolução entra e a Resposta fica vazia. O caso vai para uma lista à parte.
+- Dúvida (não casa com clareza) não copia nada: o caso vai para a lista de ambíguos do gerador
+  (`lbb-ensaios/anpec/resolucoes/gera_resolucoes.py`, que grava `provas/<ano>/resolucoes.json` com a origem de cada trecho).
+  A carga da prova (`apply-anpec-prova.ts`, também no `--substituir`) lê esse arquivo, e `apply-anpec-resolucoes.ts` o aplica
+  a um ano que já está no banco, por livro e sem duplicar.
+
 ## Considered options
 
 **Tratar o item V/F como subquestão presa, como numa lista de "quantas são verdadeiras".** Rejeitada. Na

@@ -257,7 +257,7 @@ const BRACKET_PIECES = /[\u239B-\u23B3\u23D0]/u;
  * Refaz o texto de um rascunho pela leitura geométrica: o item que a geometria explica ganha o LaTeX exato e deixa
  * de ir à visão; o que não explica continua (ou passa a ser) `needsMath`, com o motivo na evidência.
  */
-export function relatex(draft: DraftItem, tools: ReadOptions, drop?: ReadOptions["drop"]): DraftItem {
+export function relatex(draft: DraftItem, tools: ReadOptions, drop?: ReadOptions["drop"], mathToVision = false): DraftItem {
   if (draft.lines.length === 0) return draft;
   const labelled = draft.kind === "QUESTION" || draft.kind === "ITEM" || draft.kind === "EXAMPLE";
   const source = labelled ? withoutLabel(draft.lines, draft.originalLabel) : draft.lines;
@@ -276,9 +276,11 @@ export function relatex(draft: DraftItem, tools: ReadOptions, drop?: ReadOptions
     ...draft,
     text: reading.plain === "" ? draft.text : `${label} ${reading.plain}`.trim(),
     latex: reading.failed ? null : reading.latex === "" ? escapeLatexText(draft.text) : `${label} ${reading.latex}`.trim(),
-    needsMath: reading.failed,
+    // `mathToVision`: a conta que a camada só refaz pela geometria dos glifos (letra grega em outra fonte, fração) também vai à visão;
+    // o LaTeX da camada fica de reserva se a leitura da visão não passar nas travas.
+    needsMath: reading.failed || (mathToVision && reading.mathBands > 0),
     evidence,
-    metadata: { ...draft.metadata, digitalGuard: 1, ...(reading.failed ? { captureNeedsVision: 1, visionCause: visionCause(reading.reasons) } : {}) },
+    metadata: { ...draft.metadata, digitalGuard: 1, ...(reading.failed ? { captureNeedsVision: 1, visionCause: visionCause(reading.reasons) } : mathToVision && reading.mathBands > 0 ? { captureNeedsVision: 1, visionCause: "conta refeita pela geometria dos glifos: a visão confere" } : {}) },
   };
 }
 

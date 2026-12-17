@@ -3,7 +3,7 @@
  *
  *   DATABASE_URL=file:<banco> STORAGE_ROOT=<pasta> AI_BASE_URL=… AI_VISION_MODEL=… \
  *   bun --conditions=react-server run scripts/apply-estat-morettin-salsa-anpec.ts --livro morettin|salsa|anpec|anpec5 [--respostas]
- *     [--etapa capturar|aprovar|tudo] [--paginas A-B] [--sem-visao | --ia | --contar] [--nova] [--aplicar] [--cache <pasta>] [--saida <json>]
+ *     [--etapa capturar|aprovar|tudo] [--paginas A-B] [--sem-visao | --ia | --contar] [--nova] [--substituir] [--paralelo N] [--aplicar] [--cache <pasta>] [--saida <json>]
  *
  * As publicações (PDF digital já importado do Calibre) existem no banco; o script não importa nada:
  *
@@ -57,6 +57,13 @@ interface Book {
 }
 
 const BOOKS: Readonly<Record<string, Book>> = {
+  // Questões ANPEC: Microeconomia, 2ª ed. (2003 a 2012 e a prova de 2002 no fim; 406 páginas; a resolução é intercalada).
+  micro: {
+    publicationId: "52cbb258-17e4-4ff8-97ab-11f277c79bef",
+    profile: "book-anpec-micro-v1",
+    answers: { profile: "book-anpec-micro-respostas-v1", pages: [1, 406] },
+    label: "Questões ANPEC: Microeconomia (2ª ed.)",
+  },
   morettin: {
     publicationId: "bab1c91f-bfd7-401f-ab0d-921c6509f510",
     profile: "book-morettin-estatistica-v1",
@@ -78,6 +85,13 @@ const BOOKS: Readonly<Record<string, Book>> = {
     profile: "book-anpec-estatistica-5ed-v1",
     answers: { profile: "book-anpec-estatistica-5ed-respostas-v1", pages: [1, 318] },
     label: "Questões ANPEC: Estatística 2006-2015 (5ª ed.)",
+  },
+  // Matemática (Calibre 2685, 334 páginas): a mesma diagramação, com o nome das fontes embaralhado (`anpecLayout5ed` com `boldFont`).
+  mat: {
+    publicationId: "e1da0c84-19c7-4ba2-9b79-0fde985b6a37",
+    profile: "book-anpec-matematica-5ed-v1",
+    answers: { profile: "book-anpec-matematica-5ed-respostas-v1", pages: [1, 334] },
+    label: "Questões ANPEC: Matemática 2006-2015 (5ª ed.)",
   },
   // Questões ANPEC: MacroEconomia (2ª ed., 2012, Elsevier, 440 páginas, 482 x 680 pt): a diagramação da 2ª ed. de Estatística, com a conta em
   // texto de fontes sem Unicode (`anpec-macro-symbols.ts`) e os gráficos como figura. O Gabarito e o Material complementar vêm depois do texto.
@@ -114,10 +128,27 @@ const COUNT_ONLY = flag("contar");
 /** `--tolerar-faltas`: sem `--ia`, a leitura que o cache não tem deixa o item sem leitura (como o erro da IA deixa), em vez de parar a varredura. */
 const TOLERATE_MISSING = flag("tolerar-faltas");
 const APPLY = flag("aplicar");
-const CACHE_DIR = option("cache") ?? (BOOK === "anpec5" ? "/mnt/bak/LatexBookBank/ensaios/anpec-estatistica5-cache" : BOOK === "anpecmacro" ? "/mnt/bak/LatexBookBank/ensaios/anpec-macro-cache" : BOOK === "anpecbras" ? "/mnt/bak/LatexBookBank/ensaios/anpec-economia-brasileira-cache" : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
+const CACHE_DIR =
+  option("cache") ??
+  (BOOK === "micro"
+    ? "/mnt/bak/LatexBookBank/ensaios/anpec-micro-cache"
+    : BOOK === "anpec5"
+      ? "/mnt/bak/LatexBookBank/ensaios/anpec-estatistica5-cache"
+      : BOOK === "mat"
+        ? "/mnt/bak/LatexBookBank/ensaios/anpec-matematica-cache"
+        : BOOK === "anpecmacro"
+          ? "/mnt/bak/LatexBookBank/ensaios/anpec-macro-cache"
+          : BOOK === "anpecbras"
+            ? "/mnt/bak/LatexBookBank/ensaios/anpec-economia-brasileira-cache"
+            : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
 const OUT = option("saida");
 const ANSWERS = flag("respostas");
+/** `--substituir`: a carga nova do livro entra no lugar da antiga (os nós vivos vão para a lixeira na mesma transação da aprovação). Só sem `--respostas`. */
+const REPLACE = flag("substituir");
+if (REPLACE && ANSWERS) throw new Error("--substituir vale só para a captura do livro (sem --respostas): as respostas se juntam ao livro já aprovado.");
 const NO_VISION = flag("sem-visao");
+/** `--paralelo N`: N leituras da visão em voo ao mesmo tempo (padrão 1). O cache e a fila do banco aguentam; a IA remota ganha tempo. */
+const PARALLEL = Math.max(1, Number(option("paralelo") ?? 1) || 1);
 const PAGES = option("paginas")?.split("-").map(Number);
 
 const DATABASE_URL = process.env["DATABASE_URL"] ?? "";
@@ -236,12 +267,12 @@ const cached = cachedRecognizer(visionProvider === null ? null : new VisionMathR
  *   vira a letra ("a)" a "e)"), que é a marca que o divisor de subquestões reconhece.
  */
 const recognizer: MathRecognitionProvider =
-  BOOK.startsWith("anpec")
+  (BOOK.startsWith("anpec") || BOOK === "mat" || BOOK === "micro")
     ? {
         id: cached.id,
         recognize: async (request) => {
           const result = await cached.recognize(request);
-          return { ...result, latex: ANSWERS ? lettersOfResolution(BOOK === "anpec5" ? anpecAnswerMath(result.latex) : result.latex) : lettersOfMarks(result.latex, false) };
+          return { ...result, latex: ANSWERS ? lettersOfResolution(BOOK === "anpec5" || BOOK === "anpec" || BOOK === "micro" ? anpecAnswerMath(result.latex) : result.latex) : lettersOfMarks(result.latex, false) };
         },
       }
     : cached;
@@ -282,7 +313,7 @@ async function capture(book: Book): Promise<string> {
   }
   const started = Date.now();
   await runScan(
-    { store, storage, opener: new PdfjsDocumentReader(), sourceKey: storageKeyOfAsset, figures, math: createMathPass(recognizer, aiModel) },
+    { store, storage, opener: new PdfjsDocumentReader(), sourceKey: storageKeyOfAsset, figures, math: createMathPass(recognizer, aiModel, { concurrency: PARALLEL }) },
     run.id,
   );
   const done = await store.findRun(run.id);
@@ -303,7 +334,7 @@ async function approve(runId: string, label: string) {
       itemIds: pending.slice(start, start + 1000).map((item) => item.id),
     });
   }
-  const approval = await approveScan({ store, writer: new PrismaScanApproval() }, { runId, destinationId: null, includeSuggested: true });
+  const approval = await approveScan({ store, writer: new PrismaScanApproval({ replaceExisting: REPLACE }) }, { runId, destinationId: null, includeSuggested: true });
   const skippedByReason: Record<string, number> = {};
   for (const skipped of approval.skipped) skippedByReason[skipped.reason] = (skippedByReason[skipped.reason] ?? 0) + 1;
   log(`${label}: aprovação`, JSON.stringify(approval.summary), "de fora:", approval.skipped.length, JSON.stringify(skippedByReason).slice(0, 400), "marcadas:", approval.flagged.length);
