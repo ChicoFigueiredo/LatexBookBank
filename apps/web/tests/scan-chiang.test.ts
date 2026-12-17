@@ -82,6 +82,42 @@ describe("Chiang: o livro", () => {
   });
 });
 
+describe("Chiang: a camada ruidosa", () => {
+  /** Uma página sintética: cada linha é um trecho só, em Helvetica 8 (corpo) ou no corpo dado. */
+  const page = (pageNumber: number, rows: readonly (readonly [string, number])[]): RawPage => ({
+    pageNumber,
+    width: 600,
+    height: 774,
+    spans: rows.map(([text, size], index) => ({ text, x0: 70, x1: 70 + text.length * 4, baseline: 120 + index * 14, size, fontName: "GlyphLessFont", endsLine: true })),
+    graphics: [],
+    pieces: [],
+  });
+  const noisy = page(30, [
+    ["CAPÍTULO 1.", 14],
+    ["Modelos econômicos", 19],
+    ["1.1 O conceito de conjunto", 10],
+    ["Um texto de abertura da seção, em prosa, sem conta nenhuma aqui.", 8],
+    ["| EXEMPL2O | Verifique a lei dados A = {4, 5}.", 8],
+    ["EXERCÍCIO 1.1", 10],
+    ["1. Escreva o seguinte em notação de conjunto.", 8],
+    ["a 2. Dados os conjuntos S1 = {2, 4}, quais são verdadeiras?", 8],
+    ["e 3. Verifique a lei distributiva por meio de diagramas.", 8],
+  ]);
+  const items = buildProposal([buildLines(noisy)], captureProfile("book-chiang-v1")!).items;
+  const byKey = new Map(items.map((item) => [item.key, item]));
+
+  it('o ponto depois do número do capítulo e a letra solta da orelha na frente do número do problema não atrapalham', () => {
+    expect(byKey.get("CHAPTER:1")?.kind).toBe("CHAPTER");
+    expect(byKey.get("GROUP:1.1")?.kind).toBe("EXERCISE_GROUP");
+    const numbers = items.filter((item) => item.kind === "EXERCISE").map((item) => item.number);
+    expect(numbers).toEqual(["1", "2", "3"]);
+  });
+
+  it('o rótulo "EXEMPL2O" (a camada põe um dígito no meio) é o exemplo 2 da seção (o dígito solto é o número)', () => {
+    expect(byKey.get("EXAMPLE:1.1:2")?.kind).toBe("EXAMPLE");
+  });
+});
+
 describe("Chiang: os prompts de visão", () => {
   it("o problema leva o número, e as partes vão uma por linha", () => {
     const prompt = visionPromptFor("chiang-item", "3")!;

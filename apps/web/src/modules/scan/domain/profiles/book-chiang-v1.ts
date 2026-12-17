@@ -48,6 +48,13 @@ const isEdge = (text: string): boolean => {
   return words.length > 0 && (words.every((word) => EDGE_WORDS.has(word)));
 };
 
+/**
+ * A orelha de lado ("MATEMÁTICA PARA ECONOMISTAS", "CHIANG / WAINWRIGHT") sai da camada como uma ou duas letras soltas na frente da
+ * linha ("a 2. Dada a função", "e 5. Mostre", "* EXERCÍCIO 9.5"): elas saem antes de a linha ser reconhecida.
+ */
+const GHOST_PREFIX = /^(?:[^\s\d]{1,2}\s+){1,2}(?=\d{1,2}\s*[.,]\s+\S|[|[(]*EX[EA]|CAP\S{0,4}TULO|\d{1,2}\s*\.\s*\d{1,2}\s+\p{Lu})/u;
+const withoutGhost = (text: string): string => squash(text).replace(GHOST_PREFIX, "");
+
 const HEAD_FRACTION = 0.075;
 /** A tira da orelha: mais estreita que isto e a menos desta fração da borda, não é figura. */
 const EDGE_STRIP = 0.08;
@@ -70,8 +77,8 @@ const sectionNumber = (context: WalkContext): string | null => openOf(context, "
 
 function classify(context: WalkContext): AnchorMatch | null {
   const { line } = context;
-  const original = squash(line.text.normalize("NFC"));
-  const upper = fold(line.text);
+  const original = withoutGhost(line.text.normalize("NFC"));
+  const upper = fold(original);
   const inGroup = context.open.some((element) => element.kind === "EXERCISE_GROUP");
 
   // CAPÍTULO: "CAPÍTULO" em corpo de título e o nome do capítulo nas linhas de baixo (corpo ainda maior que o do texto).
@@ -324,8 +331,8 @@ export const bookChiangV1: CaptureProfile = {
   },
 
   isProtected(line) {
-    const upper = fold(line.text);
-    const original = squash(line.text);
+    const original = withoutGhost(line.text);
+    const upper = fold(original);
     return (CHAPTER.test(upper) && line.size >= 11 && /^CAP/.test(upper)) || isExampleLabel(original, upper) || (/^EXER/.test(upper) && /^[|[(\s]*EXER/.test(original.toUpperCase()) && /\d\s*[.,]\s*\d/.test(upper));
   },
 

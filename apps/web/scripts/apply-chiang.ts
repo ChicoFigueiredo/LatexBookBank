@@ -10,7 +10,7 @@
  * `ocrmypdf --tesseract-pagesegmode 4 -l por`, ADR 0014): o original continua guardado no acervo, e a camada nova serve às
  * palavras e à estrutura. A matemática vem da visão, só nos itens em que a camada tem sinal dela.
  *
- *   ocr       instala o PDF reconhecido (não faz nada se o livro já foi reconhecido);
+ *   ocr       instala o PDF reconhecido (não faz nada se o livro já foi reconhecido; `--reinstalar-ocr` troca pela versão nova, mantendo o original);
  *   capturar  a varredura com o perfil do livro (`--respostas`: as respostas selecionadas do fim, págs. 661-677; a aprovação liga
  *             cada resposta ao problema já aprovado, pela lista "Exercício N.M" e pelo número);
  *   aprovar   aceita o pendente e aprova pela aprovação de sempre.
@@ -224,7 +224,7 @@ async function installOcr(book: Book): Promise<void> {
   const ocr = ocrDeps();
   const current = await ocr.store.read(book.publicationId);
   if (!current?.source) throw new Error("o livro não tem PDF fonte");
-  if (current.original !== null) return log("o livro já tem o PDF reconhecido");
+  if (current.original !== null && !flag("reinstalar-ocr")) return log("o livro já tem o PDF reconhecido");
   const file = option("ocr") ?? path.join(CACHE_DIR, "chiang-ocr.pdf");
   if (!existsSync(file)) throw new Error(`falta o PDF reconhecido: ${file}`);
   const content = new Uint8Array(readFileSync(file));
@@ -233,10 +233,10 @@ async function installOcr(book: Book): Promise<void> {
     publicationId: current.publicationId,
     workspaceId: current.workspaceId,
     expectedSourceAssetId: current.source.assetId,
-    originalAssetId: current.source.assetId,
+    originalAssetId: current.original?.assetId ?? current.source.assetId,
     stored: { storageKey: saved.storageKey, sha256: saved.sha256, sizeBytes: saved.sizeBytes },
     filename: ocrFilename(current.source.filename),
-    metadataJson: withOcrMetadata(null, { originalAssetId: current.source.assetId, languages: "por", engine: "ocrmypdf --force-ocr --tesseract-pagesegmode 4 (PDF reconhecido, do cache)", pages: 692, recognizedPages: 692, createdAt: new Date().toISOString() }),
+    metadataJson: withOcrMetadata(null, { originalAssetId: current.original?.assetId ?? current.source.assetId, languages: "por", engine: "ocrmypdf --force-ocr --tesseract-pagesegmode 4 (PDF reconhecido, do cache)", pages: 692, recognizedPages: 692, createdAt: new Date().toISOString() }),
   });
   log(`PDF reconhecido instalado (asset ${swapped.assetId.slice(0, 8)})`);
 }
