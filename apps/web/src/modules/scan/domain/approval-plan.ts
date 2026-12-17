@@ -551,7 +551,12 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
     const byText: SubquestionDecision =
       fromVision && !matchesItems
         ? (partialItemsSplit(splitInput, itemLetters) ??
-          (decided.kind === "split" ? { kind: "doubtful", reason: `o enunciado lido tem as subquestões ${partsLetters.split("").join(", ")} e o PDF tem os itens ${[...new Set(itemLetters)].sort().join(", ")}` } : decided))
+          (decided.kind === "split"
+            ? { kind: "doubtful", reason: `o enunciado lido tem as subquestões ${partsLetters.split("").join(", ")} e o PDF tem os itens ${[...new Set(itemLetters)].sort().join(", ")}` }
+            : // A lista que a visão leu com letra repetida ("b) … b)") não se divide: sem a marca, os itens ficariam calados no enunciado do pai.
+              decided.kind === "none"
+              ? { kind: "doubtful", reason: `o enunciado lido não se divide e o PDF tem os itens ${[...new Set(itemLetters)].sort().join(", ")}` }
+              : decided))
         : decided;
     /*
       O veredito da IA de visão, quando a passada de estrutura já olhou esta lista (ADR 0012).
