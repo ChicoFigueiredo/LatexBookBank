@@ -452,7 +452,8 @@ export function createMathPass(baseRecognizer: MathRecognitionProvider, model: s
       const targets = items.filter(
         (item) =>
           // A caixa de exercícios inteira (Geometría): a visão a lê, e os itens saem dessa leitura.
-          (RECOGNIZED_KINDS.has(item.kind) || isTable(item) || isBoxGroup(item)) &&
+          // O item que o perfil manda ler sozinho (`readApart` ou `readOwnCrop`, ANPEC): o recorte da questão leva só o enunciado.
+          (RECOGNIZED_KINDS.has(item.kind) || isTable(item) || isBoxGroup(item) || (item.kind === "ITEM" && (item.metadata["readApart"] === 1 || item.metadata["readOwnCrop"] === 1))) &&
           // O título sem nome é só o rótulo: o parágrafo que emenda nele é reconhecido no texto (D76).
           !(SCAN_KIND_TRAITS[item.kind].heading && item.title === null) &&
           item.reviewState !== "REJECTED" &&
