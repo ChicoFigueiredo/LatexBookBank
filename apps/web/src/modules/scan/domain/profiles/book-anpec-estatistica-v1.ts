@@ -88,6 +88,11 @@ export interface AnpecLayout {
   readonly numericThroughVision?: boolean;
   /** O decodificador das fontes de símbolo do livro (padrão: `decodeAnpecText`, o das Questões de Estatística). */
   readonly decodeSpanText?: SpanTextDecoder;
+  /**
+   * A questão com itens (⓪ a ④) leva só o enunciado (até o primeiro item), e cada item é lido pela visão no recorte dele: a
+   * leitura de um item só não troca letra nem junta itens, como a da questão inteira. A aprovação monta o `enumerate` pelos ITEMs.
+   */
+  readonly itemsApart?: boolean;
 }
 
 const FRONT_LABEL = "Capa e apresentação";
@@ -267,6 +272,41 @@ const MARK_BEFORE_VERDICT = /(^|\s+)\(?([0-4])\)\s+(?=Verdadeir|Fals|Anulad|Corr
 export const lettersOfResolution = (text: string): string =>
   text.replace(MARK_BEFORE_VERDICT, (_all, before: string, digit: string, offset: number) => `${offset === 0 || before === "" ? before : "\n\n"}${LETTERS[Number.parseInt(digit, 10)]!}) `);
 
+const rowOverlap = (a: DocLine, b: DocLine): number => Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+
+/**
+ * O texto que segue uma conta em imagem na mesma linha do marcador do item ("④ Seja [conta] uma série convergente…") é outra linha
+ * da camada, e a conta em imagem (alta) a faz começar um fio acima do marcador: o documento a ordena antes dele e o percurso a deixa no
+ * item de antes. As linhas à direita do marcador, na mesma faixa dele e antes dele na ordem, voltam a ser do item que o marcador abre.
+ */
+function reclaimRowLines(drafts: readonly DraftItem[], tools: ReturnType<typeof pageTools>): readonly DraftItem[] {
+  const byParent = new Map<string, DraftItem[]>();
+  for (const draft of drafts) {
+    if (draft.kind === "ITEM" && draft.parentKey !== null && draft.lines[0] !== undefined) byParent.set(draft.parentKey, [...(byParent.get(draft.parentKey) ?? []), draft]);
+  }
+  const changed = new Map<string, DraftItem>();
+  const current = (draft: DraftItem): DraftItem => changed.get(draft.key) ?? draft;
+  for (const [parentKey, items] of byParent) {
+    const ordered = [...items].sort((a, b) => a.lines[0]!.order - b.lines[0]!.order);
+    for (const [index, item] of ordered.entries()) {
+      const marker = item.lines[0]!;
+      const source = index === 0 ? drafts.find((draft) => draft.key === parentKey) : current(ordered[index - 1]!);
+      if (source === undefined) continue;
+      const moved = current(source).lines.filter(
+        (line) => line.order < marker.order && line.pageNumber === marker.pageNumber && line.x0 > marker.x0 + 1 && rowOverlap(line, marker) >= 0.6 * Math.min(line.y1 - line.y0, marker.y1 - marker.y0),
+      );
+      if (moved.length === 0) continue;
+      const gone = new Set(moved.map((line) => line.order));
+      const strip = (draft: DraftItem): DraftItem => reboxByLines({ ...draft, lines: draft.lines.filter((line) => !gone.has(line.order)) }, tools);
+      changed.set(source.key, strip(current(source)));
+      const question = drafts.find((draft) => draft.key === parentKey);
+      if (question !== undefined && question.key !== source.key) changed.set(question.key, strip(current(question)));
+      changed.set(item.key, reboxByLines({ ...current(item), lines: [marker, ...moved, ...current(item).lines.slice(1)] }, tools));
+    }
+  }
+  return changed.size === 0 ? drafts : drafts.map(current);
+}
+
 function refineWith(layout: AnpecLayout, keepNotes: boolean) {
   const furnitureSpan = layout.furniture;
   return function refine(drafts: readonly DraftItem[], context: { readonly pages: readonly PageModel[] }): readonly DraftItem[] {
@@ -286,11 +326,27 @@ function refineWith(layout: AnpecLayout, keepNotes: boolean) {
       return reboxByLines({ ...draft, lines: draft.lines.filter((line) => line.order < start) }, tools);
     });
 
-    const withItems = new Set(trimmed.filter((draft) => draft.kind === "ITEM" && draft.parentKey !== null).map((draft) => draft.parentKey));
-    const itemStarts = new Map<number, string>();
-    for (const draft of trimmed) if (draft.kind === "ITEM" && draft.number !== null && draft.lines[0] !== undefined) itemStarts.set(draft.lines[0].order, draft.number);
+    // `itemsApart`: o enunciado da questão acaba onde o primeiro item começa (os itens têm o recorte deles).
+    const firstItem = new Map<string, number>();
+    const trimmedItems = layout.itemsApart === true ? reclaimRowLines(trimmed, tools) : trimmed;
+    if (layout.itemsApart === true) {
+      for (const draft of trimmedItems) {
+        const start = draft.lines[0]?.order;
+        if (draft.kind === "ITEM" && draft.parentKey !== null && start !== undefined) firstItem.set(draft.parentKey, Math.min(firstItem.get(draft.parentKey) ?? Number.POSITIVE_INFINITY, start));
+      }
+    }
+    const stems = firstItem.size === 0 ? trimmedItems : trimmedItems.map((draft): DraftItem => {
+      const start = draft.kind === "QUESTION" ? firstItem.get(draft.key) : undefined;
+      if (start === undefined || !draft.lines.some((line) => line.order >= start)) return draft;
+      const stem = draft.lines.filter((line) => line.order < start);
+      return stem.length === 0 ? draft : reboxByLines({ ...draft, lines: stem }, tools);
+    });
+    const withItems = new Set(stems.filter((draft) => draft.kind === "ITEM" && draft.parentKey !== null).map((draft) => draft.parentKey));
 
-    const read = trimmed.flatMap((draft): DraftItem[] => {
+    const itemStarts = new Map<number, string>();
+    for (const draft of stems) if (draft.kind === "ITEM" && draft.number !== null && draft.lines[0] !== undefined) itemStarts.set(draft.lines[0].order, draft.number);
+
+    const read = stems.flatMap((draft): DraftItem[] => {
       if (draft.kind === "CONTENT") {
         const whole = relatex(draft, tools, furnitureSpan);
         return whole.needsMath ? (splitRuns(draft, tools, furnitureSpan) ?? [whole]) : [whole];
@@ -307,9 +363,11 @@ function refineWith(layout: AnpecLayout, keepNotes: boolean) {
         const read = reboxed && relatexed.latex !== null && relatexed.latex !== undefined ? { ...relatexed, latex: lettersOutOfMath(relatexed.latex) } : relatexed;
         // Sem o "Questão N" no recorte, a leitura da visão não abre com o número: a trava do número não vale (`numberless`). A equação é
         // imagem, que a camada não lê: a visão é a fonte e a conferência com a camada não a troca pelo texto sem equação (`visionIsSource`).
+        // `itemsApart`: a questão diz que os itens vêm à parte, e cada item com conta em imagem é lido sozinho (`readApart`).
+        const apart = layout.itemsApart === true ? (draft.kind === "ITEM" ? { readApart: 1 } : firstItem.has(draft.key) ? { itemsApart: 1 } : {}) : {};
         const numeric = layout.numericThroughVision === true && draft.kind === "QUESTION" && !withItems.has(draft.key);
         const routed = numeric ? { ...read, needsMath: true, latex: null, metadata: { ...read.metadata, captureNeedsVision: 1, visionCause: "questão numérica" } } : read;
-        return [reboxed ? { ...routed, metadata: { ...routed.metadata, visionIsSource: 1, ...(draft.kind === "QUESTION" ? { numberless: 1 } : {}) } } : routed];
+        return [reboxed ? { ...routed, metadata: { ...routed.metadata, visionIsSource: 1, ...apart, ...(draft.kind === "QUESTION" ? { numberless: 1 } : {}) } } : routed];
       }
       // O título do capítulo, da revisão e da prova não vai à visão: o rótulo e o título já são o texto.
       if (draft.kind === "CHAPTER") return [{ ...draft, needsMath: false, title: draft.text.replace(/^\d+\s*/, "").replace(/\s+/g, " ").trim() || draft.title }];
