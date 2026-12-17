@@ -3,7 +3,7 @@
  *
  *   DATABASE_URL=file:<banco> STORAGE_ROOT=<pasta> AI_BASE_URL=… AI_VISION_MODEL=… \
  *   bun --conditions=react-server run scripts/apply-estat-morettin-salsa-anpec.ts --livro morettin|salsa|anpec|anpec5 [--respostas]
- *     [--etapa capturar|aprovar|tudo] [--paginas A-B] [--sem-visao | --ia | --contar] [--nova] [--paralelo N] [--aplicar] [--cache <pasta>] [--saida <json>]
+ *     [--etapa capturar|aprovar|tudo] [--paginas A-B] [--sem-visao | --ia | --contar] [--nova] [--paralelo N] [--aplicar] [--cache <pasta>] [--exportar-faltas <pasta>] [--saida <json>]
  *
  * As publicações (PDF digital já importado do Calibre) existem no banco; o script não importa nada:
  *
@@ -30,7 +30,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 
 import { aiProvider, storage as storageProvider } from "@infrastructure/composition";
-import { VisionMathRecognizer } from "@modules/recognition/infrastructure/vision-math-recognizer";
+import { VisionMathRecognizer, effectiveVisionPrompt } from "@modules/recognition/infrastructure/vision-math-recognizer";
 import { approveScan } from "@modules/scan/application/approve-scan";
 import { createFigurePass } from "@modules/scan/application/figure-pass";
 import { createMathPass } from "@modules/scan/application/math-recognition";
@@ -44,7 +44,7 @@ import { PdfjsDocumentReader } from "@modules/scan/infrastructure/pdfjs-document
 import { PrismaFigureAssets } from "@modules/scan/infrastructure/prisma-figure-assets";
 import { PrismaScanApproval } from "@modules/scan/infrastructure/prisma-scan-approval";
 import { PrismaScanSources, PrismaScanStore, storageKeyOfAsset } from "@modules/scan/infrastructure/prisma-scan-store";
-import { MathRecognitionError, type MathRecognitionProvider } from "@shared/ports/math-recognition";
+import { MathRecognitionError, type MathRecognitionProvider, type MathRecognitionRequest } from "@shared/ports/math-recognition";
 
 // ─── Os três livros (publicações já importadas na biblioteca Estatística) ──────
 
@@ -131,6 +131,12 @@ const CACHE_DIR =
         : BOOK === "anpecmacro"
           ? "/mnt/bak/LatexBookBank/ensaios/anpec-macro-cache"
           : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
+/**
+ * `--exportar-faltas <pasta>`: sem `--ia`, cada leitura que o cache não tem é gravada na pasta (o recorte em PNG, o prompt
+ * exato, o modo e a chave do cache, um JSON por falta) e o item fica sem leitura, como em `--tolerar-faltas`. Quem lê as
+ * imagens (o Claude, por subagentes) grava a resposta de volta no cache com `scripts/preencher-cache-faltas.ts`.
+ */
+const EXPORT_DIR = option("exportar-faltas");
 const OUT = option("saida");
 const ANSWERS = flag("respostas");
 const NO_VISION = flag("sem-visao");
@@ -191,6 +197,24 @@ async function waitCool(): Promise<void> {
 const callLog = path.join(CACHE_DIR, "chamadas.jsonl");
 const stats = { hits: 0, calls: 0, misses: 0, ms: 0 };
 
+const exported = new Set<string>();
+
+/** `--exportar-faltas`: grava o recorte e o pedido exato da leitura que falta (uma vez por chave). */
+function exportMissing(key: string, request: MathRecognitionRequest): void {
+  if (EXPORT_DIR === undefined || exported.has(key)) return;
+  exported.add(key);
+  mkdirSync(EXPORT_DIR, { recursive: true });
+  writeFileSync(path.join(EXPORT_DIR, `${key}.png`), request.image);
+  writeFileSync(
+    path.join(EXPORT_DIR, `${key}.json`),
+    JSON.stringify(
+      { key, book: BOOK, respostas: ANSWERS, mode: request.mode, prompt: effectiveVisionPrompt(request), promptDoPerfil: request.prompt ?? null, mimeType: request.mimeType, bytes: request.image.length, image: `${key}.png`, at: new Date().toISOString() },
+      null,
+      1,
+    ),
+  );
+}
+
 /** O reconhecedor com cache: a chave é o conteúdo da imagem, o modo e o prompt. */
 function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitionProvider {
   return {
@@ -206,6 +230,10 @@ function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitio
       if (COUNT_ONLY) {
         // Ensaio do cache: conta o que não casa com o código de agora, sem IA e sem aprovar leitura inventada.
         return { latex: "", confidence: null, alternatives: [], providerId: "cache", model: "contagem", durationMs: 0 };
+      }
+      if (!ALLOW_AI && EXPORT_DIR) {
+        exportMissing(key, request);
+        throw new MathRecognitionError("leitura fora do cache (exportada)", "cache");
       }
       if (!ALLOW_AI && TOLERATE_MISSING) {
         log(`leitura fora do cache (${key.slice(0, 12)}): o item fica sem leitura (--tolerar-faltas)`);
@@ -343,5 +371,6 @@ if (STAGE !== "capturar") {
   report["seconds"] = Math.round((Date.now() - t0) / 1000);
 }
 if (OUT) writeFileSync(OUT, JSON.stringify(report, null, 1));
+if (EXPORT_DIR) log(`faltas exportadas: ${exported.size} em ${EXPORT_DIR}`);
 log("pronto", JSON.stringify(stats));
 process.exit(0);
