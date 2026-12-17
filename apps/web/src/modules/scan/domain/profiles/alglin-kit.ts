@@ -214,7 +214,7 @@ const FOOT_LIMIT = 0.93;
  * que começa abaixo dele (e se sobrepõe na horizontal: a coluna ao lado não conta); o último da página desce até a última
  * linha do corpo mais uma folga. Nunca mais do que `MAX_STRETCH` da altura da página.
  */
-export function stretchRegions(drafts: readonly DraftItem[], pages: readonly PageModel[], kinds: ReadonlySet<string> = STRETCHED): DraftItem[] {
+export function stretchRegions(drafts: readonly DraftItem[], pages: readonly PageModel[], kinds: ReadonlySet<string> = STRETCHED, onlyLast = false): DraftItem[] {
   const byNumber = new Map(pages.map((page) => [page.pageNumber, page]));
   const all = drafts.flatMap((draft) => draft.regions.map((region) => ({ draft, region })));
   return drafts.map((draft) => {
@@ -227,6 +227,8 @@ export function stretchRegions(drafts: readonly DraftItem[], pages: readonly Pag
         .map((other) => other.region.box)
         .filter((box) => box.y > y + 0.004 && box.x < x + width - 0.02 && box.x + box.width > x + 0.02)
         .map((box) => box.y);
+      // `onlyLast`: só o último item da página desce (o OCR perdeu a linha de baixo); os outros ficam como a captura os deu.
+      if (onlyLast && below.length > 0) return region;
       let limit: number;
       if (below.length > 0) limit = Math.min(...below) - 0.002;
       else {

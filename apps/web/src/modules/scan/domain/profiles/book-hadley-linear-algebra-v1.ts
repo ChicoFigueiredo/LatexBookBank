@@ -2,7 +2,7 @@ import type { AnchorMatch, CaptureProfile, DocumentZone, DraftItem, WalkContext 
 import type { PageModel, TextLine } from "../page";
 import type { ScanKind } from "../proposal";
 import { inkFigureGraphics } from "../ink-figures";
-import { isDisplaced, restoreRegions, splitPairBands } from "./alglin-kit";
+import { isDisplaced, restoreRegions, splitPairBands, stretchRegions } from "./alglin-kit";
 import { fillGaps, mergeDangling, trimHeadRegions, withVisionCriterionEn } from "./alglin-en-kit";
 import { rekey } from "./estat-kit-morgado-ross";
 import { semanticPrompt } from "./semantic-prompt";
@@ -207,7 +207,9 @@ export const bookHadleyLinearAlgebraV1: CaptureProfile = {
       return null;
     });
     const { drafts: filled, gapped } = fillGaps(trimHeadRegions(mergeDangling(restoreRegions(keyed, context.pages))), context.pages);
-    return filled.map((draft) => withVisionCriterionEn(draft, draft.kind === "EXERCISE" ? "hadley-item" : null, gapped.has(draft.key) ? ["display formula (gap)"] : [], { allToVision: true }));
+    // O OCR perde a última linha de uma página ("7-34. … semidefinite," sem o "then |A| = 0…"): o último problema da página desce até a folga do rodapé.
+    const stretched = stretchRegions(filled, context.pages, new Set(["EXERCISE"]), true);
+    return stretched.map((draft) => withVisionCriterionEn(draft, draft.kind === "EXERCISE" ? "hadley-item" : null, gapped.has(draft.key) ? ["display formula (gap)"] : [], { allToVision: true }));
   },
 
   isProtected(line) {

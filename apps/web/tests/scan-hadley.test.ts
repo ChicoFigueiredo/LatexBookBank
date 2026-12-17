@@ -67,4 +67,14 @@ describe("Hadley: as lacunas da numeração", () => {
     expect(right.x).toBeGreaterThan(left.x + left.width * 0.8);
     expect(Math.abs(right.y - left.y)).toBeLessThan(0.02);
   });
+
+  it("o último problema da página desce até a folga do rodapé (o OCR perde a última linha) e os outros ficam como a captura os deu", () => {
+    const page = lacunas["lacunas"]!.find((raw) => raw.pageNumber === 193)!;
+    const lastLine = Math.max(...buildLines(page).lines.map((line) => line.y1)) / page.height;
+    const last = foundBy.get("QUESTION:5:26")!.regions.find((region) => region.pageNumber === 193)!.box;
+    expect(last.y + last.height).toBeGreaterThanOrEqual(lastLine - 0.001);
+    const middle = foundBy.get("QUESTION:5:22")!.regions[0]!.box;
+    const next = foundBy.get("QUESTION:5:23")!.regions[0]!.box;
+    expect(middle.y + middle.height).toBeLessThanOrEqual(next.y);
+  });
 });
