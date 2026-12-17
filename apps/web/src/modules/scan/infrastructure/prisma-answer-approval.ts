@@ -114,6 +114,10 @@ export async function executeAnswerApproval({ run, profile, plan, now }: Execute
           await writeNodeAnchors(tx, part.nodeId, planNodeAnchors([...kept, ...added]));
           summary.answers++;
         }
+        // Os recortes das figuras do comentário passam a ser da questão de primeiro nível, que compõe as filhas.
+        if (step.figureAssetIds.length > 0) {
+          await tx.asset.updateMany({ where: { id: { in: [...step.figureAssetIds] }, questionId: null }, data: { questionId: step.ownerQuestionId } });
+        }
       }
 
       // O que não foi escrito aparece na revisão da captura: o diagnóstico do item diz por quê.

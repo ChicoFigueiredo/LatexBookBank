@@ -500,12 +500,16 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
     // não passa cede o lugar ao texto do OCR, com o motivo na questão ("Com problema" + `captura-revisar`).
     const capture = guardCapture(item, blockOf(item));
     const source = capture.item;
-    const tentativa = questionLatex(source, children, withOptions);
+    // ANPEC (`itemsApart`): cada item foi lido no seu recorte, e a leitura passa pelas mesmas travas da questão.
+    const guardedItems = item.metadata["itemsApart"] === 1 ? children.map((child) => (child.kind === "ITEM" ? { child, guard: guardCapture(child, null) } : { child, guard: null })) : null;
+    const itemsForLatex = guardedItems === null ? children : guardedItems.map(({ child, guard }) => guard?.item ?? child);
+    const itemProblems = (guardedItems ?? []).flatMap(({ child, guard }) => (guard?.problems ?? []).map((problem) => `item ${child.number ?? "?"}): ${problem}`));
+    const tentativa = questionLatex(source, itemsForLatex, withOptions);
     const rebaixa = fromZone && withOptions && tentativa.options.length < MIN_ALTERNATIVES;
     const type: QuestionType = rebaixa ? "DISCURSIVE" : wanted;
     // A instrução comum do bloco entra na frente do enunciado, e a resposta do "R." sai dele (livro
     // que traz as duas no próprio item): só quando o perfil as marcou em `metadata`.
-    const book = withBookParts(source, rebaixa ? questionLatex(source, children, false) : tentativa);
+    const book = withBookParts(source, rebaixa ? questionLatex(source, itemsForLatex, false) : tentativa);
     const latex: QuestionLatex = book.latex;
 
     const answerItems = items.filter(
@@ -539,6 +543,7 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
       answerLatex: optionsOf(type) === null ? answerText || book.answerLatex : "",
       solutionLatex: latex.solutionLatex,
       options: latex.options.map((statementLatex) => ({ statementLatex, isCorrect: false })),
+      ...(item.metadata["stemOnly"] === 1 ? { freeItems: true } : {}),
     };
     const decided = decideSubquestions(splitInput);
     // ANPEC (ADR 0025): as letras dos ITENS do scan (⓪ a ④ lidos do PDF) dizem onde cada subquestão abre. O pedaço de questão com "c)" e "e)", o "d)" só,
@@ -635,9 +640,10 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
     }
 
     // O enunciado vazio (ou só o número) nunca é aprovado calado: vai à revisão, com o motivo.
+    const allCapture = [...capture.problems, ...itemProblems];
     const captureProblems = book.emptyStatement
-      ? [...capture.problems, "o enunciado ficou vazio (só o número do item): o recorte não trouxe o texto, confira"]
-      : capture.problems;
+      ? [...allCapture, "o enunciado ficou vazio (só o número do item): o recorte não trouxe o texto, confira"]
+      : allCapture;
     if (captureProblems.length > 0) {
       question = {
         ...question,

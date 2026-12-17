@@ -88,6 +88,34 @@ const brazilianOperators = BRAZILIAN_OPERATORS.map(
 ).join("");
 
 /**
+ * `arrayjob` sem derrubar o `array` do LaTeX.
+ *
+ * O `arrayjob` define `\array#1(#2)` — a sintaxe dele para ler e gravar elemento (`\array{n}(m)`) — e
+ * com isso **sobrescreve a `\array` do LaTeX**, a macro que abre o ambiente `array` e que
+ * `matrix`, `pmatrix`, `bmatrix`, `vmatrix`, `smallmatrix` e `cases` (amsmath) chamam por dentro.
+ * Carregado depois do `array`, como o legado faz, ele deixava toda questão com `\begin{cases}` ou
+ * matriz parar em "File ended while scanning use of \array".
+ *
+ * Aqui as duas coexistem: guarda a `\array` do LaTeX antes, deixa o `arrayjob` definir a dele, e
+ * põe no lugar um despachante. O arrayjob só atende quando o argumento é o **nome de um array que
+ * ele conhece** (`\newarray`/`\readarray` criam o contador `total@<nome>`); qualquer outra coisa
+ * — `{cc}`, `{*{3}{c}}`, `[t]{cc}`, e corpo que abra com parêntese — vai para a `\array` do LaTeX.
+ * Decidir pelo "(" que vem depois, como o arrayjob faz, erraria nas matrizes cujo primeiro
+ * elemento abre com parêntese.
+ */
+const arrayjobKeepingLatexArray = [
+  "\\makeatletter",
+  "\\let\\latex@array\\array",
+  "\\usepackage{arrayjob}",
+  "\\let\\arrayjob@array\\array",
+  "\\let\\array\\latex@array",
+  "\\def\\arrayjob@dispatch#1{\\ifcsname total@\\detokenize{#1}\\endcsname" +
+    "\\expandafter\\arrayjob@array\\else\\expandafter\\latex@array\\fi{#1}}",
+  "\\def\\array{\\@ifnextchar[\\latex@array\\arrayjob@dispatch}",
+  "\\makeatother",
+];
+
+/**
  * **Legacy Compatibility** — o preâmbulo do `LatexRender5/latex-includes.tex`, o que compilou o
  * acervo por vinte anos.
  *
@@ -158,7 +186,7 @@ export const LEGACY_COMPATIBILITY_PROFILE: RenderProfile = {
     "\\usepackage{tikz}",
     "\\usetikzlibrary{matrix,arrows,decorations.pathmorphing,positioning," +
       "intersections,decorations.markings,calc,shapes}",
-    "\\usepackage{arrayjob}",
+    ...arrayjobKeepingLatexArray,
     // As três macros do legado. Sem elas, questões que usam `\colorcancel` param de compilar — e
     // são elas que fazem o "cortar variável" colorido que o acervo usa em álgebra.
     "\\newcommand{\\tikzmark}[1]{\\tikz[overlay,remember picture] \\node (#1) {};}",
