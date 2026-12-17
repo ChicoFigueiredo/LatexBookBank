@@ -45,6 +45,13 @@ import { semanticPrompt } from "./semantic-prompt";
  * como se reconhece a abertura do capítulo e o negrito dos títulos, o cabeçalho corrido, o fim do texto e a limpeza das
  * páginas. O resto (itens, chaves, resolução ligada à questão) é comum e vive em `makeAnpecProfiles`.
  */
+/** O que uma linha de título traz para o perfil conferir: o texto, o corpo e as fontes. */
+export interface HeadingLine {
+  readonly text: string;
+  readonly size: number;
+  readonly spans: readonly { readonly fontName: string }[];
+}
+
 export interface AnpecLayout {
   readonly questionsId: string;
   readonly answersId: string;
@@ -88,6 +95,16 @@ export interface AnpecLayout {
   readonly numericThroughVision?: boolean;
   /** O decodificador das fontes de símbolo do livro (padrão: `decodeAnpecText`, o das Questões de Estatística). */
   readonly decodeSpanText?: SpanTextDecoder;
+  /**
+   * A linha que abre uma seção do capítulo (SECTION) além da "Revisão de Conceitos": o número da seção ("8.1") ou "D" para as "Questões
+   * Discursivas" (Economia Brasileira), o título e quantas linhas seguintes são dele. A seção é irmã da anterior (a nova fecha a velha).
+   */
+  readonly sectionOpening?: (line: HeadingLine, peek: (offset: number) => HeadingLine | undefined) => { readonly number: string; readonly title: string; readonly extraLines: number } | null;
+  /**
+   * As provas do ano ficam dentro da seção (e não só do capítulo): a prova de dentro da seção "D" (as discursivas) leva o sufixo "D" no rótulo do grupo
+   * ("2005.7D") e na chave da questão ("QUESTION:2005D.1"), porque a questão 1 da objetiva e a da discursiva do mesmo ano são questões diferentes.
+   */
+  readonly sectionsHoldExams?: boolean;
 }
 
 const FRONT_LABEL = "Capa e apresentação";
@@ -133,6 +150,10 @@ const match = (kind: ScanKind, label: string | null, number: string | null, titl
 /** O número do capítulo aberto, sem o "C" do Material Complementar: o grupo "2002.3" é o mesmo nos dois blocos. */
 const chapterOf = (context: WalkContext): string => ([...context.open].reverse().find((element) => element.kind === "CHAPTER")?.number ?? "").replace(/^C/, "");
 
+/** "D" quando a prova está na seção das questões discursivas (só nos livros com `sectionsHoldExams`). */
+const DISCURSIVE_SECTION = "D";
+const discursiveSuffix = (context: WalkContext): string => (context.open.some((element) => element.kind === "SECTION" && element.number === DISCURSIVE_SECTION) ? DISCURSIVE_SECTION : "");
+
 const classifyWith = (layout: AnpecLayout) => (context: WalkContext): AnchorMatch | null => {
   const isSwissBold = layout.isBold;
   const { line } = context;
@@ -144,6 +165,11 @@ const classifyWith = (layout: AnpecLayout) => (context: WalkContext): AnchorMatc
     return match("CHAPTER", `Capítulo ${opening.number}`, extra ? `C${opening.number}` : opening.number, opening.title || null, "heading", "abertura de capítulo: o número e o título em corpo grande", 1 + opening.extraLines);
   }
 
+  const section = layout.sectionOpening?.(line, context.peek);
+  if (section) {
+    return match("SECTION", section.number === DISCURSIVE_SECTION ? section.title : section.number, section.number, section.title, "heading", "título de seção em negrito, em corpo de título", 1 + section.extraLines);
+  }
+
   if (/^REVIS[ÃA]O DE CONCEITOS$/.test(text) && line.size >= 13) {
     return match("SECTION", "Revisão de Conceitos", "revisao", "Revisão de Conceitos", "heading", "título \"REVISÃO DE CONCEITOS\" em Swiss 14 pt");
   }
@@ -151,7 +177,7 @@ const classifyWith = (layout: AnpecLayout) => (context: WalkContext): AnchorMatc
   const exam = /^PROVA DE (\d{4})$/.exec(text);
   if (exam && line.size >= 13) {
     // O rótulo "<ano>.<capítulo>" é o do grupo (a resolução o casa); o número fica vazio para o rótulo valer.
-    return match("EXERCISE_GROUP", `${exam[1]}.${chapterOf(context)}`, null, `Prova de ${exam[1]}`, "heading", "título \"PROVA DE <ano>\" em Swiss 14 pt");
+    return match("EXERCISE_GROUP", `${exam[1]}.${chapterOf(context)}${layout.sectionsHoldExams === true ? discursiveSuffix(context) : ""}`, null, `Prova de ${exam[1]}`, "heading", "título \"PROVA DE <ano>\" em Swiss 14 pt");
   }
 
   const question = /^Quest[ãa]o\s+(\d{1,2})$/.exec(text);
@@ -324,7 +350,7 @@ function refineWith(layout: AnpecLayout, keepNotes: boolean) {
         chapter = draft.number ?? "";
         return `CHAPTER:${chapter || (at.ordinal)}`;
       }
-      if (draft.kind === "SECTION") return `SECTION:${at.parentKey ?? chapter}:revisao`;
+      if (draft.kind === "SECTION") return `SECTION:${at.parentKey ?? chapter}:${draft.number ?? "revisao"}`;
       if (draft.kind === "EXERCISE_GROUP") {
         const code = draft.originalLabel ?? `0.${chapter.replace(/^C/, "")}`;
         groupCode.set(draft.key, code);
@@ -332,7 +358,8 @@ function refineWith(layout: AnpecLayout, keepNotes: boolean) {
       }
       if (draft.kind === "QUESTION") {
         const code = (at.parent && groupCode.get(at.parent.key)) ?? `0.${chapter}`;
-        return `QUESTION:${code.split(".")[0]}.${draft.number ?? at.ordinal}`;
+        // O sufixo "D" do grupo (as discursivas) segue no ano: a questão 1 da objetiva e a da discursiva do mesmo ano têm chaves próprias.
+        return `QUESTION:${code.split(".")[0]}${/D$/.test(code) ? "D" : ""}.${draft.number ?? at.ordinal}`;
       }
       if (draft.kind === "ITEM") return `${at.parentKey}.${draft.number ?? at.ordinal}`;
       if (draft.kind === "NOTE") return `NOTE:${at.parentKey}`;
@@ -345,9 +372,10 @@ const sharedFieldsOf = (layout: AnpecLayout) => ({
   documentKind: "BOOK" as const,
   kinds: ["CHAPTER", "SECTION", "CONTENT", "EXERCISE_GROUP", "QUESTION", "ITEM", "NOTE", "FIGURE"] as readonly ScanKind[],
   classifyLine: classifyWith(layout),
-  canContain: (parent: ScanKind | null, child: ScanKind) => (CONTAINS[parent ?? "ROOT"] ?? []).includes(child),
+  canContain: (parent: ScanKind | null, child: ScanKind) =>
+    parent === "SECTION" && child === "EXERCISE_GROUP" ? layout.sectionsHoldExams === true : (CONTAINS[parent ?? "ROOT"] ?? []).includes(child),
   isProtected: (line: { readonly text: string; readonly size: number; readonly spans: readonly { readonly fontName: string }[] }) =>
-    layout.protectAll === true || layout.isOpeningLine(line) || /^PROVA DE \d{4}$/.test(line.text.trim()) || (/^Quest[ãa]o\s+\d{1,2}$/.test(line.text.trim()) && line.size >= 12) || (/^Resolu[çc][ãa]o:?$/.test(line.text.trim()) && layout.isBold(line)) || /^REVIS[ÃA]O DE CONCEITOS$/.test(line.text.trim()),
+    layout.protectAll === true || layout.isOpeningLine(line) || (layout.sectionOpening?.(line, () => undefined) ?? null) !== null || /^PROVA DE \d{4}$/.test(line.text.trim()) || (/^Quest[ãa]o\s+\d{1,2}$/.test(line.text.trim()) && line.size >= 12) || (/^Resolu[çc][ãa]o:?$/.test(line.text.trim()) && layout.isBold(line)) || /^REVIS[ÃA]O DE CONCEITOS$/.test(line.text.trim()),
   singleColumn: true,
   decodeSpanText: layout.decodeSpanText ?? decodeAnpecText,
   zones: layout.zones,

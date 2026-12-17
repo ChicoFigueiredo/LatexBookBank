@@ -87,6 +87,14 @@ const BOOKS: Readonly<Record<string, Book>> = {
     answers: { profile: "book-anpec-macro-respostas-v1", pages: [1, 440] },
     label: "Questões ANPEC: MacroEconomia",
   },
+  // Questões ANPEC: Economia Brasileira (1ª ed., 2014, Elsevier, 416 páginas carta): o ePub convertido pelo Calibre, com a marca d'água do conversor
+  // na camada de texto (mobília), as discursivas numa seção própria de cada capítulo e as resoluções intercaladas com as questões.
+  anpecbras: {
+    publicationId: "fb4a884f-1a14-473c-84ad-dfc12a3cef6d",
+    profile: "book-anpec-economia-brasileira-v1",
+    answers: { profile: "book-anpec-economia-brasileira-respostas-v1", pages: [1, 416] },
+    label: "Questões ANPEC: Economia Brasileira",
+  },
 };
 
 // ─── Argumentos ─────────────────────────────────────────────────────────────
@@ -106,7 +114,7 @@ const COUNT_ONLY = flag("contar");
 /** `--tolerar-faltas`: sem `--ia`, a leitura que o cache não tem deixa o item sem leitura (como o erro da IA deixa), em vez de parar a varredura. */
 const TOLERATE_MISSING = flag("tolerar-faltas");
 const APPLY = flag("aplicar");
-const CACHE_DIR = option("cache") ?? (BOOK === "anpec5" ? "/mnt/bak/LatexBookBank/ensaios/anpec-estatistica5-cache" : BOOK === "anpecmacro" ? "/mnt/bak/LatexBookBank/ensaios/anpec-macro-cache" : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
+const CACHE_DIR = option("cache") ?? (BOOK === "anpec5" ? "/mnt/bak/LatexBookBank/ensaios/anpec-estatistica5-cache" : BOOK === "anpecmacro" ? "/mnt/bak/LatexBookBank/ensaios/anpec-macro-cache" : BOOK === "anpecbras" ? "/mnt/bak/LatexBookBank/ensaios/anpec-economia-brasileira-cache" : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
 const OUT = option("saida");
 const ANSWERS = flag("respostas");
 const NO_VISION = flag("sem-visao");

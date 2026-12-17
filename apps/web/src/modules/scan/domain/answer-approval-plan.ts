@@ -82,7 +82,8 @@ export function groupKeyOf(value: string | null | undefined): string | null {
   if (value === null || value === undefined) return null;
   const text = value.trim();
   // "1.2VF" (verdadeiro/falso da seção 1.2), "1.2T" (tecnologia), "1.2P" (problemas práticos) e "1.S" (suplementares): álgebra linear.
-  if (/^\d+\.(?:\d+(?:VF|T|P)?|VC|VF|RE|PS|PQ|S)$/.test(text)) return text;
+  // "2005.7D" (as questões discursivas do capítulo 7 do livro de Economia Brasileira, que numeram de novo a partir de 1): o "D" as separa das objetivas.
+  if (/^\d+\.(?:\d+(?:VF|T|P|D)?|VC|VF|RE|PS|PQ|S)$/.test(text)) return text;
   const dotted = /^([A-Za-z0-9]{1,3}\.[A-Za-z0-9]{1,3})$/.exec(text)?.[1];
   if (dotted !== undefined) return dotted.toUpperCase();
   const chapter = /(\d+)/.exec(text)?.[1];
