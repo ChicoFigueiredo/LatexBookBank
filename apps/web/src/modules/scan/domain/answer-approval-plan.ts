@@ -33,7 +33,13 @@ export interface AnswerPart {
   readonly questionId: string;
   /** "12-3" para a questão, "12-3 a)" para a subquestão. */
   readonly label: string;
+  /** O texto a escrever, na Resposta ou, quando `field` é "solution", na Resolução. */
   readonly answerLatex: string;
+  /**
+   * Onde o texto entra: a "Resposta" (padrão) ou a "Resolução" (`metadata.answerField = "solution"`). O fim do livro das Questões ANPEC traz a
+   * resolução comentada de cada item, e pelo ADR 0025 a Resposta da prova só vem do gabarito oficial: o texto do livro é Resolução.
+   */
+  readonly field: "answer" | "solution";
 }
 
 export interface AnswerStep {
@@ -309,12 +315,13 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
     }
 
     const parts: AnswerPart[] = [];
-    const add = (target: { nodeId: string; questionId: string; answerLatex?: string }, label: string, piece: string) => {
-      if (hasText(target.answerLatex ?? "")) {
-        notes.push(`${label} já tem resposta`);
+    const field: "answer" | "solution" = item.metadata["answerField"] === "solution" ? "solution" : "answer";
+    const add = (target: { nodeId: string; questionId: string; answerLatex?: string; solutionLatex?: string }, label: string, piece: string) => {
+      if (hasText((field === "solution" ? target.solutionLatex : target.answerLatex) ?? "")) {
+        notes.push(`${label} já tem ${field === "solution" ? "resolução" : "resposta"}`);
         return;
       }
-      parts.push({ nodeId: target.nodeId, questionId: target.questionId, label, answerLatex: piece });
+      parts.push({ nodeId: target.nodeId, questionId: target.questionId, label, answerLatex: piece, field });
     };
     if (hasText(forParent)) add(question, shown, forParent);
     for (const { letter, child } of letterChildren) {
@@ -322,7 +329,7 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
       if (piece !== undefined) add(child, `${shown} ${child.label ?? `${letter})`}`, piece);
     }
     if (parts.length === 0) {
-      skipped.push({ itemId: item.id, reason: `o ${where} já tem resposta` });
+      skipped.push({ itemId: item.id, reason: `o ${where} já tem ${field === "solution" ? "resolução" : "resposta"}` });
       continue;
     }
 

@@ -8,8 +8,9 @@ import {
 
 import { isGeometriaBook, readingProblem, trimAnswer, trimInvention, type ReadingContext } from "./geometria-capture-guard";
 import { contentReadingProblem, digitalLatexProblem, isDigitalBook, questionReadingProblem, unsupportedChar, withoutAxisLabels, withoutUnsupported } from "./digital-capture-guard";
-import { latexProblem, segmentProblem } from "./latex-guard";
+import { segmentProblem } from "./latex-guard";
 import { withoutInventedTail, withoutModelChatter } from "./recognition-drift";
+import { itemizeLetterLists, lettersFromItems, lettersOfMarks } from "./profiles/anpec-marcadores";
 import { labelsOut } from "./profiles/book-schaum-v1";
 import { VISION_CLOSE, VISION_OPEN } from "./resolution-layout";
 import type { ScanItem } from "./scan-item";
@@ -324,6 +325,12 @@ function wrapBareLines(block: string): string {
 }
 
 /**
+ * A leitura da questão inteira, com os itens (⓪ a ④) abrindo pela letra (ANPEC 5ª ed., `visionIsSource`): a visão leu o recorte em
+ * pedaços, e o círculo repetido ("$\circ$ … $\circ$ …") só vale a letra seguinte vendo a leitura toda.
+ */
+const inWhole = (item: ScanItem, latex: string): string => (item.kind === "QUESTION" && item.metadata["visionIsSource"] === 1 ? lettersOfMarks(latex) : latex);
+
+/**
  * O LaTeX pronto do item: o revisado fica como a pessoa deixou; o do modelo perde a resolução que
  * ele inventou (`withoutInventedTail`) e passa por `modelLatex` — na aprovação, para valer também
  * para o que foi reconhecido antes da regra.
@@ -337,7 +344,7 @@ const readyLatex = (item: ScanItem): string | null =>
           // que a visão leu depois dela é a do livro, não cauda inventada.
           item.metadata["keepTail"] === 1
             ? withoutModelChatter(item.mathResult.latex)
-            : withoutInventedTail(item.text, withoutModelChatter(item.mathResult.latex)),
+            : withoutInventedTail(item.text, withoutModelChatter(inWhole(item, item.mathResult.latex))),
         ),
       )
     : null);
@@ -502,7 +509,9 @@ export function guardDigital(item: ScanItem): DigitalGuarded {
     current = { ...current, latex: composed.latex, mathResult: null };
   } else if (item.mathResult !== null) {
     const ready = withLatexSymbols(readyLatex(item) ?? "");
-    const reading = { ready, reference: { text: item.text, latex: item.latex }, number: item.number, answerless: item.metadata["answerless"] === 1, strictCoverage: item.metadata["strictCoverage"] === 1 };
+    // `numberless`: o perfil recortou a questão sem o rótulo ("Questão 3" fica de fora do recorte, e o número vai em
+    // `originalLabel`), então a leitura da visão não abre com o número e a trava do número não se aplica.
+    const reading = { ready, reference: { text: item.text, latex: item.latex }, number: item.metadata["numberless"] === 1 ? null : item.number, answerless: item.metadata["answerless"] === 1, strictCoverage: item.metadata["strictCoverage"] === 1, visionIsSource: item.metadata["visionIsSource"] === 1 };
     const loose = mathOutsideDollars(ready);
     const problem = (question ? questionReadingProblem(reading) : contentReadingProblem(reading)) ?? (loose === null ? null : { message: loose, soft: false });
     if (problem !== null && problem.soft && profile === null) {
@@ -1106,6 +1115,12 @@ export interface QuestionLatex {
  */
 const SOLUTION_MARKER = /^\s*(?:solu[çc][ãa]o|resolu[çc][ãa]o|solution)\s*:?\s*$/i;
 
+/** O LaTeX do item sem a letra do rótulo no começo (só a do próprio item: "a) …" no item a). */
+function withoutOwnLetter(latex: string | null, letter: string | null): string | null {
+  if (latex === null || letter === null || !/^[a-z]$/.test(letter)) return latex;
+  return latex.replace(new RegExp(`^\\s*(?:\\$\\s*\\(?${letter}\\)\\s*\\$|\\(?${letter}\\))\\s*`), "");
+}
+
 /**
  * Exercício ou questão: o enunciado, com os itens como `enumerate` de rótulo explícito
  * (`\item[a)]`, que compila sem pacote nenhum), e as alternativas separadas quando o tipo pede.
@@ -1146,7 +1161,14 @@ export function questionLatex(
     cru do PDF, e em LaTeX um `%` passaria a comentar o resto da questão e o `-` de fim de linha
     (um sinal de menos) sumiria.
   */
-  const ready = reviewedOrRecognized(item);
+  const recognized = reviewedOrRecognized(item);
+  // ANPEC 5ª ed.: a visão perdeu o "a)" dos itens; os ITEMs do perfil dizem onde cada um está.
+  const ready =
+    recognized !== null && item.reviewedLatex === null && item.metadata["visionIsSource"] === 1
+      ? items.length === 0
+        ? itemizeLetterLists(recognized)
+        : lettersFromItems(recognized, items.map((child) => child.text))
+      : recognized;
   if (ready !== null) {
     const cortado = splitSolution(withoutOwnNumber(ready, item).split("\n"));
     let statement = cortado.statement;
@@ -1193,6 +1215,12 @@ export function questionLatex(
   if (firstItemText) {
     const cut = lines.findIndex((line) => line.trim() === firstItemText.trim());
     if (cut >= 0) lines = lines.slice(0, cut);
+    else if (firstItemText.trim().length >= 8) {
+      // O texto da camada junta o enunciado e os itens num parágrafo só (a geometria não explicou a faixa): o primeiro item
+      // abre no meio da linha, e o que vem antes dele é o enunciado. Sem este corte os itens ficavam duas vezes (o texto e o `enumerate`).
+      const inside = lines.findIndex((line) => line.includes(firstItemText.trim()));
+      if (inside >= 0) lines = [...lines.slice(0, inside), lines[inside]!.slice(0, lines[inside]!.indexOf(firstItemText.trim())).trimEnd()].filter((line, index, all) => index < all.length - 1 || line !== "");
+    }
   }
 
   /*
@@ -1222,7 +1250,8 @@ export function questionLatex(
   if (items.length > 0 && !asAlternatives) {
     const entries = items.map((child) => {
       const label = child.originalLabel ?? `${child.number ?? ""})`;
-      const ready = reviewedOrRecognized(child);
+      // A leitura da visão do item abre com a letra que o `\item[a)]` já traz ("a) O saldo…"): ela não repete.
+      const ready = withoutOwnLetter(reviewedOrRecognized(child), child.number);
       const body =
         ready ?? escapeLatexText(joinLines(textOf(child).split("\n")).replace(ITEM_LABEL, ""));
       return `  \\item[${label}] ${body.trim()}`;

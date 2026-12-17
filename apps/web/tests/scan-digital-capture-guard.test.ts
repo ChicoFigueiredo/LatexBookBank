@@ -79,6 +79,16 @@ describe("o livro digital é reconhecido", () => {
 });
 
 describe("exercício lido pela visão", () => {
+  it("o recorte sem o rótulo (`numberless`, a ANPEC 5ª ed.) não precisa abrir com o número do item", () => {
+    const text = "Julgue as afirmativas. Em uma função f(x,y): a) A função marginal é: \uF8FF. b) Se F(y) é a função distribuição.";
+    const read = "Julgue as afirmativas. Em uma função $f(x,y)$:\n\na) A função marginal é $f(x)$.\n\nb) Se $F(y)$ é a função distribuição.";
+    const withLabel = question("3", text, read);
+    expect(guardDigital(withLabel).problems.join(" ")).toMatch(/perdeu o número do item/);
+    const numberless = question("3", text, read, { metadata: { digitalGuard: 1, numberless: 1 } });
+    expect(guardDigital(numberless).problems).toEqual([]);
+    expect(guardDigital(numberless).item).toBe(numberless);
+  });
+
   it("a leitura boa entra (radical com índice, ex. 244 item 6)", () => {
     const item = question("6", "6. 6 18x y z3 4 5 ÷ 4 3x y z2 2 3", "6. $\\sqrt[6]{18x^3y^4z^5} \\div \\sqrt[4]{3x^2y^2z^3}$");
     const guarded = guardDigital(item);
