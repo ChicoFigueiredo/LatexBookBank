@@ -85,7 +85,11 @@ function markOf(context: WalkContext) {
   // O número pode ser o começo da própria linha ("12.1 (a) Consider…": na página ímpar ele fica na altura do corpo do texto, e o OCR
   // o junta ao enunciado): a marca então começa onde a linha começa, e só vale se a linha abre por um número.
   const own = /^\W{0,2}(?:\d{1,2}|[A-C])\s?[.:]\s?\d{1,2}/.test(line.text.trim());
-  return context.doc.graphics.find((graphic) => graphic.kind === "color-tab" && graphic.pageNumber === line.pageNumber && graphic.x0 <= line.x0 + (own ? 4 : -4) && graphic.x1 <= line.x0 + 24 && Math.abs((graphic.y0 + graphic.y1) / 2 - mid) <= 8) ?? null;
+  // O número do exercício fica na margem ou no começo do corpo do texto, nunca no meio dele: o sinal de soma de uma equação que o
+  // OCR leu como "A" tem a tinta de um número, mas está dentro do corpo (à direita da linha mais à esquerda da página).
+  const lefts = context.doc.lines.filter((other) => other.pageNumber === line.pageNumber && other.text.trim().length >= 20).map((other) => other.x0).sort((a, b) => a - b);
+  const pageLeft = lefts.length > 0 ? lefts[Math.floor(lefts.length * 0.25)]! : line.x0;
+  return context.doc.graphics.find((graphic) => graphic.kind === "color-tab" && graphic.pageNumber === line.pageNumber && graphic.x0 <= pageLeft + 10 && graphic.x0 <= line.x0 + (own ? 4 : -4) && graphic.x1 <= line.x0 + 24 && Math.abs((graphic.y0 + graphic.y1) / 2 - mid) <= 8) ?? null;
 }
 
 /**
@@ -93,14 +97,19 @@ function markOf(context: WalkContext) {
  * começa na margem (x até 62; o corpo do exercício fica em 78 ou mais) e o primeiro trecho tem sinal que não é de letra.
  * A tinta não marca esse caso, porque o texto da camada "cobre" o número.
  */
-export function leadsWithJunkNumber(text: string, x0: number): boolean {
+export function leadsWithJunkNumber(text: string, x0: number, y0 = 100): boolean {
   if (x0 > 62) return false;
+  // A cabeça corrente ("42 THE SIMPLE LINEAR REGRESSION MODEL"): o número de página não é número de exercício.
+  if (y0 < RUNNING_HEAD_Y) return false;
   const [token = "", ...rest] = text.split(/\s+/);
   if (token.length === 0 || token.length > 6) return false;
   if (/[A-Za-z]{3}/.test(token) || !/[^A-Za-z]/.test(token)) return false;
   if (/^\(?[a-z]\)$/.test(token)) return false;
   return rest.join(" ").length >= 8 || /^\d{1,2}\.\d{1,2}\*?$/.test(token);
 }
+
+/** Acima disto (em pontos) a linha é cabeça corrente ou número de página, nunca exercício. */
+const RUNNING_HEAD_Y = 42;
 
 /** "2.1 Consider", "4.11* The": o número impresso que o OCR leu certo no começo da linha. */
 const READ_NUMBER = /^\W{0,2}(\d{1,2}|[A-C])\s?[.:]\s?(\d{1,2})\s?\*?\W{0,2}\s+\S/;
@@ -185,7 +194,7 @@ function classify(context: WalkContext): AnchorMatch | null {
     // O enunciado e as partes são prosa; as linhas de tabela e de fórmula que o OCR leu mal (colunas de números) não abrem exercício.
     const prose = (text.match(/\b[A-Za-z]{3,}\b/g) ?? []).length >= 2 && (text.match(/[A-Za-z]/g) ?? []).length >= text.replace(/\s/g, "").length * 0.5;
     const mark = prose ? markOf(context) : null;
-    const junk = prose && leadsWithJunkNumber(text, line.x0);
+    const junk = prose && leadsWithJunkNumber(text, line.x0, line.y0);
     // O OCR leu o número impresso ("2.1 Consider …"): vale quando é deste capítulo e segue o anterior (pular até 2 é o exercício que a tinta perdeu).
     const read = prose ? READ_NUMBER.exec(text) : null;
     const lastNumber = context.lastSibling("EXERCISE")?.number;
@@ -231,7 +240,7 @@ const LEFT = 36;
 
 export const bookHillEconometricsV1: CaptureProfile = {
   id: "book-hill-econometrics-v1",
-  version: 2,
+  version: 3,
   label: "Hill, Griffiths e Lim — Principles of Econometrics",
   documentKind: "BOOK",
   description:

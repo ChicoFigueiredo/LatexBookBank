@@ -90,6 +90,9 @@ describe("Hill, Griffiths e Lim, Principles of Econometrics", () => {
     expect(leadsWithJunkNumber("The file br.dat contains data", 55)).toBe(false);
     expect(leadsWithJunkNumber("(a) Estimate the model", 55)).toBe(false);
     expect(leadsWithJunkNumber("*.9* Reconsider the presidential voting data", 80)).toBe(false);
+    // O número da página na cabeça corrente não abre exercício.
+    expect(leadsWithJunkNumber("42 THE SIMPLE LINEAR REGRESSION MODEL", 54, 8)).toBe(false);
+    expect(leadsWithJunkNumber("42 THE SIMPLE LINEAR REGRESSION MODEL", 54, 120)).toBe(true);
   });
 
   it("os dois perfis estão registrados, e o de exercícios pede o número da margem à visão", () => {

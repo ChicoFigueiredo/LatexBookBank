@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -9,7 +10,11 @@ import { carryRecognition } from "../src/modules/scan/domain/carry-recognition.t
 import { isInProgress } from "../src/modules/scan/domain/scan-run.ts";
 import type { ScanItem } from "../src/modules/scan/domain/scan-item.ts";
 import { cleanReading, normalizeLead } from "../src/modules/scan/domain/profiles/alglin-en-kit.ts";
-import { fitsText, printedLead, trimToOwn } from "../src/modules/scan/domain/reading-pool.ts";
+import { printedLead } from "../src/modules/scan/domain/reading-pool.ts";
+import { BlankRegionError } from "../src/modules/scan/application/pdf-document.ts";
+import { visionDpiOf, visionPromptOf } from "../src/modules/scan/application/math-recognition.ts";
+import { storageKeyOfAsset } from "../src/modules/scan/infrastructure/prisma-scan-store.ts";
+import { asStorageKey } from "../src/shared/ports/storage-provider.ts";
 import { hillAnswersToBlocks } from "../src/modules/scan/domain/profiles/book-hill-respostas-v1.ts";
 import { PrismaScanApproval } from "../src/modules/scan/infrastructure/prisma-scan-approval.ts";
 import { scanDeps } from "../src/modules/scan/infrastructure/scan-deps.ts";
@@ -36,9 +41,9 @@ import { ocrFilename, withOcrMetadata } from "../src/modules/ocr/domain/ocr-sour
  *   … scripts/apply-estat-hill.ts rodar <livro> [--etapa x] [--visao] [--aprovar] [--de <página>] [--ate <página>]
  *   … scripts/apply-estat-hill.ts exportar <livro> <etapa> <cache.json>
  *   … scripts/apply-estat-hill.ts aprovar <livro> [--etapa x]
- *   # leituras já feitas (<hash>.json + <hash>.txt, a pasta do leitor) religadas ao item pelo NÚMERO IMPRESSO que trazem, com o
- *   # enunciado da camada conferindo; grava o cache `<livro>-<etapa>.json` e diz o que ficou sem leitura (Hill):
- *   … scripts/apply-estat-hill.ts religar hill principal <cache.json> <pasta-de-leituras>…
+ *   # leituras já feitas (<hash>.png + <hash>.txt, a pasta do leitor) religadas ao recorte de mesmos bytes; o número que a leitura
+ *   # traz é conferido com o do item. Grava o cache `<livro>-<etapa>.json` e, em <pasta-faltas>, os recortes que ainda faltam ler:
+ *   … scripts/apply-estat-hill.ts religar <livro> principal <cache.json> <pasta-faltas> <pasta-de-leituras>…
  *
  *   # NO BANCO REAL, SEM IA (quem roda é o supervisor; app parado, com backup): instala o PDF reconhecido (`<cache>/<livro>-ocr.pdf`),
  *   # varre sem visão, devolve a leitura do cache onde chave, tipo, texto e recortes batem, e — só com CONFIRM=yes — aprova.
@@ -253,69 +258,93 @@ if (mode === "rodar") {
   writeFileSync(file, JSON.stringify(items));
   log(`${items.length} leituras guardadas em ${file}`);
 } else if (mode === "religar") {
-  const [stageId, file, ...dirs] = rest;
+  // Leituras já feitas, ligadas pela IMAGEM: cada leitura é de um recorte (<hash>.png + <hash>.txt, a pasta do leitor), e o recorte
+  // de agora que tem os mesmos bytes recebe a mesma leitura, seja qual for o número que a captura lhe deu. O número que a leitura
+  // traz (o impresso na margem) é conferido com o do item: o que não confere fica sem leitura. O que falta vai para
+  // `<pasta-faltas>/<hash>.png|json` para ser lido; as leituras novas (<hash>.txt) entram na rodada seguinte.
+  const [stageId, file, faltas, ...dirs] = rest;
   const stage = book.stages.find((entry) => entry.id === stageId);
-  if (!stage || !file || dirs.length === 0 || stage.profile !== "book-hill-econometrics-v1") throw new Error("uso: religar hill principal <cache.json> <pasta-de-leituras>…");
+  if (!stage || !file || !faltas || stage.id !== "principal") throw new Error("uso: religar <livro> principal <cache.json> <pasta-faltas> [<pasta-de-leituras>…]");
   const runs = (await deps.store.listRuns(book.publicationId)).filter((run) => run.profileId === stage.profile && run.state === "READY_FOR_REVIEW");
   const run = runs.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
   if (!run) throw new Error(`nenhuma execução pronta de ${stage.profile}`);
-  const readings: { number: string; star: boolean; body: string; at: string }[] = [];
-  for (const dir of dirs) {
+  const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+  // O índice das leituras: sha256 do PNG -> texto.
+  const pool = new Map<string, string>();
+  for (const dir of [...dirs, faltas]) {
+    if (!existsSync(dir)) continue;
     for (const name of readdirSync(dir).filter((entry) => entry.endsWith(".txt"))) {
-      const lead = printedLead(readFileSync(path.join(dir, name), "utf8").trim());
-      if (lead !== null) readings.push({ ...lead, at: `${path.basename(dir)}/${name}` });
+      const png = path.join(dir, name.replace(/\.txt$/, ".png"));
+      if (!existsSync(png)) continue;
+      const text = readFileSync(path.join(dir, name), "utf8").trim();
+      if (text !== "") pool.set(sha(readFileSync(png)), text);
     }
   }
+  log(`${pool.size} leituras com recorte no índice`);
+  const key = await storageKeyOfAsset(run.sourceAssetId);
+  if (!key) throw new Error("o PDF fonte da execução não está no acervo");
+  const pdf = await deps.opener.open((await deps.storage.get(asStorageKey(key))).content);
+  mkdirSync(faltas, { recursive: true });
   const all = await deps.store.listItems(run.id);
-  const exercises = all.filter((item) => item.kind === "EXERCISE");
-  const used = new Set<string>();
-  const linked = new Map<string, { body: string; at: string }>();
-  // Primeiro os de número igual; depois as leituras sem número legível ("?"), que só valem quando o enunciado confere e ninguém mais as quer.
-  for (const item of exercises) {
-    const printed = String(item.metadata["printed"] ?? "");
-    let best: { score: number; reading: (typeof readings)[number]; body: string } | null = null;
-    for (const reading of readings) {
-      if (reading.number !== printed || used.has(reading.at)) continue;
-      const body = trimToOwn(reading.body, printed);
-      if (!fitsText(body, item.text)) continue;
-      const score = body.length;
-      if (best === null || score > best.score) best = { score, reading, body };
-    }
-    if (best !== null) {
-      used.add(best.reading.at);
-      linked.set(item.key, { body: best.body, at: best.reading.at });
-    }
-  }
-  const unnamed = readings.filter((reading) => reading.number === "?" && !used.has(reading.at));
-  for (const item of exercises) {
-    if (linked.has(item.key)) continue;
-    const fits = unnamed.filter((reading) => !used.has(reading.at) && fitsText(reading.body, item.text));
-    if (fits.length === 1) {
-      used.add(fits[0]!.at);
-      linked.set(item.key, { body: fits[0]!.body, at: fits[0]!.at });
-    }
-  }
+  const targets = all.filter((item) => item.kind === "EXERCISE" && item.needsMath);
   const out: ScanItem[] = [];
   const missing: string[] = [];
-  for (const item of exercises) {
-    const hit = linked.get(item.key);
-    const clean = hit ? cleanReading(hit.body) : null;
-    if (!hit || clean === null || clean === "") {
+  const divergent: { key: string; esperado: string; lido: string }[] = [];
+  const written = new Set<string>();
+  for (const item of targets) {
+    const printed = String(item.metadata["printed"] ?? item.number ?? "");
+    const prompt = visionPromptOf(item) ?? "";
+    const dpi = visionDpiOf(item);
+    const parts: (string | null)[] = [];
+    for (const region of item.regions) {
+      let image: Uint8Array;
+      try {
+        image = await pdf.renderRegion(region.pageNumber, region.box, dpi);
+      } catch (error) {
+        if (error instanceof BlankRegionError) continue;
+        throw error;
+      }
+      const hash = sha(image);
+      const text = pool.get(hash) ?? null;
+      parts.push(text);
+      if (text === null && !written.has(hash)) {
+        written.add(hash);
+        writeFileSync(path.join(faltas, `${hash}.png`), image);
+        writeFileSync(path.join(faltas, `${hash}.json`), JSON.stringify({ key: hash, item: item.key, esperado: printed, regiao: parts.length, prompt, image: `${hash}.png` }, null, 1));
+      }
+    }
+    if (parts.length === 0 || parts.some((part) => part === null)) {
       missing.push(item.key);
       continue;
     }
-    out.push({
-      ...item,
-      mathResult: { latex: `${item.number}. ${clean}`, confidence: null, alternatives: [], providerId: "leitor-claude", model: "claude", durationMs: 0, recognizedAt: new Date().toISOString() },
-    });
+    let joined = parts.map((part) => part!).join("\n\n");
+    if (stage.profile === "book-hill-econometrics-v1") {
+      const lead = printedLead(joined);
+      if (lead === null) {
+        missing.push(item.key);
+        continue;
+      }
+      if (lead.number !== "?" && lead.number !== printed) {
+        divergent.push({ key: item.key, esperado: printed, lido: lead.number });
+        continue;
+      }
+      joined = lead.body === "" ? "" : `${item.number}. ${lead.body}`;
+    } else {
+      joined = normalizeLead(joined, (item.number ?? "").split(".").pop() ?? "") ?? "";
+    }
+    const clean = joined === "" ? null : cleanReading(joined);
+    if (clean === null || clean === "") {
+      missing.push(item.key);
+      continue;
+    }
+    out.push({ ...item, mathResult: { latex: clean, confidence: null, alternatives: [], providerId: "leitor-claude", model: "claude", durationMs: 0, recognizedAt: new Date().toISOString() } });
   }
-  // Os itens que não são exercício (capítulo, bloco) vão como estão: o `carryRecognition` só devolve leitura, mas a estrutura tem de casar.
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, JSON.stringify(out));
-  log(`${exercises.length} exercícios na execução ${run.id.slice(0, 8)}: ${out.length} religados por número impresso, ${missing.length} sem leitura`);
+  log(`${targets.length} exercícios na execução ${run.id.slice(0, 8)}: ${out.length} com leitura (por imagem), ${missing.length} sem leitura, ${divergent.length} com número divergente; ${written.size} recortes a ler em ${faltas}`);
+  if (divergent.length > 0) log("divergentes:", JSON.stringify(divergent.slice(0, 20)));
   log("sem leitura:", missing.join(" "));
-  const report = path.join(path.dirname(file), `${bookName}-religar.json`);
-  writeFileSync(report, JSON.stringify({ religados: Object.fromEntries([...linked].map(([key, hit]) => [key, hit.at])), semLeitura: missing }, null, 1));
+  writeFileSync(path.join(path.dirname(file), `${bookName}-religar.json`), JSON.stringify({ semLeitura: missing, divergentes: divergent }, null, 1));
 } else if (mode === "aplicar") {
   const [dir] = rest;
   if (!dir) throw new Error("uso: aplicar <livro> <cache-dir>");

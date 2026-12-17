@@ -112,7 +112,7 @@ describe("registro de perfis", () => {
       "book-halliday-fundamentos-respostas-v1@1",
       "book-halliday-fundamentos-v1@1",
       "book-halliday-resolucao-v1@1",
-      "book-hill-econometrics-v1@2",
+      "book-hill-econometrics-v1@3",
       "book-hill-respostas-v1@1",
       "book-lang-linear-algebra-v1@2",
       "book-larson-alglin-respuestas-v1@2",

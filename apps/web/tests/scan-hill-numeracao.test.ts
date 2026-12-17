@@ -28,8 +28,8 @@ const opener = (pageNumber: number): RawPage => ({
   ],
 });
 
-const exercises = () => {
-  const pages = [...Array.from({ length: 12 }, (_, at) => opener(at + 1)), ...fx["hillCap12"]!];
+const exercises = (set = "hillCap12", chapters = 12) => {
+  const pages = [...Array.from({ length: chapters }, (_, at) => opener(at + 1)), ...fx[set]!];
   return buildProposal(pages.map((raw) => buildLines(raw)), captureProfile("book-hill-econometrics-v1")!).items.filter((item) => item.kind === "EXERCISE");
 };
 
@@ -37,6 +37,15 @@ describe("Hill: numeração dos exercícios do capítulo 12", () => {
   it("nenhum exercício é perdido: 12.1 no pé da 371, 12.2 na 372, 12.3 no alto da 373", () => {
     const found = exercises().map((item) => `${item.metadata["printed"]}@${item.regions[0]!.pageNumber}`);
     expect(found.slice(0, 3)).toEqual(["12.1@371", "12.2@372", "12.3@373"]);
+  });
+});
+
+describe("Hill: o que não é exercício não ganha número", () => {
+  it("o sinal de soma de uma equação (tinta no meio do corpo) e a cabeça corrente não abrem exercício no capítulo 2", () => {
+    const found = exercises("hillCap2", 2).map((item) => `${item.metadata["printed"]}@${item.regions[0]!.pageNumber}`);
+    // Páginas 64 a 66: 2.1 (64), 2.2 a 2.4 (65), 2.5 a 2.7 (66); o "A (yi - ..." do 2.4(c) não é o exercício 2.5.
+    expect(found).toEqual(["2.1@64", "2.2@65", "2.3@65", "2.4@65", "2.5@66", "2.6@66", "2.7@66", "2.8@67"].slice(0, found.length));
+    expect(found.filter((entry) => entry.endsWith("@65"))).toEqual(["2.2@65", "2.3@65", "2.4@65"]);
   });
 });
 

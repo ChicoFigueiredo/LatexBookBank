@@ -15,23 +15,36 @@ export interface PrintedLead {
 
 const LEAD = /^\s*\$?\s*((?:[A-C]|\d{1,2})\s*\.\s*\d{1,2}|\?)\s*(\*?)\s*\$?\s*(?:\n|$|(?=[A-Z(]))/;
 
+/** O número simples do Maddala ("5.", "12.*"): o exercício recomeça em 1 a cada capítulo. */
+const PLAIN_LEAD = /^\s*\$?\s*(\d{1,2})\s*\.\s*(\*?)\s*\$?\s*(?:\n|\s(?=\S)|$)/;
+
 export function printedLead(reading: string): PrintedLead | null {
   const lead = LEAD.exec(reading);
-  if (lead === null) return null;
-  return { number: lead[1]!.replace(/\s+/g, ""), star: lead[2] === "*", body: reading.slice(lead[0].length).trim() };
+  if (lead !== null) return { number: lead[1]!.replace(/\s+/g, ""), star: lead[2] === "*", body: reading.slice(lead[0].length).trim() };
+  const plain = PLAIN_LEAD.exec(reading);
+  if (plain === null) return null;
+  return { number: plain[1]!, star: plain[2] === "*", body: reading.slice(plain[0].length).trim() };
 }
 
 const NEXT_NUMBER = /^\s*\$?\s*((?:[A-C]|\d{1,2})\.\d{1,2})\s*\*?\s*\$?\s+\S/;
+const NEXT_PLAIN = /^\s*\$?\s*(\d{1,2})\s*\.\s*\*?\s*\$?\s+\S/;
+const ENDS_SENTENCE = (line: string): boolean => line.trim().length <= 160 && /[.?:)$]\s*$/.test(line);
 
-/** O recorte que trouxe o exercício vizinho junto: a leitura termina onde começa, no começo da linha, outro número impresso do mesmo capítulo. */
+/** O recorte que trouxe o exercício vizinho junto: a leitura termina onde começa, no começo da linha, o número impresso seguinte. */
 export function trimToOwn(body: string, number: string): string {
-  const [chapter = ""] = number.split(".");
   const lines = body.split("\n");
+  const [chapter = "", k] = number.split(".");
+  const own = Number.parseInt(k ?? chapter, 10);
   for (let at = 1; at < lines.length; at++) {
-    const next = NEXT_NUMBER.exec(lines[at]!);
-    if (next === null) continue;
-    const [otherChapter = "", other = "0"] = next[1]!.split(".");
-    if (otherChapter === chapter && Number.parseInt(other, 10) > Number.parseInt(number.split(".")[1] ?? "0", 10) && lines[at - 1]!.trim().length <= 160 && /[.?:)$]\s*$/.test(lines[at - 1]!)) return lines.slice(0, at).join("\n").trim();
+    if (!ENDS_SENTENCE(lines[at - 1]!)) continue;
+    if (k !== undefined) {
+      const next = NEXT_NUMBER.exec(lines[at]!);
+      const [otherChapter = "", other = "0"] = next?.[1]?.split(".") ?? [];
+      if (next !== null && otherChapter === chapter && Number.parseInt(other, 10) > own) return lines.slice(0, at).join("\n").trim();
+    } else {
+      const next = NEXT_PLAIN.exec(lines[at]!);
+      if (next !== null && Number.parseInt(next[1]!, 10) > own && Number.parseInt(next[1]!, 10) <= own + 3) return lines.slice(0, at).join("\n").trim();
+    }
   }
   return body;
 }
