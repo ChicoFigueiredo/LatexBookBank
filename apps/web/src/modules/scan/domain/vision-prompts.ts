@@ -24,6 +24,7 @@ import { edoescItemPrompt, edoescRespostaPrompt, edoescTeoriaPrompt } from "./pr
 import { feynmanEquacaoPrompt, feynmanItemPrompt, feynmanRespostaPrompt, feynmanTeoriaPrompt } from "./profiles/feynman-prompts";
 import { apostilasExemploPrompt, apostilasItemPrompt, apostilasRespostaPrompt, apostilasTextoPrompt } from "./profiles/apostilas-prompts";
 import { youngExemploPrompt, youngItemPrompt, youngRespostaPrompt, youngTeoriaPrompt } from "./profiles/young-prompts";
+import { toledoItemPrompt, toledoRespostaPrompt, toledoTeoriaPrompt } from "./profiles/toledo-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
 import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
@@ -177,6 +178,10 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "young-teoria": () => youngTeoriaPrompt(),
   "young-exemplo": () => youngExemploPrompt(),
   "young-resposta": () => youngRespostaPrompt(),
+  // A Estatística Básica de Toledo e Ovalle (escaneada): o exercício (o argumento é o código impresso), o trecho de teoria/exemplo e as respostas do fim do capítulo.
+  "toledo-item": toledoItemPrompt,
+  "toledo-teoria": () => toledoTeoriaPrompt(),
+  "toledo-resposta": (group) => toledoRespostaPrompt(group),
 };
 
 export function visionPromptFor(key: unknown, number: string | null): string | undefined {

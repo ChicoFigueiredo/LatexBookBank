@@ -192,11 +192,11 @@ const FOOT_LIMIT = 0.93;
  * que começa abaixo dele (e se sobrepõe na horizontal: a coluna ao lado não conta); o último da página desce até a última
  * linha do corpo mais uma folga. Nunca mais do que `MAX_STRETCH` da altura da página.
  */
-export function stretchRegions(drafts: readonly DraftItem[], pages: readonly PageModel[]): DraftItem[] {
+export function stretchRegions(drafts: readonly DraftItem[], pages: readonly PageModel[], kinds: ReadonlySet<string> = STRETCHED): DraftItem[] {
   const byNumber = new Map(pages.map((page) => [page.pageNumber, page]));
   const all = drafts.flatMap((draft) => draft.regions.map((region) => ({ draft, region })));
   return drafts.map((draft) => {
-    if (!STRETCHED.has(draft.kind)) return draft;
+    if (!kinds.has(draft.kind)) return draft;
     const regions = draft.regions.map((region): ProposedRegion => {
       const { x, y, width, height } = region.box;
       const bottom = y + height;

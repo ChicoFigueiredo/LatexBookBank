@@ -36,6 +36,7 @@ import { createFigurePass } from "@modules/scan/application/figure-pass";
 import { createMathPass } from "@modules/scan/application/math-recognition";
 import { anpecAnswerMath } from "@modules/scan/domain/profiles/anpec-respostas-latex";
 import { lettersOfMarks, lettersOfResolution } from "@modules/scan/domain/profiles/book-anpec-estatistica-v1";
+import { toledoAnswers } from "@modules/scan/domain/profiles/toledo-answers";
 import { reviewScan } from "@modules/scan/application/review-scan";
 import { runScan } from "@modules/scan/application/run-scan";
 import { startScan } from "@modules/scan/application/start-scan";
@@ -87,6 +88,14 @@ const BOOKS: Readonly<Record<string, Book>> = {
     answers: { profile: "book-anpec-macro-respostas-v1", pages: [1, 440] },
     label: "Questões ANPEC: MacroEconomia",
   },
+  // Toledo e Ovalle, Estatística Básica (2ª ed., Atlas, escaneada com OCR sem acentos): a camada dá a estrutura, a visão lê todo o texto.
+  // As respostas e resoluções do fim de cada capítulo estão nas páginas de respostas (o perfil acha as páginas no livro todo).
+  toledo: {
+    publicationId: "b28c7fed-d2c4-4290-9479-f145e357350f",
+    profile: "book-toledo-estatistica-v1",
+    answers: { profile: "book-toledo-estatistica-respostas-v1", pages: [1, 459] },
+    label: "Toledo e Ovalle: Estatística Básica",
+  },
 };
 
 // ─── Argumentos ─────────────────────────────────────────────────────────────
@@ -106,7 +115,7 @@ const COUNT_ONLY = flag("contar");
 /** `--tolerar-faltas`: sem `--ia`, a leitura que o cache não tem deixa o item sem leitura (como o erro da IA deixa), em vez de parar a varredura. */
 const TOLERATE_MISSING = flag("tolerar-faltas");
 const APPLY = flag("aplicar");
-const CACHE_DIR = option("cache") ?? (BOOK === "anpec5" ? "/mnt/bak/LatexBookBank/ensaios/anpec-estatistica5-cache" : BOOK === "anpecmacro" ? "/mnt/bak/LatexBookBank/ensaios/anpec-macro-cache" : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
+const CACHE_DIR = option("cache") ?? (BOOK === "anpec5" ? "/mnt/bak/LatexBookBank/ensaios/anpec-estatistica5-cache" : BOOK === "anpecmacro" ? "/mnt/bak/LatexBookBank/ensaios/anpec-macro-cache" : BOOK === "toledo" ? "/mnt/bak/LatexBookBank/ensaios/toledo-cache" : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
 const OUT = option("saida");
 const ANSWERS = flag("respostas");
 const NO_VISION = flag("sem-visao");
@@ -236,7 +245,17 @@ const recognizer: MathRecognitionProvider =
           return { ...result, latex: ANSWERS ? lettersOfResolution(BOOK === "anpec5" ? anpecAnswerMath(result.latex) : result.latex) : lettersOfMarks(result.latex, false) };
         },
       }
-    : cached;
+    : BOOK === "toledo" && ANSWERS
+      ? {
+          id: cached.id,
+          // A página de respostas volta no formato do bloco (`Exercícios <grupo>` e `<número>. <texto>`); o grupo vem do prompt da página.
+          recognize: async (request) => {
+            const result = await cached.recognize(request);
+            const group = /a lista é a `([^`]+)`/.exec(request.prompt ?? "")?.[1] ?? "auto";
+            return { ...result, latex: toledoAnswers(result.latex, group) };
+          },
+        }
+      : cached;
 
 // ─── 2. Capturar ────────────────────────────────────────────────────────────
 

@@ -61,6 +61,7 @@ import { bookEdoNagleRespostasV1 } from "./book-edo-nagle-respostas-v1";
 import { bookEdoReginaldoV1 } from "./book-edo-reginaldo-v1";
 import { bookEdoReginaldoRespostasV1 } from "./book-edo-reginaldo-respostas-v1";
 import { bookBronsonEdoV1 } from "./book-bronson-edo-v1";
+import { bookToledoEstatisticaRespostasV1, bookToledoEstatisticaV1 } from "./book-toledo-estatistica-v1";
 import { bookAlglinAxlerV1 } from "./book-alglin-axler-v1";
 import { bookAlglinFriedbergRespostasV1 } from "./book-alglin-friedberg-respostas-v1";
 import { bookAlglinMeyerV1 } from "./book-alglin-meyer-v1";
@@ -184,6 +185,8 @@ registerCaptureProfile(bookEdoMedeirosV1);
 registerCaptureProfile(bookEdoMottaV1);
 registerCaptureProfile(bookEdoMottaRespostasV1);
 registerCaptureProfile(bookEdoPatriciaRespostasV1);
+registerCaptureProfile(bookToledoEstatisticaV1);
+registerCaptureProfile(bookToledoEstatisticaRespostasV1);
 registerCaptureProfile(examV1);
 registerCaptureProfile(examEnemV1);
 
