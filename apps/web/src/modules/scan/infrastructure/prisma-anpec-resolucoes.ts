@@ -54,7 +54,7 @@ export async function removeCopiedSolutionAnchors(tx: Tx, nodeId: string): Promi
  */
 export async function reuseBookFigures(
   tx: Tx,
-  input: { readonly workspaceId: string; readonly questionId: string; readonly figures: ResolutionPlan["figures"] },
+  input: { readonly workspaceId: string; /** A publicação que recebe o texto (a prova): a referência passa a ser dela. */ readonly publicationId: string; readonly questionId: string; readonly figures: ResolutionPlan["figures"] },
 ): Promise<string[]> {
   const missing: string[] = [];
   for (const figure of input.figures) {
@@ -75,7 +75,7 @@ export async function reuseBookFigures(
     await tx.asset.create({
       data: {
         workspaceId: input.workspaceId,
-        publicationId: figure.publicacaoId,
+        publicationId: input.publicationId,
         questionId: input.questionId,
         kind: source.kind,
         storageKey: source.storageKey,

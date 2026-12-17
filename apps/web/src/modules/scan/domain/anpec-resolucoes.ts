@@ -14,6 +14,7 @@
  * item leva `resolucao-revisar` (a cópia entra assim mesmo, como diz o ADR).
  */
 import { escapeLatexText } from "@modules/latex/domain/latex-escape";
+import { latexProblem } from "./latex-guard";
 
 /** A tag das questões que receberam resolução copiada de livro (a mesma da aprovação cruzada, ADR 0013). */
 export const COPIED_RESOLUTION_TAG = "resolucao-do-livro";
@@ -83,6 +84,8 @@ export interface ResolutionPlan {
   readonly figures: readonly { readonly name: string; readonly publicacaoId: string }[];
   /** Por que o item foi à revisão (para o relatório). */
   readonly reviewReasons: readonly string[];
+  /** Os trechos do livro que NÃO foram copiados porque o LaTeX deles não compilaria, com o motivo. */
+  readonly rejected: readonly { readonly origem: string; readonly livro: string; readonly motivo: string }[];
 }
 
 export function groupByChave(resolucoes: Resolucoes | null): ReadonlyMap<string, readonly EntradaResolucao[]> {
@@ -186,6 +189,52 @@ export function bookVerdict(entradas: readonly EntradaResolucao[]): { readonly v
 
 const UNREADABLE_SYMBOL = /\\fbox\{\?\}/;
 
+/** Os caracteres além do Latin-1 que o pdflatex do projeto aceita no texto (a lista da trava de LaTeX). */
+const ACCEPTED_BEYOND_LATIN1 = new Set([..."–—‘’“”…•′″°ºª·«»"]);
+const ALIGNMENT_ENVIRONMENTS = new Set(["tabular", "tabular*", "tabularx", "array", "matrix", "pmatrix", "bmatrix", "vmatrix", "Bmatrix", "Vmatrix", "cases", "align", "align*", "aligned", "alignedat", "split", "eqnarray", "eqnarray*", "gather", "gathered", "multline", "smallmatrix"]);
+
+/** O grupo `{…}` que começa em `at` (depois de espaços): o índice logo depois dele, ou -1 se não há. */
+function groupEnd(text: string, at: number): number {
+  let i = at;
+  while (i < text.length && /\s/.test(text[i]!)) i++;
+  if (text[i] !== "{") return -1;
+  let depth = 0;
+  for (; i < text.length; i++) {
+    if (text[i] === "\\") i++;
+    else if (text[i] === "{") depth++;
+    else if (text[i] === "}" && --depth === 0) return i + 1;
+  }
+  return -1;
+}
+
+/**
+ * Por que o texto de um livro NÃO pode ser copiado como está: a leitura do livro às vezes deixa LaTeX que não compila (letra
+ * grega solta no texto, `&` fora de tabela, `\frac` sem o segundo argumento, `$` sem fechar). Copiar assim derrubaria a
+ * compilação da prova; o trecho vai para a lista de rejeitados, e o item para `resolucao-revisar`. `null` = pode copiar.
+ */
+export function copyProblem(latex: string): string | null {
+  const guard = latexProblem(latex);
+  if (guard !== null) return guard;
+  for (const char of latex) {
+    const code = char.codePointAt(0)!;
+    if (code > 0xff && !ACCEPTED_BEYOND_LATIN1.has(char)) return `caractere solto no texto: ${char} (U+${code.toString(16).toUpperCase().padStart(4, "0")})`;
+  }
+  const bare = latex.replace(/\\[\\$%&#_{}]/g, "  ");
+  for (const match of bare.matchAll(/\\d?frac(?![a-zA-Z])/g)) {
+    const first = groupEnd(bare, match.index! + match[0].length);
+    if (first < 0 || groupEnd(bare, first) < 0) return "\\frac sem os dois argumentos";
+  }
+  const stack: string[] = [];
+  const tokens = [...bare.matchAll(/\\(begin|end)\{([A-Za-z*]+)\}|&/g)];
+  for (const token of tokens) {
+    if (token[0] === "&") {
+      if (!stack.some((name) => ALIGNMENT_ENVIRONMENTS.has(name))) return "& fora de tabela ou ambiente alinhado";
+    } else if (token[1] === "begin") stack.push(token[2]!);
+    else stack.pop();
+  }
+  return null;
+}
+
 export interface ResolutionTarget {
   /** O nó é um item (0)–(4) de questão V/F: só ele tem veredito e pode receber a Resposta do livro. */
   readonly isItem: boolean;
@@ -196,10 +245,24 @@ export interface ResolutionTarget {
 }
 
 /** O que um nó da prova recebe, dadas as entradas do livro para a chave dele. Sem entrada, o plano é vazio. */
-export function planResolution(entradas: readonly EntradaResolucao[], target: ResolutionTarget): ResolutionPlan {
-  if (entradas.length === 0) {
-    return { blocks: [], solutionLatex: "", tags: [], bookAnswer: null, anchors: [], figures: [], reviewReasons: [] };
+export function planResolution(all: readonly EntradaResolucao[], target: ResolutionTarget): ResolutionPlan {
+  const rejected: { origem: string; livro: string; motivo: string }[] = [];
+  const copiable: EntradaResolucao[] = [];
+  for (const entrada of all) {
+    const problem = copyProblem(entrada.latex);
+    if (problem === null) copiable.push(entrada);
+    else rejected.push({ origem: entrada.origem, livro: entrada.livro, motivo: problem });
   }
+  if (all.length === 0) {
+    return { blocks: [], solutionLatex: "", tags: [], bookAnswer: null, anchors: [], figures: [], reviewReasons: [], rejected: [] };
+  }
+  if (copiable.length === 0) {
+    return {
+      blocks: [], solutionLatex: "", tags: [COPIED_REVIEW_TAG], bookAnswer: null, anchors: [], figures: [],
+      reviewReasons: rejected.map((r) => `trecho do livro ${r.livro} não copiado (${r.motivo})`), rejected,
+    };
+  }
+  const entradas = copiable;
   const perBook = new Map<string, number>();
   const blocks = entradas.map((entrada) => {
     const position = (perBook.get(entrada.livro) ?? 0) + 1;
@@ -226,6 +289,7 @@ export function planResolution(entradas: readonly EntradaResolucao[], target: Re
     }
   }
   if (entradas.some((entrada) => UNREADABLE_SYMBOL.test(entrada.latex))) reviewReasons.push("o texto do livro tem símbolo ilegível (\\fbox{?})");
+  for (const r of rejected) reviewReasons.push(`trecho do livro ${r.livro} não copiado (${r.motivo})`);
   if (reviewReasons.length > 0) tags.push(COPIED_REVIEW_TAG);
 
   const seen = new Set<string>();
@@ -239,7 +303,7 @@ export function planResolution(entradas: readonly EntradaResolucao[], target: Re
   const figures = entradas
     .flatMap((entrada) => figureNamesIn(entrada.latex).map((name) => ({ name, publicacaoId: entrada.publicacaoId })))
     .filter((figure) => (figureSeen.has(`${figure.publicacaoId}:${figure.name}`) ? false : (figureSeen.add(`${figure.publicacaoId}:${figure.name}`), true)));
-  return { blocks, solutionLatex: mergeCopiedSolution("", blocks), tags, bookAnswer, anchors, figures, reviewReasons };
+  return { blocks, solutionLatex: mergeCopiedSolution("", blocks), tags, bookAnswer, anchors, figures, reviewReasons, rejected };
 }
 
 /** As chaves do JSON que não existem na transcrição (a prova foi renumerada depois do gerador): ninguém as recebe. */

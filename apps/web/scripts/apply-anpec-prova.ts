@@ -276,7 +276,7 @@ const summary = await prisma.$transaction(
       if (inserted.questionId) questions++;
       if (inserted.questionId && node.resolution.blocks.length > 0) {
         resolutions++;
-        missingFigures.push(...(await reuseBookFigures(tx, { workspaceId: publication.workspaceId, questionId: inserted.questionId, figures: node.resolution.figures })));
+        missingFigures.push(...(await reuseBookFigures(tx, { workspaceId: publication.workspaceId, publicationId: publication.id, questionId: inserted.questionId, figures: node.resolution.figures })));
       }
       // O recorte passa a ser da questão: é por `questionId` que o render dela acha o arquivo.
       if (inserted.questionId) {

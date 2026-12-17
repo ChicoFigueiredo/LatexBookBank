@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { planAnpecProva, type Transcricao } from "@modules/scan/domain/anpec-prova-plan";
 import {
   bookVerdict,
+  copyProblem,
   copiedBlock,
   creditLine,
   figureNamesIn,
@@ -156,6 +157,34 @@ describe("planResolution: o gabarito prevalece, o livro só preenche o vazio", (
     expect(plan.anchors.map((a) => a.pagina)).toEqual([35, 36]);
     expect(plan.figures).toEqual([{ name: "figura-p309-62773fe5.pdf", publicacaoId: "pub-do-livro" }]);
     expect(figureNamesIn("\\includegraphics{a.png} \\includegraphics[x=1]{a.png}")).toEqual(["a.png"]);
+  });
+});
+
+describe("copyProblem: o que o livro leu mas o pdflatex não compilaria não é copiado", () => {
+  it("aceita o texto normal, a tabela com & e a matemática", () => {
+    expect(copyProblem("Falso. Veja $\\frac{a}{b}$ e \\begin{tabular}{cc} a & b \\\\ \\end{tabular}.")).toBeNull();
+    expect(copyProblem("R\\$ 5{,}00 e 10\\% \\& cia.")).toBeNull();
+  });
+
+  it.each([
+    ["letra grega solta", "Note que NX(ε,Y)", "caractere solto"],
+    ["& fora de tabela", "4 & 4 & 8 \\\\", "& fora de tabela"],
+    ["\\frac sem o segundo argumento", "$R = \\frac{\\sum_{i}(y_{i})^{2}}$", "frac"],
+    ["$ sem fechar", "Falso. $x = 2", "$"],
+  ])("recusa %s", (_name, latex, part) => {
+    expect(copyProblem(latex)).toContain(part);
+  });
+
+  it("o trecho recusado não entra na Resolução; o item vai à revisão com o motivo", () => {
+    const plan = planResolution([entrada("k", { latex: "Falso. NX(ε,Y)" }), entrada("k", { livro: "2684", latex: "Falso. Texto bom." })], { isItem: true, acceptsBookAnswer: true, answer: "F" });
+    expect(plan.solutionLatex).toContain("Texto bom.");
+    expect(plan.solutionLatex).not.toContain("ε");
+    expect(plan.tags).toContain("resolucao-revisar");
+    expect(plan.rejected).toHaveLength(1);
+    const only = planResolution([entrada("k", { latex: "Falso. NX(ε,Y)" })], { isItem: true, acceptsBookAnswer: true, answer: "" });
+    expect(only.blocks).toEqual([]);
+    expect(only.tags).toEqual(["resolucao-revisar"]);
+    expect(only.bookAnswer).toBeNull();
   });
 });
 

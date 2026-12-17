@@ -85,6 +85,7 @@ log(`${nodes.length} questões ANPEC ${ANO} na publicação "${publication.title
 
 const stats = { comResolucao: 0, itens: 0, pais: 0, respostasDoLivro: 0, revisar: 0, semMudanca: 0, figurasFaltando: [] as string[] };
 const reviews: string[] = [];
+const rejected: string[] = [];
 
 type Prepared = { node: (typeof nodes)[number]; chave: string; plan: ReturnType<typeof planResolution>; hadBookAnswer: boolean };
 const prepared: Prepared[] = [];
@@ -100,6 +101,7 @@ for (const node of nodes) {
   prepared.push({ node, chave, plan: planResolution(byChave.get(chave) ?? [], { ...kind, answer }), hadBookAnswer });
 }
 for (const { chave, plan } of prepared) {
+  for (const r of plan.rejected) rejected.push(`${chave}: livro ${r.livro} (${r.origem}): ${r.motivo}`);
   if (plan.blocks.length === 0) continue;
   stats.comResolucao++;
   if (chave.split(":").length === 5) stats.itens++;
@@ -110,7 +112,8 @@ for (const { chave, plan } of prepared) {
     reviews.push(`${chave}: ${plan.reviewReasons.join("; ")}`);
   }
 }
-log("plano:", JSON.stringify({ ...stats, figurasFaltando: undefined }));
+log("plano:", JSON.stringify({ ...stats, figurasFaltando: undefined, trechosRejeitados: rejected.length }));
+if (rejected.length > 0) console.log(`Trechos NÃO copiados (LaTeX que não compilaria) (${rejected.length}):\n${rejected.join("\n")}`);
 if (COUNT_ONLY) process.exit(0);
 
 await prisma.$transaction(
@@ -126,7 +129,9 @@ await prisma.$transaction(
     for (const { node, chave, plan, hadBookAnswer } of prepared) {
       const question = node.question!;
       const hadCopied = question.solutionLatex.includes("% [resolucao-copiada:") || question.tags.some((link) => link.tag.name === COPIED_RESOLUTION_TAG);
-      if (plan.blocks.length === 0 && !hadCopied) continue;
+      if (plan.blocks.length === 0 && !hadCopied && plan.reviewReasons.length === 0) continue;
+      // Só trechos rejeitados (LaTeX que não compilaria) e a tag de revisão já posta: nada a refazer.
+      if (plan.blocks.length === 0 && !hadCopied && question.tags.some((link) => link.tag.name === COPIED_REVIEW_TAG)) continue;
       const solution = mergeCopiedSolution(question.solutionLatex, plan.blocks);
       const answer = plan.bookAnswer ?? (hadBookAnswer ? "" : question.answerLatex);
       // Nada mudou desde a última rodada (texto, Resposta e tag): nem a revisão nem as âncoras se repetem.
@@ -168,7 +173,7 @@ await prisma.$transaction(
         .map((link) => ({ sourceAnchorId: link.sourceAnchorId, role: link.role as NodeAnchorLink["role"] }));
       await writeNodeAnchors(tx, node.id, planNodeAnchors([...links, ...added]));
 
-      stats.figurasFaltando.push(...(await reuseBookFigures(tx, { workspaceId: publication.workspaceId, questionId: question.id, figures: plan.figures })));
+      stats.figurasFaltando.push(...(await reuseBookFigures(tx, { workspaceId: publication.workspaceId, publicationId: publication.id, questionId: question.id, figures: plan.figures })));
     }
   },
   { timeout: 300_000, maxWait: 10_000 },
