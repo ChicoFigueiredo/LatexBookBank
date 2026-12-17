@@ -210,7 +210,7 @@ export async function recognizeItem(
         if (error instanceof BlankRegionError && textInside(chunk, lines, masks).trim() === "") return null;
         throw error;
       }
-      last = await recognizer.recognize({ image, mimeType: "image/png", mode: "mixed" });
+      last = await recognizer.recognize({ image, mimeType: "image/png", mode: "mixed", layerText: textInside(chunk, lines, masks) });
       return last.latex.trim();
     };
     for (const chunk of chunks) {
