@@ -115,8 +115,6 @@ export interface AnpecLayout {
    * (o LaTeX lido do recorte), que a aprovação protege dessa divisão (ADR 0025: a questão numérica não tem subquestões).
    */
   readonly numericThroughVision?: boolean;
-  /** O decodificador das fontes de símbolo do livro (padrão: `decodeAnpecText`, o das Questões de Estatística). */
-  readonly decodeSpanText?: SpanTextDecoder;
   /**
    * A linha que abre uma seção do capítulo (SECTION) além da "Revisão de Conceitos": o número da seção ("8.1") ou "D" para as "Questões
    * Discursivas" (Economia Brasileira), o título e quantas linhas seguintes são dele. A seção é irmã da anterior (a nova fecha a velha).
