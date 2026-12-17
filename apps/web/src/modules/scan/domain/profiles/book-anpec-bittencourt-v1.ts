@@ -51,7 +51,7 @@ const CHAPTERS: readonly { readonly number: string; readonly test: RegExp }[] = 
 
 const norm = (text: string): string => text.replace(/\s+/g, " ").trim();
 
-const chapterOpening = (line: DocLine, peek: (offset: number) => DocLine | undefined) => {
+const chapterOpening = (line: Pick<DocLine, "size" | "text" | "pageNumber">, peek: (offset: number) => Pick<DocLine, "size" | "text" | "pageNumber"> | undefined) => {
   if (line.size < 24) return null;
   const text = norm(line.text);
   const chapter = CHAPTERS.find((entry) => entry.test.test(text));
