@@ -10,7 +10,7 @@ import { isGeometriaBook, readingProblem, trimAnswer, trimInvention, type Readin
 import { contentReadingProblem, digitalLatexProblem, isDigitalBook, questionReadingProblem, unsupportedChar, withoutAxisLabels, withoutUnsupported } from "./digital-capture-guard";
 import { latexProblem, segmentProblem } from "./latex-guard";
 import { withoutInventedTail, withoutModelChatter } from "./recognition-drift";
-import { lettersFromItems, lettersOfMarks, withoutItemMark } from "./profiles/anpec-marcadores";
+import { itemizeLetterLists, lettersFromItems, lettersOfMarks, withoutItemMark } from "./profiles/anpec-marcadores";
 import { labelsOut } from "./profiles/book-schaum-v1";
 import { VISION_CLOSE, VISION_OPEN } from "./resolution-layout";
 import type { ScanItem } from "./scan-item";
@@ -1115,6 +1115,12 @@ export interface QuestionLatex {
  */
 const SOLUTION_MARKER = /^\s*(?:solu[çc][ãa]o|resolu[çc][ãa]o|solution)\s*:?\s*$/i;
 
+/** O LaTeX do item sem a letra do rótulo no começo (só a do próprio item: "a) …" no item a). */
+function withoutOwnLetter(latex: string | null, letter: string | null): string | null {
+  if (latex === null || letter === null || !/^[a-z]$/.test(letter)) return latex;
+  return latex.replace(new RegExp(`^\\s*(?:\\$\\s*\\(?${letter}\\)\\s*\\$|\\(?${letter}\\))\\s*`), "");
+}
+
 /**
  * Exercício ou questão: o enunciado, com os itens como `enumerate` de rótulo explícito
  * (`\item[a)]`, que compila sem pacote nenhum), e as alternativas separadas quando o tipo pede.
@@ -1157,7 +1163,12 @@ export function questionLatex(
   */
   const recognized = reviewedOrRecognized(item);
   // ANPEC 5ª ed.: a visão perdeu o "a)" dos itens; os ITEMs do perfil dizem onde cada um está.
-  const ready = recognized !== null && item.reviewedLatex === null && item.metadata["visionIsSource"] === 1 && item.metadata["itemsApart"] !== 1 ? lettersFromItems(recognized, items.map((child) => child.text)) : recognized;
+  const ready =
+    recognized !== null && item.reviewedLatex === null && item.metadata["visionIsSource"] === 1 && item.metadata["itemsApart"] !== 1
+      ? items.length === 0
+        ? itemizeLetterLists(recognized)
+        : lettersFromItems(recognized, items.map((child) => child.text))
+      : recognized;
   if (ready !== null) {
     const cortado = splitSolution(withoutOwnNumber(ready, item).split("\n"));
     let statement = cortado.statement;
@@ -1250,7 +1261,8 @@ export function questionLatex(
   if (items.length > 0 && !asAlternatives) {
     const entries = items.map((child) => {
       const label = child.originalLabel ?? `${child.number ?? ""})`;
-      const ready = reviewedOrRecognized(child);
+      // A leitura da visão do item abre com a letra que o `\item[a)]` já traz ("a) O saldo…"): ela não repete.
+      const ready = withoutOwnLetter(reviewedOrRecognized(child), child.number);
       const body =
         ready ?? escapeLatexText(joinLines(textOf(child).split("\n")).replace(ITEM_LABEL, ""));
       // ANPEC: o LaTeX do perfil do item abre com a própria letra ("a) …"): o rótulo do `\\item[a)]` já a diz.

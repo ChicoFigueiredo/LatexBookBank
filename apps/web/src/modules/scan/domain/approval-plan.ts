@@ -7,6 +7,7 @@ import { isQuestionType, type QuestionType } from "@modules/questions/domain/que
 import { optionsOf, pluginFor } from "@modules/questions/domain/question-type-plugin";
 import { marksOfDecision, type SubquestionMarks } from "@modules/questions/domain/subquestion-marks";
 import { resolveDoubtful } from "@modules/questions/domain/subquestion-arbitration";
+import { partialItemsSplit } from "./partial-items-split";
 import { decideSubquestions, type SplitInput, type SubquestionDecision } from "@modules/questions/domain/subquestion-split";
 
 import {
@@ -543,7 +544,19 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
       solutionLatex: latex.solutionLatex,
       options: latex.options.map((statementLatex) => ({ statementLatex, isCorrect: false })),
     };
-    const byText = decideSubquestions(splitInput);
+    const decided = decideSubquestions(splitInput);
+    // ANPEC (ADR 0025): as letras dos ITENS do scan (⓪ a ④ lidos do PDF) dizem onde cada subquestão abre. O pedaço de questão com "c)" e "e)", o "d)" só,
+    // o enunciado com lista própria ou com um "a)" perdido não são lista que o divisor reconheça; e a lista que a visão leu com um item a menos ou a mais
+    // (duas linhas coladas) não casa com os itens: vai à revisão, e não ganha subquestão com a letra trocada.
+    const itemLetters = children.filter((child) => child.kind === "ITEM" && child.reviewState !== "REJECTED").flatMap((child) => letterOfItem(child) ?? []);
+    const fromVision = type === "DISCURSIVE" && source.metadata["visionIsSource"] === 1 && itemLetters.length > 0;
+    const partsLetters = decided.kind === "split" ? decided.parts.map((part) => letterOfLabel(part.originalLabel) ?? "?").sort().join("") : "";
+    const matchesItems = decided.kind === "split" && partsLetters === [...new Set(itemLetters)].sort().join("");
+    const byText: SubquestionDecision =
+      fromVision && !matchesItems
+        ? (partialItemsSplit(splitInput, itemLetters) ??
+          (decided.kind === "split" ? { kind: "doubtful", reason: `o enunciado lido tem as subquestões ${partsLetters.split("").join(", ")} e o PDF tem os itens ${[...new Set(itemLetters)].sort().join(", ")}` } : decided))
+        : decided;
     /*
       O veredito da IA de visão, quando a passada de estrutura já olhou esta lista (ADR 0012).
 

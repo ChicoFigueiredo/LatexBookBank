@@ -3,7 +3,7 @@
  *
  *   DATABASE_URL=file:<banco> STORAGE_ROOT=<pasta> AI_BASE_URL=… AI_VISION_MODEL=… \
  *   bun --conditions=react-server run scripts/apply-estat-morettin-salsa-anpec.ts --livro morettin|salsa|anpec|anpec5 [--respostas]
- *     [--etapa capturar|aprovar|tudo] [--paginas A-B] [--sem-visao | --ia | --contar] [--paralelo N] [--aplicar] [--cache <pasta>] [--saida <json>]
+ *     [--etapa capturar|aprovar|tudo] [--paginas A-B] [--sem-visao | --ia | --contar] [--nova] [--paralelo N] [--aplicar] [--cache <pasta>] [--saida <json>]
  *
  * As publicações (PDF digital já importado do Calibre) existem no banco; o script não importa nada:
  *
@@ -30,11 +30,11 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 
 import { aiProvider, storage as storageProvider } from "@infrastructure/composition";
-import { prisma } from "@infrastructure/database/sqlite/client";
 import { VisionMathRecognizer } from "@modules/recognition/infrastructure/vision-math-recognizer";
 import { approveScan } from "@modules/scan/application/approve-scan";
 import { createFigurePass } from "@modules/scan/application/figure-pass";
 import { createMathPass } from "@modules/scan/application/math-recognition";
+import { anpecAnswerMath } from "@modules/scan/domain/profiles/anpec-respostas-latex";
 import { lettersOfMarks, lettersOfResolution } from "@modules/scan/domain/profiles/book-anpec-estatistica-v1";
 import { reviewScan } from "@modules/scan/application/review-scan";
 import { runScan } from "@modules/scan/application/run-scan";
@@ -86,6 +86,14 @@ const BOOKS: Readonly<Record<string, Book>> = {
     answers: { profile: "book-anpec-matematica-5ed-respostas-v1", pages: [1, 334] },
     label: "Questões ANPEC: Matemática 2006-2015 (5ª ed.)",
   },
+  // Questões ANPEC: MacroEconomia (2ª ed., 2012, Elsevier, 440 páginas, 482 x 680 pt): a diagramação da 2ª ed. de Estatística, com a conta em
+  // texto de fontes sem Unicode (`anpec-macro-symbols.ts`) e os gráficos como figura. O Gabarito e o Material complementar vêm depois do texto.
+  anpecmacro: {
+    publicationId: "741cdf3a-ea22-4210-b8f1-135b7548379d",
+    profile: "book-anpec-macro-v1",
+    answers: { profile: "book-anpec-macro-respostas-v1", pages: [1, 440] },
+    label: "Questões ANPEC: MacroEconomia",
+  },
 };
 
 // ─── Argumentos ─────────────────────────────────────────────────────────────
@@ -102,10 +110,18 @@ const STAGE = option("etapa") ?? "tudo";
 const ALLOW_AI = flag("ia");
 /** `--contar`: só conta as leituras que o cache não tem com o código de agora (use com `--etapa capturar`; não aprove). */
 const COUNT_ONLY = flag("contar");
+/** `--tolerar-faltas`: sem `--ia`, a leitura que o cache não tem deixa o item sem leitura (como o erro da IA deixa), em vez de parar a varredura. */
+const TOLERATE_MISSING = flag("tolerar-faltas");
 const APPLY = flag("aplicar");
 const CACHE_DIR =
   option("cache") ??
-  (BOOK === "anpec5" ? "/mnt/bak/LatexBookBank/ensaios/anpec-estatistica5-cache" : BOOK === "mat" ? "/mnt/bak/LatexBookBank/ensaios/anpec-matematica-cache" : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
+  (BOOK === "anpec5"
+    ? "/mnt/bak/LatexBookBank/ensaios/anpec-estatistica5-cache"
+    : BOOK === "mat"
+      ? "/mnt/bak/LatexBookBank/ensaios/anpec-matematica-cache"
+      : BOOK === "anpecmacro"
+        ? "/mnt/bak/LatexBookBank/ensaios/anpec-macro-cache"
+        : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
 const OUT = option("saida");
 const ANSWERS = flag("respostas");
 const NO_VISION = flag("sem-visao");
@@ -182,6 +198,10 @@ function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitio
         // Ensaio do cache: conta o que não casa com o código de agora, sem IA e sem aprovar leitura inventada.
         return { latex: "", confidence: null, alternatives: [], providerId: "cache", model: "contagem", durationMs: 0 };
       }
+      if (!ALLOW_AI && TOLERATE_MISSING) {
+        log(`leitura fora do cache (${key.slice(0, 12)}): o item fica sem leitura (--tolerar-faltas)`);
+        throw new MathRecognitionError("leitura fora do cache", "cache");
+      }
       if (!ALLOW_AI || inner === null) {
         throw new Error(`leitura fora do cache (${key.slice(0, 12)}) e a IA não foi liberada (--ia): nada foi aprovado`);
       }
@@ -230,7 +250,7 @@ const recognizer: MathRecognitionProvider =
         id: cached.id,
         recognize: async (request) => {
           const result = await cached.recognize(request);
-          return { ...result, latex: ANSWERS ? lettersOfResolution(result.latex) : lettersOfMarks(result.latex, false) };
+          return { ...result, latex: ANSWERS ? lettersOfResolution(BOOK === "anpec5" ? anpecAnswerMath(result.latex) : result.latex) : lettersOfMarks(result.latex, false) };
         },
       }
     : cached;
@@ -261,6 +281,7 @@ async function capture(book: Book): Promise<string> {
       publicationId,
       profileId: ANSWERS ? book.answers!.profile : book.profile,
       recognizeMath: NO_VISION ? "never" : "auto",
+      ...(flag("nova") ? { forceNew: true } : {}),
       ...(pagesOf(book) ? { pageFrom: pagesOf(book)![0], pageTo: pagesOf(book)![1] } : {}),
     },
   );

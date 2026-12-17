@@ -200,6 +200,7 @@ export function anpecLayout5ed(subject: string, slug: string, options: { readonl
     protectAll: true,
     reboxAfterHeading: true,
     ...(options.itemsApart === true ? { itemsApart: true } : {}),
+    answersAsSolution: true,
   };
 }
 
