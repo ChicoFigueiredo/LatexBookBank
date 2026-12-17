@@ -51,6 +51,11 @@ export interface SplitInput {
   readonly solutionLatex: string;
   /** As alternativas já registradas (múltipla escolha). Elas não mudam; só se procuram afirmações. */
   readonly options: readonly { readonly statementLatex: string; readonly isCorrect: boolean }[];
+  /**
+   * Os itens a) a e) são subquestões livres por construção (o perfil os pôs, um parágrafo cada, depois do enunciado comum: ANPEC, ADR
+   * 0025): só vale a letra que abre parágrafo ("(a + b)" no meio da frase não é item) e a lista nunca é tida por alternativas.
+   */
+  readonly freeItems?: boolean;
 }
 
 export interface SubquestionPart {
@@ -653,7 +658,7 @@ function decideDiscursive(input: SplitInput, prepared: PreparedText, markers: re
 
   // Sem resposta, a lista que parece de alternativas fica para a IA; as outras são discursivas
   // comuns — "Determine primitivas: a) … b) …" sem resposta é subquestão. O tamanho do item não decide.
-  if (!nonEmpty(input.answerLatex)) {
+  if (!nonEmpty(input.answerLatex) && input.freeItems !== true) {
     const outcome = statementOf(prepared, run, false);
     if (outcome.ok && looksMultipleChoice(outcome.statement.intro, outcome.statement.parts.map((part) => part.body))) {
       return { kind: "doubtful", reason: "lista a)–e) sem resposta, com cara de múltipla escolha" };
@@ -668,7 +673,8 @@ export function decideSubquestions(input: SplitInput): SubquestionDecision {
   const reading = isQuestionType(input.type) ? subquestionReadingOf(input.type) : undefined;
   if (reading === undefined || !nonEmpty(input.statementLatex)) return NONE;
   const prepared = prepare(input.statementLatex);
-  const markers = findMarkers(prepared);
+  const found = findMarkers(prepared);
+  const markers = input.freeItems === true ? found.filter((marker) => marker.kind !== "letter" || marker.lineStart) : found;
   return reading === "choice"
     ? decideMultipleChoice(input, prepared, markers)
     : decideDiscursive(input, prepared, markers);
