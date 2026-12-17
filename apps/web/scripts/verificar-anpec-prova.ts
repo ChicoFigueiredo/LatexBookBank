@@ -5,6 +5,10 @@
  *   DATABASE_URL=file:<banco> mise exec -- bun --conditions=react-server run scripts/verificar-anpec-prova.ts \
  *     --ano <AAAA> [--gabarito <gabarito.json>] [--saida <pasta>] [--publicacao <id>]
  *
+ * Resoluções copiadas dos livros (ADR 0025): entram no .tex, abaixo de cada item, para o pdflatex provar que compilam. Em ano sem
+ * gabarito, a Resposta só é aceita se vier com a tag `resposta-do-livro` (veredito do livro) e for V ou F; o `\fbox{?}` herdado
+ * de um livro não é problema da prova (o item leva `resolucao-revisar`): é contado à parte.
+ *
  * Só lê o banco. Sai com código 1 se algum item ficar sem Resposta, se a Resposta não bater com o gabarito, se faltar
  * subquestão ou se o LaTeX tiver `\fbox{?}`.
  */
@@ -52,6 +56,7 @@ const nodes = await prisma.documentNode.findMany({
       select: {
         statementLatex: true,
         answerLatex: true,
+        solutionLatex: true,
         boundToParent: true,
         year: true,
         board: true,
@@ -69,6 +74,16 @@ const cropAssets = await prisma.asset.findMany({
 const figureFiles = cropAssets.map((asset) => ({ asset, name: assetLatexName({ sha256: asset.sha256, mimeType: asset.mimeType, originalFilename: asset.originalFilename }) }));
 const children = (id: string | null) => nodes.filter((node) => node.parentId === id);
 const problems: string[] = [];
+const hasTag = (question: { tags: { tag: { name: string } }[] } | null, name: string) => question?.tags.some((link) => link.tag.name === name) ?? false;
+const isBookAnswer = (question: { answerLatex: string; tags: { tag: { name: string } }[] }) => hasTag(question, "resposta-do-livro") && (question.answerLatex === "V" || question.answerLatex === "F");
+const solutionStats = { comResolucao: 0, comSimboloIlegivel: 0, respostasDoLivro: 0 };
+/** A Resolução copiada, em pequeno, abaixo do item: compila junto com a prova. */
+const solutionBlock = (question: { solutionLatex: string }): string[] => {
+  if (question.solutionLatex.trim() === "") return [];
+  solutionStats.comResolucao++;
+  if (/\\fbox\{\?\}/.test(question.solutionLatex)) solutionStats.comSimboloIlegivel++;
+  return ["\\begin{quote}\\small", question.solutionLatex, "\\end{quote}"];
+};
 const rows: string[] = [];
 const slugOf = (title: string): string =>
   title
@@ -106,7 +121,7 @@ for (const chapter of children(null).filter((node) => node.kind === "CHAPTER")) 
       for (const item of items) {
         subs++;
         const answer = item.question!.answerLatex;
-        body.push(`\\item ${item.question!.statementLatex}${answer === "" ? "" : ` \\hfill\\textbf{[${answer}]}`}`);
+        body.push(`\\item ${item.question!.statementLatex}${answer === "" ? "" : ` \\hfill\\textbf{[${answer}]}`}`, ...solutionBlock(item.question!));
         if (item.question!.boundToParent) problems.push(`${node.question.nickname}: subquestão presa`);
         if (item.question!.board !== "ANPEC" || item.question!.year !== ANO) problems.push(`${item.question!.nickname}: banca/ano`);
         if (answer !== "") answered++;
@@ -119,12 +134,14 @@ for (const chapter of children(null).filter((node) => node.kind === "CHAPTER")) 
       if (node.question.answerLatex === "Anulado") annulled++;
       body.push(`\\hfill\\textbf{[Resposta: ${node.question.answerLatex}]}`);
     }
+    body.push(...solutionBlock(node.question));
     if (node.question.nickname !== `ANPEC:${ANO}:${gSlug}:${node.originalLabel}` && !inDiscursive) problems.push(`${gSlug} Q${node.originalLabel}: chave ${node.question.nickname}`);
     // Conferência com o gabarito
     if (SEM_GABARITO && !inDiscursive) {
-      if (node.question.answerLatex !== "") problems.push(`${gSlug} Q${node.originalLabel}: Resposta ${node.question.answerLatex} num ano sem gabarito`);
+      if (node.question.answerLatex !== "" && !isBookAnswer(node.question)) problems.push(`${gSlug} Q${node.originalLabel}: Resposta ${node.question.answerLatex} num ano sem gabarito`);
       items.forEach((item, index) => {
-        if (item.question!.answerLatex !== "") problems.push(`${gSlug} Q${node.originalLabel} (${index}): Resposta ${item.question!.answerLatex} num ano sem gabarito`);
+        if (item.question!.answerLatex !== "" && !isBookAnswer(item.question!)) problems.push(`${gSlug} Q${node.originalLabel} (${index}): Resposta ${item.question!.answerLatex} num ano sem gabarito`);
+        if (isBookAnswer(item.question!)) solutionStats.respostasDoLivro++;
         if (item.originalLabel !== `(${index})`) problems.push(`${gSlug} Q${node.originalLabel}: rótulo ${item.originalLabel}`);
       });
     } else if (gKey !== undefined && gKey !== null) {
@@ -154,7 +171,8 @@ for (const chapter of children(null).filter((node) => node.kind === "CHAPTER")) 
     ...pieces,
     `\\end{document}`,
   ].join("\n");
-  if (/\\fbox\{\?\}/.test(tex)) problems.push(`${slug}: \\fbox{?} no LaTeX`);
+  // o \fbox{?} que veio da Resolução de um livro é contado à parte; o da prova em si é problema
+  if (/\\fbox\{\?\}/.test(tex.replace(/\\begin\{quote\}\\small[\s\S]*?\\end\{quote\}/g, ""))) problems.push(`${slug}: \\fbox{?} no LaTeX`);
   for (const [, name] of tex.matchAll(/\\includegraphics(?:\[[^\]]*\])?\{([^}]+)\}/g)) {
     const figure = figureFiles.find((entry) => entry.name === name);
     if (!figure) {
@@ -167,5 +185,6 @@ for (const chapter of children(null).filter((node) => node.kind === "CHAPTER")) 
   rows.push(`${chapter.title}: ${questions} questões, ${subs} subquestões, ${numerics} sem filhas, ${answered} respostas, ${annulled} anuladas`);
 }
 console.log(rows.join("\n"));
+console.log(`Resoluções copiadas: ${solutionStats.comResolucao} nós com Resolução, ${solutionStats.comSimboloIlegivel} com \\fbox{?} herdado do livro, ${solutionStats.respostasDoLivro} Respostas do livro (ano sem gabarito)`);
 console.log(problems.length === 0 ? (SEM_GABARITO ? "CONFERÊNCIA OK: ano sem gabarito, todas as Respostas vazias" : "CONFERÊNCIA OK: todas as Respostas batem com o gabarito") : `PROBLEMAS (${problems.length}):\n${problems.join("\n")}`);
 process.exit(problems.length === 0 ? 0 : 1);

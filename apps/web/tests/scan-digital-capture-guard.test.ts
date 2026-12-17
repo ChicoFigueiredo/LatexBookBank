@@ -400,3 +400,58 @@ describe("a aprovação do livro digital", () => {
     expect(guarded.item.mathResult).toBeNull();
   });
 });
+
+describe("ANPEC: os itens lidos à parte viram o enumerate da questão", () => {
+  const stem = make("QUESTION", {
+    key: "QUESTION:2006.3",
+    parentKey: "G",
+    number: "3",
+    originalLabel: "Questão 3",
+    text: "Avalie as opções:",
+    needsMath: false,
+    metadata: { digitalGuard: 1, visionIsSource: 1, numberless: 1, itemsApart: 1 },
+  });
+  const part = (letter: string, text: string, read: string | null): ScanItem =>
+    make("ITEM", {
+      key: `QUESTION:2006.3.${letter}`,
+      parentKey: "QUESTION:2006.3",
+      number: letter,
+      originalLabel: `${letter})`,
+      text: `${letter}) ${text}`,
+      latex: `${letter}) ${text}`,
+      needsMath: read !== null,
+      mathResult: read === null ? null : vision(read),
+      metadata: { digitalGuard: 1, visionIsSource: 1, readApart: 1 },
+    });
+
+  it("a leitura do item perde o marcador do livro, e o enumerate traz uma letra só por item", () => {
+    const children = [
+      part("a", "Seja xt = 0,5xt–1 + 3. Então, .", "$\\circ$ Seja $x_t = 0{,}5x_{t-1} + 3$. Então, $\\lim_{t\\to\\infty} x_t = 6$."),
+      part("b", "Uma matriz A n×n é diagonalizável.", null),
+      part("c", "Calcule a integral.", "$\\odot \\int_0^1 x\\,dx = \\tfrac12$."),
+    ];
+    const latex = questionLatex(stem, children, false).statementLatex;
+    expect(latex).toBe(
+      [
+        "Avalie as opções:",
+        "\\begin{enumerate}",
+        "  \\item[a)] Seja $x_t = 0{,}5x_{t-1} + 3$. Então, $\\lim_{t\\to\\infty} x_t = 6$.",
+        "  \\item[b)] Uma matriz A n×n é diagonalizável.",
+        "  \\item[c)] $\\int_0^1 x\\,dx = \\tfrac12$.",
+        "\\end{enumerate}",
+      ].join("\n"),
+    );
+  });
+
+  it("o divisor de subquestões reparte o enumerate pelas letras (nada de itens no enunciado)", async () => {
+    await import("@modules/questions/domain/plugins");
+    const { decideSubquestions } = await import("@modules/questions/domain/subquestion-split");
+    const children = [part("a", "Primeiro item.", null), part("b", "Segundo item.", null), part("c", "Terceiro item.", null)];
+    const statementLatex = questionLatex(stem, children, false).statementLatex;
+    const decision = decideSubquestions({ type: "DISCURSIVE", statementLatex, answerLatex: "", solutionLatex: "", options: [] });
+    expect(decision.kind).toBe("split");
+    if (decision.kind !== "split") return;
+    expect(decision.parts.map((p) => p.originalLabel)).toEqual(["a)", "b)", "c)"]);
+    expect(decision.statementLatex).not.toMatch(/\\item|Primeiro item/);
+  });
+});

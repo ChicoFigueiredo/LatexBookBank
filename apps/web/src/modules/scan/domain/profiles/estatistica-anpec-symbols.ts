@@ -65,6 +65,10 @@ export const decodeAnpecText: SpanTextDecoder = (fontName, text) => {
     if (mark !== undefined) {
       out += `${mark} `;
       changed = true;
+    } else if (char === "ƒ") {
+      // O "f" itálico de função, que a fonte do livro de Matemática põe no florim (U+0192): o `pdflatex` não o conhece (viraria `\fbox{?}`).
+      out += "f";
+      changed = true;
     } else out += char;
   }
   return changed ? out : null;

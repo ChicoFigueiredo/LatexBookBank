@@ -224,3 +224,24 @@ function listBeforeItems(paragraphs: readonly string[], firstItem: number): stri
   flush();
   return out;
 }
+
+/**
+ * O corpo do item (ANPEC, `itemsApart`) sem o marcador que abre a leitura: o círculo do livro como a visão o escreve (`$\circ$`, `\odot`,
+ * `\textcircled{1}`, o glifo ⓪ a ④) ou a letra/o número que a camada pôs ("a) ", "(0) "). O marcador que a visão pôs **dentro** da conta
+ * (`$\odot \int x$`, `$a) x$`) sai e deixa a conta aberta (`$\int x$`).
+ */
+const LEADING_ITEM_MARK =
+  /^\s*(?:(\$?\\(?:odot|bigcirc|circledcirc|circ|ominus|oplus|otimes|Circle)\$?)|(\$?\\(?:textcircled|mathcircled)\{(?:\\scriptsize\s*)?[0-4]\}\$?)|([◎⊙○◯Ⓞ⓪①②③④])|(\$?)\s*(?:\(?[a-e]\)|\([0-4]\)))[ \t]*/u;
+
+export function withoutItemMark(latex: string): string {
+  let body = latex;
+  for (let pass = 0; pass < 2; pass += 1) {
+    const mark = LEADING_ITEM_MARK.exec(body);
+    if (mark === null) break;
+    // O `$` que abre e não fecha dentro do marcador é o da conta que vem depois: fica aberto.
+    const opening = mark[1] ?? mark[2] ?? mark[4];
+    const keepsMath = opening !== undefined && opening.startsWith("$") && !(mark[1] ?? mark[2] ?? "").endsWith("$") ? "$" : "";
+    body = `${keepsMath}${body.slice(mark[0].length)}`;
+  }
+  return body.trim();
+}

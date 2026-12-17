@@ -74,6 +74,12 @@ describe("as resoluções", () => {
     }
   });
 
+  it("o texto do livro é Resolução, e não Resposta (ADR 0025): `answerField: solution`", () => {
+    // A Resposta vem só do gabarito oficial; sem a marca a aprovação gravava a resolução do livro em `answerLatex`.
+    expect(proposal.length).toBeGreaterThan(0);
+    expect(proposal.every((item) => item.metadata["answerField"] === "solution")).toBe(true);
+  });
+
   it("o \"(0) Falso.\" vira o \"a)\" da questão, para a aprovação repartir pelas letras", () => {
     expect(lettersOfResolution("(0) Falso. Porque sim.\n\n(1) Verdadeiro.\n(2) Anulada.")).toBe("a) Falso. Porque sim.\n\nb) Verdadeiro.\n\nc) Anulada.");
     expect(lettersOfResolution("O item (4) está resolvido no capítulo anterior.")).toBe("O item (4) está resolvido no capítulo anterior.");
