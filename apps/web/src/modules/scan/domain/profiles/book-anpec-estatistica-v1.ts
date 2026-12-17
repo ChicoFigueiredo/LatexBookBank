@@ -480,7 +480,7 @@ export const LAYOUT_2ED: AnpecLayout = {
   description:
     'As provas da ANPEC com a teoria e a resolução de cada questão (Moura e Souza, Elsevier), em PDF digital: o capítulo, a "Revisão de Conceitos", a prova do ano, a questão numerada e cada item (⓪ a ④), que vira subquestão. A resolução é lida pela varredura de respostas.',
   answersDescription:
-    'A "Resolução:" de cada questão das provas da ANPEC: cada uma é lida pelo grupo "<ano>.<capítulo>" e pelo número da questão e gravada, na aprovação, como a Resposta da questão já aprovada (o item "(0) Falso." vira o "a)" da questão). Rode sobre as mesmas páginas do livro, na publicação do próprio livro.',
+    'A "Resolução:" de cada questão das provas da ANPEC: cada uma é lida pelo grupo "<ano>.<capítulo>" e pelo número da questão e gravada, na aprovação, como a Resolução da questão já aprovada (o item "(0) Falso." vira o "a)" da questão); a Resposta fica só com o gabarito oficial (ADR 0025). Rode sobre as mesmas páginas do livro, na publicação do próprio livro.',
   isBold: (line) => line.spans.some((span) => /Swiss721BT-Bol/i.test(span.fontName)),
   chapterOpening: (line, peek) => {
     const digit = line.spans.find((span) => span.size >= 60 && /^\d$/.test(span.text.trim()));
@@ -496,6 +496,8 @@ export const LAYOUT_2ED: AnpecLayout = {
   isOpeningLine: (line) => (line.size >= 60 && /^\d$/.test(line.text.trim())) || (line.size >= 22 && line.size <= 30 && line.spans.some((span) => /Swiss721BT-Bol/i.test(span.fontName))),
   zones: zonesOf,
   furniture: furnitureSpan2ed,
+  // ADR 0025: a Resposta vem só do gabarito oficial; o texto do livro é Resolução.
+  answersAsSolution: true,
 };
 
 const second = makeAnpecProfiles(LAYOUT_2ED);
