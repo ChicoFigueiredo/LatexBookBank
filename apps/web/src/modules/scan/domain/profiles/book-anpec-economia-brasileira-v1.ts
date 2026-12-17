@@ -1,5 +1,5 @@
 import type { CaptureProfile, DocumentZone } from "../capture-profile";
-import { makeLine, type PageModel, type TextLine, type TextSpan } from "../page";
+import { makeLine, type Graphic, type PageModel, type TextLine, type TextSpan } from "../page";
 import type { SpanTextDecoder } from "../symbol-fonts";
 import { makeAnpecProfiles, type AnpecLayout, type HeadingLine } from "./book-anpec-estatistica-v1";
 
@@ -114,6 +114,35 @@ function zonesEco(pages: readonly PageModel[]): DocumentZone[] {
 /** O que é marca d'água do conversor: a linha de asteriscos e o texto "ebook converter", no alto e embaixo da página. */
 const isWatermark = (span: TextSpan): boolean => /ebook[- ]converter/i.test(span.text) || /^\*{3,}$/.test(span.text.trim());
 
+const ORDINALS: Readonly<Record<string, string>> = { o: "º", a: "ª", os: "ºs", as: "ªs" };
+
+/**
+ * O "o" sobrescrito de "nº 70" e "1ª" vem como um trecho em corpo menor e acima da linha, e a geometria o toma por expoente: o item iria à visão por
+ * causa de "Instrução no 70". Ele vira o ordinal (º, ª) e se une ao trecho de antes ("n" ou o número), como no impresso.
+ */
+export function ordinalMarks(pages: readonly PageModel[]): readonly PageModel[] {
+  const isMark = (span: TextSpan, main: number): boolean => ORDINALS[span.text.trim()] !== undefined && span.size <= 0.85 * main;
+  return pages.map((page): PageModel => {
+    if (!page.lines.some((line) => line.spans.some((span) => isMark(span, line.size)))) return page;
+    const marks: TextSpan[] = [];
+    const lines = page.lines.map((line, index): TextLine => {
+      if (!line.spans.some((span) => isMark(span, line.size))) return line;
+      const spans: TextSpan[] = [];
+      for (const span of line.spans) {
+        const before = spans.at(-1);
+        if (before && isMark(span, line.size) && /[nN\d]$/.test(before.text)) {
+          spans[spans.length - 1] = { ...before, text: before.text + ORDINALS[span.text.trim()]!, x1: Math.max(before.x1, span.x1) };
+          marks.push(span);
+        } else spans.push(span);
+      }
+      return makeLine(page.pageNumber, index, spans, { x0: line.x0, y0: line.y0, x1: line.x1, y1: line.y1 });
+    });
+    // O º vem sublinhado no impresso: o traço de 5 pt sob ele não é "traço sobre a letra" (a geometria o leria como barra de fração).
+    const underline = (piece: Graphic): boolean => piece.kind === "drawing" && piece.y1 - piece.y0 < 1 && piece.x1 - piece.x0 <= 8 && marks.some((mark) => piece.x0 >= mark.x0 - 1 && piece.x1 <= mark.x1 + 1 && Math.abs(piece.y0 - mark.baseline) <= 4);
+    return { ...page, lines, graphics: page.graphics.filter((piece) => !underline(piece)), ...(page.pieces ? { pieces: page.pieces.filter((piece) => !underline(piece)) } : {}) };
+  });
+}
+
 const GLUED_RESOLUTION = /^(.*\S)\s+(Resolu[çc][ãa]o:)$/;
 
 /**
@@ -170,7 +199,7 @@ export const LAYOUT_ECO: AnpecLayout = {
   zones: zonesEco,
   furniture: isWatermark,
   decodeSpanText: decodeEcoText,
-  prepare: (pages) => splitGluedResolution(joinLigatureSpans(pages)),
+  prepare: (pages) => splitGluedResolution(ordinalMarks(joinLigatureSpans(pages))),
   reboxAfterHeading: true,
   answersAsSolution: true,
 };

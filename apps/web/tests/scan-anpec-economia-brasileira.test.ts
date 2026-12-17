@@ -11,7 +11,7 @@ import { buildProposal } from "@modules/scan/domain/structure";
  * `book-anpec-economia-brasileira-v1` e `book-anpec-economia-brasileira-respostas-v1`: *Questões ANPEC: Economia Brasileira* (1ª ed., 2014, Elsevier), PDF
  * que o Calibre converteu do ePub (marca d'água do conversor na camada). O fixture (`anpec-economia-brasileira.json`) traz as pp. 37 a 40 (abertura do Capítulo 1
  * e as questões 1, 3 e 2 de 2005), 58 a 60 (o "Resolução:" emendado ao item (4) e a discursiva de 2012), 315 a 317 (a abertura do Capítulo 8 e a seção 8.1),
- * 334 e 335 (as "Questões Discursivas" do 8.1, com a resolução compartilhada) e 369 e 370 (a seção 8.4, de título em duas linhas), pelo mesmo leitor do pdf.js.
+ * 334 e 335 (as "Questões Discursivas" do 8.1, com a resolução compartilhada) e 369 e 370 (a seção 8.4, de título em duas linhas) e 85, 88 a 90 (a abertura do Capítulo 3 e o "n" com o "o" sobrescrito de "Instrução nº 70"), pelo mesmo leitor do pdf.js.
  */
 const book = captureProfile("book-anpec-economia-brasileira-v1")!;
 const answers = captureProfile("book-anpec-economia-brasileira-respostas-v1")!;
@@ -106,5 +106,13 @@ describe("as resoluções", () => {
     expect(groupKeyOf("2005.7")).toBe("2005.7");
     expect(groupKeyOf("2005.7D")).toBe("2005.7D");
     expect(groupKeyOf(String(built[3]!.metadata["answerGroup"]))).toBe("2012.1D");
+  });
+});
+
+describe("o ordinal sobrescrito", () => {
+  it("'Instrução no 70' fica com o º no lugar do 'o' pequeno e não vai à visão", () => {
+    const items = buildProposal(pagesOf([85, 88, 89, 90]), book).items;
+    expect(items.find((item) => item.kind === "QUESTION" && /Sumoc, de 9 de outubro de 1953/.test(item.text))!.text).toMatch(/Instrução nº 70 da Sumoc/);
+    expect(items.filter((item) => item.needsMath).map((item) => item.text.slice(0, 90))).toEqual([]);
   });
 });
