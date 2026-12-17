@@ -48,11 +48,20 @@ interface Box {
 
 const overlaps = (a: Box, b: Box, gap: number): boolean => a.x0 - gap <= b.x1 && b.x0 - gap <= a.x1 && a.y0 - gap <= b.y1 && b.y0 - gap <= a.y1;
 
-export function inkFigureGraphics(pixels: PagePixels, page: { readonly width: number; readonly height: number }): Graphic[] {
+export interface InkOptions {
+  /** A fração da altura, no alto da página, em que nenhuma figura começa (o cabeçalho corrido). Padrão: `HEADER`. */
+  readonly header?: number;
+  /** O limiar de tinta (0–255, o cinza abaixo do qual o pixel é tinta). Padrão: `INK`. */
+  readonly ink?: number;
+}
+
+export function inkFigureGraphics(pixels: PagePixels, page: { readonly width: number; readonly height: number }, options: InkOptions = {}): Graphic[] {
+  const header = options.header ?? HEADER;
+  const inkLimit = options.ink ?? INK;
   const { width: pw, height: ph, data } = pixels;
   const mask = new Uint8Array(pw * ph);
   for (let i = 0, p = 0; p < mask.length; i += 4, p++) {
-    mask[p] = data[i]! * 0.3 + data[i + 1]! * 0.59 + data[i + 2]! * 0.11 < INK ? 1 : 0;
+    mask[p] = data[i]! * 0.3 + data[i + 1]! * 0.59 + data[i + 2]! * 0.11 < inkLimit ? 1 : 0;
   }
   const all = components(mask, pw, ph);
   const pt = pw / page.width; // pixels por ponto
@@ -64,7 +73,7 @@ export function inkFigureGraphics(pixels: PagePixels, page: { readonly width: nu
     return (short >= BIG_MIN && long >= BIG_MAX) || (long >= LONG_MIN && short >= LONG_HEIGHT);
   };
   const edge = (c: Component): boolean =>
-    c.x0 < pw * EDGE || c.x1 > pw * (1 - EDGE) || c.y0 < ph * HEADER || c.y1 > ph * (1 - EDGE * 1.5);
+    c.x0 < pw * EDGE || c.x1 > pw * (1 - EDGE) || c.y0 < ph * header || c.y1 > ph * (1 - EDGE * 1.5);
 
   // Moldura de texto ("Definição" com o fio sob o título, fórmula em caixa, linha de tabela): um retângulo fechado sem
   // reta vertical por dentro. A malha de pontos e a tabela de grade têm as retas dos dois sentidos, e ficam.

@@ -180,6 +180,17 @@ export function renderEstat(
         prev = span;
         continue;
       }
+      // O chapéu (β̂, Ŷ) e o til (μ̃) que a fonte de matemática põe depois da letra (U+0302, U+0303): o Stock e Watson os entrega como
+      // códigos soltos, decodificados em `estat-symbols-stock-watson.ts`.
+      if (text === "\u0302" || text === "\u0303") {
+        const before = pieces.at(-1);
+        const accent = text === "\u0302" ? "hat" : "tilde";
+        if (before && before.kind === "var" && !/^\\(?:hat|tilde|bar)/.test(before.math)) {
+          pieces[pieces.length - 1] = { ...before, plain: before.plain + text, math: `\\${accent}{${before.math}}` };
+        } else flag(`${accent === "hat" ? "chapéu" : "til"} sem a letra a que se cola`);
+        prev = span;
+        continue;
+      }
       // A barra da média (x̄) que a fonte de matemática põe depois da letra (U+0304) ou antes dela (U+0305, a fonte em negrito).
       if (text === "\u0304" || text === "\u0305") {
         const before = pieces.at(-1);

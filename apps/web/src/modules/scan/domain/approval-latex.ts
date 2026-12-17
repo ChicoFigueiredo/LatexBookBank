@@ -10,7 +10,7 @@ import { isGeometriaBook, readingProblem, trimAnswer, trimInvention, type Readin
 import { contentReadingProblem, digitalLatexProblem, isDigitalBook, questionReadingProblem, unsupportedChar, withoutAxisLabels, withoutUnsupported } from "./digital-capture-guard";
 import { segmentProblem } from "./latex-guard";
 import { withoutInventedTail, withoutModelChatter } from "./recognition-drift";
-import { itemizeLetterLists, lettersFromItems, lettersOfMarks } from "./profiles/anpec-marcadores";
+import { itemizeLetterLists, lettersFromItems, lettersOfMarks, withoutItemMark } from "./profiles/anpec-marcadores";
 import { labelsOut } from "./profiles/book-schaum-v1";
 import { VISION_CLOSE, VISION_OPEN } from "./resolution-layout";
 import type { ScanItem } from "./scan-item";
@@ -328,7 +328,7 @@ function wrapBareLines(block: string): string {
  * A leitura da questão inteira, com os itens (⓪ a ④) abrindo pela letra (ANPEC 5ª ed., `visionIsSource`): a visão leu o recorte em
  * pedaços, e o círculo repetido ("$\circ$ … $\circ$ …") só vale a letra seguinte vendo a leitura toda.
  */
-const inWhole = (item: ScanItem, latex: string): string => (item.kind === "QUESTION" && item.metadata["visionIsSource"] === 1 ? lettersOfMarks(latex) : latex);
+const inWhole = (item: ScanItem, latex: string): string => (item.kind === "QUESTION" && item.metadata["visionIsSource"] === 1 && item.metadata["itemsApart"] !== 1 ? lettersOfMarks(latex) : latex);
 
 /**
  * O LaTeX pronto do item: o revisado fica como a pessoa deixou; o do modelo perde a resolução que
@@ -514,7 +514,8 @@ export function guardDigital(item: ScanItem): DigitalGuarded {
     const reading = { ready, reference: { text: item.text, latex: item.latex }, number: item.metadata["numberless"] === 1 ? null : item.number, answerless: item.metadata["answerless"] === 1, strictCoverage: item.metadata["strictCoverage"] === 1, visionIsSource: item.metadata["visionIsSource"] === 1 };
     const loose = mathOutsideDollars(ready);
     const problem = (question ? questionReadingProblem(reading) : contentReadingProblem(reading)) ?? (loose === null ? null : { message: loose, soft: false });
-    if (problem !== null && problem.soft && profile === null) {
+    // `visionIsSource` (ANPEC): o texto da camada não lê a conta (símbolo ilegível, imagem), então a leitura que só destoa nos dígitos fica.
+    if (problem !== null && problem.soft && (profile === null || item.metadata["visionIsSource"] === 1)) {
       // A leitura que a camada não confirma, sem LaTeX do perfil para pôr no lugar: o texto da camada é
       // a conta fora de ordem e piora o que a visão fez. Fica a leitura, marcada para a revisão.
       problems.push(`${problem.message}; a leitura da visão ficou, confira no recorte`);
@@ -1122,10 +1123,77 @@ function withoutOwnLetter(latex: string | null, letter: string | null): string |
 }
 
 /**
+ * O marcador que a visão (ou o perfil) deixa na frente do item: o círculo do livro (⓪ a ④, `$\circ$`, `\textcircled{k}`), a letra
+ * ("b) ") ou o "(k)". Sai antes de o item ganhar a letra que a estrutura lhe deu.
+ */
+const ITEM_MARKER =
+  /^\s*(?:\$?\\(?:odot|bigcirc|circledcirc|circ|ominus|oplus|otimes|Circle)\$?|\$?\\(?:textcircled|mathcircled)\{(?:\\scriptsize\s*)?[0-4a-e]\}\$?|[◎⊙○◯Ⓞ⓪①②③④]|\(?[a-e0-4]\))\s*/u;
+
+/** O item que a visão escreveu como lista de um `\item` só. */
+const SINGLE_LIST = /^\s*\\begin\{(itemize|enumerate)\}\s*\\item\s*(?:\[[^\]]*\])?\s*([\s\S]*?)\s*\\end\{\1\}\s*$/;
+
+/**
+ * O recorte do item às vezes pega a linha do item seguinte (a fração do "(b)" cai na altura do "(a)"): a leitura que abre o item
+ * seguinte ("\n\nb) …") acaba o texto deste.
+ */
+export function cutAtNextItem(body: string, letter: string): string {
+  const own = letter.charCodeAt(0);
+  // A resolução que o recorte alcançou ("Solução:", "(0) Falso.") não é do item.
+  const cue = /\n\s*(?:(?:Resolu[çc][ãa]o|Solu[çc][ãa]o)\s*:|\(?[0-4]\)\s*(?:Verdadeir|Fals))/.exec(body);
+  const head = cue === null ? body : body.slice(0, cue.index);
+  for (const found of head.matchAll(/\n\s*\$?\s*([a-e])\)\s/g)) {
+    if ((found[1] ?? "a").charCodeAt(0) > own) return head.slice(0, found.index).trim();
+  }
+  // A letra igual ou anterior no começo de linha é a quebra do "(b)" citado no meio da frase ("os mesmos dados do item\n\nb) , temos").
+  return head.replace(/\s*\n\s*(\$?\s*[a-e]\)\s)/g, " $1").trim();
+}
+
+/** O enunciado comum sem o primeiro item que o recorte pegou (a primeira linha do "a)" cai na altura da última do enunciado). */
+export function cutStem(stem: string): string {
+  const found = /\n\s*(?:\$?\s*[a-e]\)\s|[◎⊙○◯Ⓞ⓪①②③④]|\$?\\(?:odot|bigcirc|circledcirc|circ)\$?\s)/u.exec(stem);
+  return (found === null ? stem : stem.slice(0, found.index)).trim();
+}
+
+/** "(a + b) é a redução…": a conta com as letras do gráfico entre parênteses não é marcador de item; vai para dentro de `$…$`. */
+export function markerFreeGroups(body: string): string {
+  return body
+    .split(/(\$[^$]*\$)/)
+    .map((piece, index) => (index % 2 === 1 ? piece : piece.replace(/\(\s*[a-e](?:\s*[+\-−–]\s*[a-e])+\s*\)/g, (group) => `$${group.replace(/\s*[−–]\s*/g, " - ").replace(/\s+/g, " ")}$`)))
+    .join("");
+}
+
+/**
+ * ANPEC (`metadata.stemOnly`): a questão guarda só o **enunciado comum** (as linhas antes do primeiro item), e cada item (⓪ a ④) é
+ * lido pelo próprio recorte. O enunciado que o divisor de subquestões vê é o do pai e, depois dele, um parágrafo por item com a
+ * **letra que a estrutura deu** (ADR 0025): a visão confunde o ⓪ com o ①, escreve o primeiro item como lista e junta o resto, e a
+ * letra que ela põe não serve para dividir.
+ */
+function withItemParagraphs(item: ScanItem, children: readonly ScanItem[]): QuestionLatex {
+  const stem = questionLatexOf(item, [], false);
+  const parts = children.filter((child) => child.kind === "ITEM" && child.reviewState !== "REJECTED" && child.number !== null).sort((a, b) => a.sortOrder - b.sortOrder);
+  const paragraphs = parts.map((child) => {
+    const guarded = guardDigital(child).item;
+    const ready = reviewedOrRecognized(guarded);
+    const raw = ready === null ? escapeLatexText(joinLines(textOf(guarded).split("\n"))) : lettersOfMarks(ready);
+    const own = (SINGLE_LIST.exec(raw)?.[2] ?? raw).replace(ITEM_MARKER, "").replace(ITEM_MARKER, "").trim();
+    return `${child.number}) ${markerFreeGroups(cutAtNextItem(own, child.number ?? "a"))}`;
+  });
+  return { ...stem, statementLatex: [cutStem(stem.statementLatex), ...paragraphs].filter((piece) => piece.trim() !== "").join("\n\n") };
+}
+
+/**
  * Exercício ou questão: o enunciado, com os itens como `enumerate` de rótulo explícito
  * (`\item[a)]`, que compila sem pacote nenhum), e as alternativas separadas quando o tipo pede.
  */
 export function questionLatex(
+  item: ScanItem,
+  children: readonly ScanItem[],
+  wantsOptions: boolean,
+): QuestionLatex {
+  return item.metadata["stemOnly"] === 1 && children.some((child) => child.kind === "ITEM") ? withItemParagraphs(item, children) : questionLatexOf(item, children, wantsOptions);
+}
+
+function questionLatexOf(
   item: ScanItem,
   children: readonly ScanItem[],
   wantsOptions: boolean,
@@ -1164,7 +1232,7 @@ export function questionLatex(
   const recognized = reviewedOrRecognized(item);
   // ANPEC 5ª ed.: a visão perdeu o "a)" dos itens; os ITEMs do perfil dizem onde cada um está.
   const ready =
-    recognized !== null && item.reviewedLatex === null && item.metadata["visionIsSource"] === 1
+    recognized !== null && item.reviewedLatex === null && item.metadata["visionIsSource"] === 1 && item.metadata["itemsApart"] !== 1
       ? items.length === 0
         ? itemizeLetterLists(recognized)
         : lettersFromItems(recognized, items.map((child) => child.text))
@@ -1192,8 +1260,19 @@ export function questionLatex(
       }
     }
 
+    // ANPEC (`itemsApart`): o recorte da questão levou só o enunciado, e os itens foram lidos cada um no seu: o `enumerate` sai deles.
+    const apart = item.metadata["itemsApart"] === 1 && !wantsOptions && items.length > 0;
+    const enumerated = apart
+      ? `\\begin{enumerate}\n${items
+          .map((child) => {
+            const body = reviewedOrRecognized(child) ?? escapeLatexText(joinLines(textOf(child).split("\n")));
+            return `  \\item[${child.originalLabel ?? `${child.number ?? ""})`}] ${withoutItemMark(body)}`;
+          })
+          .join("\n")}\n\\end{enumerate}`
+      : "";
+
     return {
-      statementLatex: statement.join("\n").trim(),
+      statementLatex: [statement.join("\n").trim(), enumerated].filter((part) => part !== "").join("\n").trim(),
       options,
       solutionLatex: cortado.solution.join("\n").trim(),
       originalLatex,
@@ -1254,7 +1333,8 @@ export function questionLatex(
       const ready = withoutOwnLetter(reviewedOrRecognized(child), child.number);
       const body =
         ready ?? escapeLatexText(joinLines(textOf(child).split("\n")).replace(ITEM_LABEL, ""));
-      return `  \\item[${label}] ${body.trim()}`;
+      // ANPEC: o LaTeX do perfil do item abre com a própria letra ("a) …"): o rótulo do `\\item[a)]` já a diz.
+      return `  \\item[${label}] ${(item.metadata["visionIsSource"] === 1 ? withoutItemMark(body) : body).trim()}`;
     });
     statement = `${statement}\n\\begin{enumerate}\n${entries.join("\n")}\n\\end{enumerate}`;
   }

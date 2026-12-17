@@ -1,7 +1,7 @@
 import type { AnchorRole } from "@modules/assets/domain/node-anchors";
 import { repartitionByLetters } from "@modules/questions/domain/subquestion-split";
 
-import { answerLatex } from "./approval-latex";
+import { answerLatex, figureLatex } from "./approval-latex";
 import { latexProblem } from "./latex-guard";
 import type { ProposedRegion } from "./proposal";
 import type { ResolvedBook } from "./resolution-approval-plan";
@@ -53,6 +53,10 @@ export interface AnswerStep {
   readonly parts: readonly AnswerPart[];
   readonly anchors: readonly ProposedRegion[];
   readonly sourceText: string;
+  /** A questão de primeiro nível, que passa a ser dona dos recortes das figuras do comentário (`figureAssetIds`). */
+  readonly ownerQuestionId: string;
+  /** Os recortes das figuras que o comentário traz (o gráfico entre as linhas): entram no texto como `figure` e o arquivo passa à questão. */
+  readonly figureAssetIds: readonly string[];
   /** Observações que não impedem a escrita (a questão se dividiu, a resposta ficou inteira no pai). */
   readonly notes: readonly string[];
 }
@@ -82,7 +86,8 @@ export function groupKeyOf(value: string | null | undefined): string | null {
   if (value === null || value === undefined) return null;
   const text = value.trim();
   // "1.2VF" (verdadeiro/falso da seção 1.2), "1.2T" (tecnologia), "1.2P" (problemas práticos) e "1.S" (suplementares): álgebra linear.
-  if (/^\d+\.(?:\d+(?:VF|T|P)?|VC|VF|RE|PS|PQ|S)$/.test(text)) return text;
+  // "2005.7D" (as questões discursivas do capítulo 7 do livro de Economia Brasileira, que numeram de novo a partir de 1): o "D" as separa das objetivas.
+  if (/^\d+\.(?:\d+(?:VF|T|P|D)?|VC|VF|RE|PS|PQ|S)$/.test(text)) return text;
   const dotted = /^([A-Za-z0-9]{1,3}\.[A-Za-z0-9]{1,3})$/.exec(text)?.[1];
   if (dotted !== undefined) return dotted.toUpperCase();
   const chapter = /(\d+)/.exec(text)?.[1];
@@ -216,12 +221,15 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
     readonly number: string | null;
     /** O texto da peça do bloco; `null` na resposta de item só, cujo texto vem do próprio item. */
     readonly text: string | null;
+    /** A resposta que o livro dá item por item (`metadata.answerLetter`, o comentário de cada item da ANPEC): a letra da subquestão que a recebe. */
+    readonly letter: string | null;
   }
   const pieces: Piece[] = [];
   let carried: string | null = null;
   for (const item of answers) {
     if (!isAnswerBlock(item)) {
-      pieces.push({ item, group: groupKeyOf(String(item.metadata["answerGroup"])), number: integerOf(item.number ?? item.originalLabel), text: null });
+      const own = item.metadata["answerLetter"];
+      pieces.push({ item, group: groupKeyOf(String(item.metadata["answerGroup"])), number: integerOf(item.number ?? item.originalLabel), text: null, letter: typeof own === "string" && /^[a-z]$/.test(own) ? own : null });
       continue;
     }
     const body = bodyOf(item);
@@ -232,13 +240,13 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
     const split = splitAnswerBlock(body.latex, carried);
     carried = split.section;
     if (split.answers.length === 0) skipped.push({ itemId: item.id, reason: "a leitura do bloco não tem nenhum exercício numerado" });
-    for (const answer of split.answers) pieces.push({ item, group: answer.group, number: answer.number, text: answer.text });
+    for (const answer of split.answers) pieces.push({ item, group: answer.group, number: answer.number, text: answer.text, letter: null });
   }
 
   // A mesma resposta duas vezes na varredura (um número lido em dobro): nenhuma das duas vale.
   const perKey = new Map<string, Piece[]>();
   for (const piece of pieces) {
-    const key = `${piece.group}|${piece.number}`;
+    const key = `${piece.group}|${piece.number}|${piece.letter ?? ""}`;
     perKey.set(key, [...(perKey.get(key) ?? []), piece]);
   }
   const repeated = new Set<Piece>();
@@ -249,12 +257,12 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
   const marked = new Set<string>();
 
   for (const piece of pieces) {
-    const { item, group, number } = piece;
+    const { item, group, number, letter: itemLetter } = piece;
     if (group === null || number === null) {
       skipped.push({ itemId: item.id, reason: "a resposta não tem o número do exercício e do item" });
       continue;
     }
-    const shown = `${group}-${number}`;
+    const shown = itemLetter === null ? `${group}-${number}` : `${group}-${number}${itemLetter}`;
     const where = `item ${number} do exercício ${group}`;
     if (repeated.has(piece)) {
       skipped.push({ itemId: item.id, reason: `há mais de uma resposta ${shown} nesta varredura` });
@@ -275,7 +283,7 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
       continue;
     }
     const question = candidates[0]!;
-    if (written.has(question.nodeId)) {
+    if (written.has(itemLetter === null ? question.nodeId : `${question.nodeId}|${itemLetter}`)) {
       skipped.push({ itemId: item.id, reason: `outra resposta já vai para o ${where}` });
       continue;
     }
@@ -289,7 +297,9 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
       skipped.push({ itemId: item.id, reason: `o LaTeX da resposta não compila (${body.problem})` });
       continue;
     }
-    const text = body.latex;
+    // As figuras do comentário (o gráfico IS-LM entre as linhas): o ambiente `figure` entra no fim do texto do item, e o recorte passa à questão.
+    const figures = items.filter((child) => child.kind === "FIGURE" && child.parentKey === item.key && child.reviewState !== "REJECTED").sort((a, b) => a.sortOrder - b.sortOrder);
+    const text = [body.latex, ...figures.map(figureLatex)].filter(hasText).join("\n\n");
 
     // A Resposta que a questão já tem não se toca: foi escrita à mão, ou por esta mesma aprovação antes.
     const letterChildren = question.children.flatMap((child) => {
@@ -299,7 +309,16 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
     const notes: string[] = [];
     let forParent = text;
     const forChildren = new Map<string, string>();
-    if (question.children.length > 0) {
+    if (itemLetter !== null) {
+      // Resposta item por item (o comentário de cada item da ANPEC): vai só à subquestão da letra, sem repartir nada.
+      const target = letterChildren.find((entry) => entry.letter === itemLetter);
+      if (target === undefined) {
+        skipped.push({ itemId: item.id, reason: `a questão ${group}-${number} de "${book.title}" não tem a subquestão ${itemLetter})` });
+        continue;
+      }
+      forParent = "";
+      forChildren.set(itemLetter, text);
+    } else if (question.children.length > 0) {
       const names = question.children.map((child) => child.label ?? "?").join(" ");
       if (letterChildren.length !== question.children.length) {
         notes.push(`a questão tem subquestões que não são por letra (${names}): a resposta ficou inteira nela`);
@@ -333,17 +352,19 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
       continue;
     }
 
-    written.add(question.nodeId);
+    written.add(itemLetter === null ? question.nodeId : `${question.nodeId}|${itemLetter}`);
     const first = !marked.has(item.id);
     marked.add(item.id);
     steps.push({
-      itemIds: first ? [item.id] : [],
+      itemIds: first ? [item.id, ...figures.map((figure) => figure.id)] : [],
       itemKey: item.key,
       shown,
       nodeId: question.nodeId,
       parts,
       anchors: item.regions.map((region) => ({ ...region, role: "ANSWER" as AnchorRole })),
       sourceText: piece.text ?? item.text,
+      ownerQuestionId: question.questionId,
+      figureAssetIds: figures.flatMap((figure) => (typeof figure.metadata["figureAsset"] === "string" ? [figure.metadata["figureAsset"]] : [])),
       notes,
     });
   }

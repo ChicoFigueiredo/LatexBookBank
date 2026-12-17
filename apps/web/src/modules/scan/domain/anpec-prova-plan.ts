@@ -15,6 +15,8 @@
  * - a chave é `ANPEC:<ano>:<prova>:<questão>` no pai e `…:<item>` na subquestão (ADR 0025).
  */
 
+import { groupByChave, planResolution, type ResolutionPlan, type Resolucoes } from "./anpec-resolucoes";
+
 export interface TranscricaoItem {
   readonly indice: number;
   readonly letra: string;
@@ -96,6 +98,8 @@ export interface PlannedTag {
 export interface PlannedQuestionData {
   readonly statementLatex: string;
   readonly answerLatex: string;
+  /** A Resolução copiada dos livros (ADR 0025), vazia quando nenhum livro resolve o nó. */
+  readonly solutionLatex: string;
   readonly boundToParent: false;
   readonly board: string;
   readonly year: number;
@@ -130,6 +134,8 @@ export interface PlannedAnpecNode {
   readonly anchors: readonly PageBox[];
   /** As figuras do enunciado (da questão-pai ou do item), na ordem em que o texto as cita. */
   readonly figures: readonly PlannedFigure[];
+  /** O que os livros dão ao nó: âncoras `SOLUTION`, figuras citadas e os motivos de revisão. Vazio fora das questões. */
+  readonly resolution: ResolutionPlan;
 }
 
 const SECTION_TITLES: Readonly<Record<"objetiva" | "discursiva" | "prova-a" | "prova-b", string>> = {
@@ -143,6 +149,8 @@ const SECTION_TITLES: Readonly<Record<"objetiva" | "discursiva" | "prova-a" | "p
 const WHOLE_PAGE = (pageNumber: number): PageBox => ({ pageNumber, x: 0.05, y: 0.04, width: 0.9, height: 0.9 });
 
 export interface PlanOptions {
+  /** As resoluções copiadas dos livros (`provas/<ano>/resolucoes.json`); sem elas, as questões saem sem Resolução. */
+  readonly resolucoes?: Resolucoes | null;
   /** A região do texto de cada página do PDF (medida pelo script); sem ela, a página inteira. */
   readonly boxes?: ReadonlyMap<number, PageBox>;
   /** O tamanho de cada página em pontos: sem ele não há como normalizar a caixa de uma figura. */
@@ -205,10 +213,14 @@ function planFigures(
 
 const answerOf = (value: string): string => value.trim();
 
+const NO_RESOLUTION: ResolutionPlan = planResolution([], { isItem: false, answer: "", acceptsBookAnswer: false });
+
 export function planAnpecProva(transcricao: Transcricao, options: PlanOptions = {}): readonly PlannedAnpecNode[] {
   const nodes: PlannedAnpecNode[] = [];
   const boxOf = (page: number): PageBox => options.boxes?.get(page) ?? WHOLE_PAGE(page);
   const source: PlannedTag = { name: `${transcricao.banca} ${transcricao.ano}`, kind: "SOURCE" };
+  const copied = groupByChave(options.resolucoes ?? null);
+  const customTags = (names: readonly string[]): PlannedTag[] => names.map((name): PlannedTag => ({ name, kind: "CUSTOM" }));
 
   for (const capitulo of transcricao.capitulos) {
     const chapterRef = `cap:${capitulo.slug}`;
@@ -224,6 +236,7 @@ export function planAnpecProva(transcricao: Transcricao, options: PlanOptions = 
       chave: null,
       anchors: [boxOf(capitulo.paginas[0])],
       figures: [],
+      resolution: NO_RESOLUTION,
     });
 
     const subject: PlannedTag = { name: capitulo.prova, kind: "SUBJECT" };
@@ -246,6 +259,7 @@ export function planAnpecProva(transcricao: Transcricao, options: PlanOptions = 
         chave: null,
         anchors: first ? [boxOf(first.paginas[0]!)] : [],
         figures: [],
+        resolution: NO_RESOLUTION,
       });
       sections.set(secao, ref);
       return ref;
@@ -256,6 +270,7 @@ export function planAnpecProva(transcricao: Transcricao, options: PlanOptions = 
       const ref = `q:${questao.chave}`;
       const tags = [source, subject, ...questao.tags.map((name): PlannedTag => ({ name, kind: "CUSTOM" }))];
       const { statement, figures } = planFigures(questao, questao.enunciado, options);
+      const parentResolution = planResolution(copied.get(questao.chave) ?? [], { isItem: false, answer: "", acceptsBookAnswer: false });
       nodes.push({
         ref,
         parent,
@@ -266,20 +281,23 @@ export function planAnpecProva(transcricao: Transcricao, options: PlanOptions = 
         question: {
           statementLatex: statement,
           answerLatex: questao.tipo === "numerica" ? answerOf(questao.resposta) : "",
+          solutionLatex: parentResolution.solutionLatex,
           boundToParent: false,
           board: transcricao.banca,
           year: transcricao.ano,
           nickname: questao.chave,
         },
-        tags,
+        tags: [...tags, ...customTags(parentResolution.tags)],
         chave: questao.chave,
         anchors: questao.paginas.map(boxOf),
         figures,
+        resolution: parentResolution,
       });
 
       for (const item of questao.itens) {
         const chave = `${questao.chave}:${item.indice}`;
         const itemFigures = planFigures({ chave, figuras: item.figuras ?? [] }, item.texto, options);
+        const resolution = planResolution(copied.get(chave) ?? [], { isItem: true, answer: answerOf(item.resposta), acceptsBookAnswer: questao.tipo === "vf" });
         nodes.push({
           ref: `q:${chave}`,
           parent: ref,
@@ -289,16 +307,18 @@ export function planAnpecProva(transcricao: Transcricao, options: PlanOptions = 
           bodyLatex: null,
           question: {
             statementLatex: itemFigures.statement,
-            answerLatex: answerOf(item.resposta),
+            answerLatex: resolution.bookAnswer ?? answerOf(item.resposta),
+            solutionLatex: resolution.solutionLatex,
             boundToParent: false,
             board: transcricao.banca,
             year: transcricao.ano,
             nickname: chave,
           },
-          tags: [source, subject, ...item.tags.map((name): PlannedTag => ({ name, kind: "CUSTOM" }))],
+          tags: [source, subject, ...customTags(item.tags), ...customTags(resolution.tags)],
           chave,
           anchors: questao.paginas.map(boxOf),
           figures: itemFigures.figures,
+          resolution,
         });
       }
     }
@@ -316,6 +336,7 @@ export function planAnpecProva(transcricao: Transcricao, options: PlanOptions = 
         chave: null,
         anchors: anexo.paginas.map(boxOf),
         figures: [],
+        resolution: NO_RESOLUTION,
       });
     }
   }

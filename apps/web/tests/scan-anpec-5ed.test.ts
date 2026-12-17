@@ -199,6 +199,25 @@ describe("a resolução com a conta cortada ao meio (respostas da 5ª ed.)", () 
     expect(anpecAnswerMath("② Verdadeira.")).toBe("(2) Verdadeira.");
   });
 
+  it("o display que a visão cortou ao meio (só o fecho `\\]`, só a abertura `\\[`) ganha o par que falta (2013.4:7)", () => {
+    const orphanClose = "a) Verdadeiro. A esperança será:\n\n\\left[ \\begin{array}{c} 2 \\\\ N-3 \\end{array} \\right] \\quad N-3 \\]\n\nb) Falsa.";
+    expect(latexProblem(anpecAnswerMath(orphanClose))).toBeNull();
+    const orphanOpen = "O viés será:\n\n\\[ \\text{Viés}[T] = \\theta - \\frac{N}{\\theta}\n\nc) Verdadeiro.";
+    expect(latexProblem(anpecAnswerMath(orphanOpen))).toBeNull();
+  });
+
+  it("a conta solta que termina num display vazio `\\[  \\]` entra em matemática (2010.5:13)", () => {
+    const loose = "\\rho = \\left( \\begin{bmatrix} 1 & 1 \\end{bmatrix} \\right)^{-1} \\begin{bmatrix} 5 \\\\ 0 \\end{bmatrix}\\[  \\]\n\n\\[ \\hat{\\beta} = 2 \\]";
+    expect(latexProblem(anpecAnswerMath(loose))).toBeNull();
+  });
+
+  it("o parágrafo sem cifrão, com linhas de conta e uma frase com letra grega, vira matemática linha a linha (2011.7:11)", () => {
+    const block = "(1+\\theta_1^2)^2\n\\theta_1^2 = 1\n\\theta_1 = 1\npois \\theta_1 > 0. Isso será um máximo global pois:\n\\lim \\frac{\\theta_1}{\\cdot} = 0";
+    const fixed = anpecAnswerMath(block);
+    expect(latexProblem(fixed)).toBeNull();
+    expect(fixed).toContain("pois $\\theta_1$ > 0.");
+  });
+
   it("o texto com conta correta e a frase comum ficam como estavam", () => {
     const fine = "a) Falsa. A densidade é $f(x) = \\int f(x,y)dy$.\n\nb) Verdadeira.";
     expect(anpecAnswerMath(fine)).toBe(fine);
