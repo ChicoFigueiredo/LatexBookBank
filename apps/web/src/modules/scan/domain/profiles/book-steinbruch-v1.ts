@@ -324,7 +324,7 @@ export const bookSteinbruchV1: CaptureProfile = {
   settings: { defaultQuestionType: "DISCURSIVE", emitContent: true, autoAcceptThreshold: 0.85 },
 
   zones: zonesOf,
-  prepare: (pages) => pages.map(splitPairBands),
+  prepare: (pages) => pages.map((page) => splitPairBands(page)),
 
   score(sample) {
     const paginas = Math.max(1, sample.length);
