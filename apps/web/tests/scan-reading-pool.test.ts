@@ -9,6 +9,9 @@ describe("reserva de leituras por número impresso", () => {
     expect(printedLead("$C.4$ Suppose that")).toEqual({ number: "C.4", star: false, body: "Suppose that" });
     expect(printedLead("?\n(c) Are the signs")).toEqual({ number: "?", star: false, body: "(c) Are the signs" });
     expect(printedLead("(a) Estimate the model")).toBeNull();
+    // O losango dos exercícios com dados ("9.11 ◆") vem depois do número, e não é parte do enunciado.
+    expect(printedLead("9.11$\\blacklozenge$\nData for a monopolist's total revenue")).toEqual({ number: "9.11", star: false, body: "Data for a monopolist's total revenue" });
+    expect(printedLead("7.14$\\blacklozenge$ (large data set) Use the data file cps.dat")).toEqual({ number: "7.14", star: false, body: "(large data set) Use the data file cps.dat" });
     // Maddala: o número do exercício é simples ("5.") e recomeça a cada capítulo.
     expect(printedLead("5. The phrase \"since the model\"")).toEqual({ number: "5", star: false, body: 'The phrase "since the model"' });
     expect(printedLead("17.* In the model")).toEqual({ number: "17", star: true, body: "In the model" });

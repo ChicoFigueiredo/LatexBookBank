@@ -2,7 +2,8 @@ import type { AnchorMatch, CaptureProfile, DocumentZone, WalkContext } from "../
 import type { PageModel } from "../page";
 import type { ScanKind } from "../proposal";
 import { fillGaps, mergeDangling, trimHeadRegions, withVisionCriterionEn } from "./alglin-en-kit";
-import { rekey } from "./estat-kit-morgado-ross";
+import { escapeLatexText } from "@modules/latex/domain/latex-escape";
+import { dehyphenate, flowText, rekey } from "./estat-kit-morgado-ross";
 import { semanticPrompt } from "./semantic-prompt";
 import { MADDALA_MARKS, marginMarkGraphics } from "../margin-marks";
 
@@ -181,7 +182,7 @@ export function zonesOf(pages: readonly PageModel[]): DocumentZone[] {
 
 export const bookMaddalaEconometricsV1: CaptureProfile = {
   id: "book-maddala-econometrics-v1",
-  version: 4,
+  version: 5,
   label: "Maddala — Introduction to Econometrics",
   documentKind: "BOOK",
   description:
@@ -213,7 +214,12 @@ export const bookMaddalaEconometricsV1: CaptureProfile = {
       return null;
     });
     const { drafts: filled, gapped } = fillGaps(trimHeadRegions(mergeDangling(keyed)), context.pages);
-    return filled.map((draft) => withVisionCriterionEn(draft, draft.kind === "EXERCISE" ? "maddala-item" : null, gapped.has(draft.key) ? ["display formula (gap)"] : []));
+    return filled.map((draft) => {
+      // O bloco "Exercises" é só o recipiente (todo o texto dele está nos exercícios, que a visão lê um a um): sem ele a aprovação
+      // não fica esperando uma leitura que ninguém faz (o do capítulo 13 tinha a fórmula da série e ficava "sem leitura").
+      if (draft.kind === "EXERCISE_GROUP") return { ...draft, needsMath: false, latex: escapeLatexText(flowText(dehyphenate(draft.text))) };
+      return withVisionCriterionEn(draft, draft.kind === "EXERCISE" ? "maddala-item" : null, gapped.has(draft.key) ? ["display formula (gap)"] : []);
+    });
   },
 
   isProtected(line) {

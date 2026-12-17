@@ -126,7 +126,7 @@ describe("registro de perfis", () => {
       "book-larson-solucionario-v1@1",
       "book-lay-alglin-respostas-v1@1",
       "book-lay-alglin-v1@1",
-      "book-maddala-econometrics-v1@4",
+      "book-maddala-econometrics-v1@5",
       "book-morettin-estatistica-respostas-v1@1",
       "book-morettin-estatistica-v1@1",
       "book-morgado-respostas-v1@4",

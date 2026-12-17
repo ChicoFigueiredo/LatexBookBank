@@ -164,4 +164,20 @@ describe("Maddala: a lista dentro do enunciado e a lista de variáveis não são
     expect(found[6]).toMatch(/^You are asked to estimate/);
     expect(found.some((text) => /^interest rate on/.test(text))).toBe(false);
   });
+
+  it("o bloco \"Exercises\" é só o recipiente: não fica à espera de leitura da visão, mesmo com símbolo ilegível no texto (o do capítulo 13)", () => {
+    const line = (text: string, baseline: number) => ({ text, x0: 79, x1: 330, baseline, size: 8, fontName: "F", endsLine: true });
+    const body: RawPage = {
+      pageNumber: 101,
+      width: 462,
+      height: 705,
+      graphics: [],
+      spans: [line("1. Consider the stationary series X\uF8FF = 0.7X\uF8FF with errors that are normal. Explain how the", 100), line("series is generated and estimate the model from the data.", 112), line("2. Explain the meaning of each of the terms in the model and why they are needed.", 130)],
+    };
+    const items = buildProposal([heading(100, "Exercises"), body].map((raw) => buildLines(raw)), captureProfile("book-maddala-econometrics-v1")!).items;
+    const group = items.find((item) => item.kind === "EXERCISE_GROUP")!;
+    expect(group).toBeDefined();
+    expect(group.needsMath).toBe(false);
+    expect(items.filter((item) => item.kind === "EXERCISE" && item.needsMath).length).toBeGreaterThan(0);
+  });
 });

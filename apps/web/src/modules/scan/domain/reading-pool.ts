@@ -11,7 +11,7 @@ export interface PrintedLead {
   readonly body: string;
 }
 
-const LEAD = /^\s*\$?\s*((?:[A-C]|\d{1,2})\s*\.\s*\d{1,2}|\?)\s*(\*?)\s*\$?\s*(?:\n|$|(?=[A-Z(]))/;
+const LEAD = /^\s*\$?\s*((?:[A-C]|\d{1,2})\s*\.\s*\d{1,2}|\?)\s*(\*?)\s*(?:\$\s*\\blacklozenge\s*\$)?\s*\$?\s*(?:\n|$|(?=[A-Z(]))/;
 
 /** O número simples do Maddala ("5.", "12.*"): o exercício recomeça em 1 a cada capítulo. */
 const PLAIN_LEAD = /^\s*(\*?)\s*\$?\s*(\d{1,2})\s*\.\s*(\*?)\s*\$?\s*(?:\n|\s(?=\S)|$)/;
