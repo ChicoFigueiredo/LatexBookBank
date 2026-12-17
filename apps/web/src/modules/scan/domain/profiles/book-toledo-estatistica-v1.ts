@@ -632,12 +632,14 @@ export function answerPagesOf(pages: readonly PageModel[]): ReadonlyMap<number, 
       if (state !== null && to - from > 8) segments.push({ ...state, from, to });
     };
     const lines = [...page.lines].sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
-    // A página seguinte só continua a lista de respostas se abrir com uma resposta ("2.5.1.", "12."): senão é o capítulo seguinte.
+    // A página que abre o capítulo seguinte (a seção "N+1.1" em maiúsculas) não continua as respostas: o que vem antes do título
+    // é a introdução do capítulo, e não resposta.
     if (state !== null) {
-      const first = lines.find((line) => !/^\d{1,3}$/.test(line.text.trim()));
-      const text = first === undefined ? "" : canon(first.text);
-      const continues = state.group === "auto" ? /^\d{1,2}\s?\.\s?\d{1,3}/.test(text) : /^\d{1,3}\s?[.)]/.test(text) || /^[a-e][.)]/.test(text);
-      if (!continues && !ANSWERS_HEAD.test(text)) state = null;
+      const opens = lines.some((line) => {
+        const found = SECTION.exec(canon(line.text));
+        return found !== null && UPPER(found[3]!) && found[2] === "1" && Number.parseInt(found[1]!, 10) === chapter + 1;
+      });
+      if (opens) state = null;
     }
     for (const line of lines) {
       const text = canon(line.text);
