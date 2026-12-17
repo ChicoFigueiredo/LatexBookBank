@@ -9,6 +9,7 @@ import { larsonItemPrompt, larsonRespuestaPrompt, larsonTeoriaPrompt } from "./p
 import { estatMrItemPrompt, estatMrRespostaPrompt, estatMrRespostaRossPrompt, estatMrResolucaoPrompt, estatMrTeoriaPrompt } from "./profiles/estat-prompts-morgado-ross";
 import { alglinItemPrompt as alglinEscanItemPrompt, alglinRespostaBoldriniPrompt, alglinRespostaSteinbruchPrompt, alglinTeoriaPrompt as alglinEscanTeoriaPrompt } from "./profiles/alglin-prompts";
 import { larsonAlItemPrompt, larsonAlRespuestaPrompt, larsonAlTextoPrompt, schaumAlItemPrompt, schaumAlRespostaPrompt, schaumAlResolvidoPrompt, schaumAlTextoPrompt } from "./profiles/alglin-sl-prompts";
+import { anpecImagemItemPrompt, anpecImagemRespostaPrompt } from "./profiles/anpec-imagem-prompts";
 import { alglinEnItemPrompt, alglinEnRespostaPrompt, alglinEnTeoriaPrompt } from "./profiles/alglin-en-prompts";
 import { schaumFormulaPrompt, schaumItemPrompt } from "./profiles/schaum-prompts";
 import { edoItemPrompt, edoRespostaPrompt, edoResolvidoPrompt, edoTextoPrompt } from "./profiles/edo-prompts";
@@ -117,6 +118,13 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "larson-al-texto": () => larsonAlTextoPrompt(),
   "larson-al-resposta": larsonAlRespuestaPrompt,
   // Álgebra Linear em inglês, escaneada (Strang e Lang): o exercício, o trecho de teoria/exemplo e as respostas do fim.
+  // Matemática ANPEC, só imagem: o exercício e a página de respostas do Simon & Blume, do Ávila (pt) e do Hadley.
+  "simon-item": (number) => anpecImagemItemPrompt("en", "mathematics for economists (calculus, linear algebra, optimization)", number),
+  "simon-resposta": () => anpecImagemRespostaPrompt("en", "mathematics for economists", "`8.1`, `8.5`, `10.12`: chapter.number, sometimes with the part `c)` after it"),
+  "avila-item": (number) => anpecImagemItemPrompt("pt", "cálculo diferencial e integral", number),
+  "avila-resposta": () => anpecImagemRespostaPrompt("pt", "cálculo diferencial e integral", "`1.`, `2.`, `12.`: o número do exercício da seção, com as partes `a)`, `b)`"),
+  "hadley-item": (number) => anpecImagemItemPrompt("en", "linear algebra", number),
+  "hadley-resposta": () => anpecImagemRespostaPrompt("en", "linear algebra", "`7-55`, `7-56`: chapter-number"),
   "alglin-en-item": alglinEnItemPrompt,
   "alglin-en-teoria": () => alglinEnTeoriaPrompt(),
   "alglin-en-resposta": () => alglinEnRespostaPrompt(),
