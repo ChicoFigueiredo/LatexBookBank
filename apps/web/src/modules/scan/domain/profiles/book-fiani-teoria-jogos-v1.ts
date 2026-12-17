@@ -6,7 +6,7 @@ import type { ScanKind } from "../proposal";
 import { inkFigureGraphics } from "../ink-figures";
 import { stripAccents } from "../text";
 import { escapeLatexText } from "@modules/latex/domain/latex-escape";
-import { bodyLinesOf, blockRect, dehyphenate, flowText, mathSignals, rekey } from "./estat-kit-morgado-ross";
+import { blockRect, dehyphenate, flowText, mathSignals, rekey } from "./estat-kit-morgado-ross";
 import { fianiPayoffTable } from "./fiani-payoff-table";
 import { paragraphStart } from "./estat-layout";
 import { semanticPrompt } from "./semantic-prompt";
@@ -150,6 +150,15 @@ export const FIANI_CHAPTER_TITLES: Readonly<Record<string, string>> = {
   "9": "Outros Jogos de Informação Assimétrica: Equilíbrio Perfeito Bayesiano e Sinalização",
 };
 
+/**
+ * A figura do livro escaneado pela tinta da página (`ink-figures.ts`), com duas medidas do Fiani: a figura pode abrir logo sob o
+ * cabeçalho corrente (a árvore da p. 65 começa a 50 pt do alto, e o padrão corta os 9% de cima), e o ícone de caixa de destaque
+ * (a lâmpada e a pessoa ao lado da definição, estreito e colado à margem) não é figura.
+ */
+export function fianiInkFigures(pixels: Parameters<typeof inkFigureGraphics>[0], page: { readonly width: number; readonly height: number }): ReturnType<typeof inkFigureGraphics> {
+  return inkFigureGraphics(pixels, page, { header: 0.03 }).filter((box) => !(box.x1 - box.x0 < 60 && box.x1 < 0.22 * page.width) && !(box.y1 < 0.09 * page.height));
+}
+
 /** Só as letras e os algarismos, sem acento e em minúscula: a camada parte palavras ("Apadrinham ento") e erra a pontuação. */
 const letters = (text: string): string => stripAccents(text).normalize("NFC").toLowerCase().replace(/[^a-z0-9]/g, "");
 
@@ -199,7 +208,7 @@ const BOX = /^BOX\s+(\d)\s?[.,]?\s?(\d{1,2})$/i;
  */
 const NUMBER_PART = String.raw`(\d\s?[OoIl]|\d{1,2}|[lI!|])(?=[\s)}\].:~;-]|$)`;
 const EXERCISE_NUMBER = new RegExp(String.raw`^(\d{1,2})\s?\.\s?${NUMBER_PART}\s*[^\p{L}\d]{0,3}\s*(.*)$`, "u");
-const ANSWER_NUMBER = new RegExp(String.raw`^(\d{1,2})\s?\.\s?${NUMBER_PART}\s?[)}\]]\s*(.*)$`, "u");
+const ANSWER_NUMBER = new RegExp(String.raw`^[^\p{L}\d]{0,2}(\d{1,2})\s?\.\s?${NUMBER_PART}\s?[)}\]]\s*(.*)$`, "u");
 
 /** Os números que o texto "raw" pode ser, na ordem da preferência, dado o último visto: o que segue o anterior vale primeiro. */
 function candidates(raw: string, previous: number): number[] {
@@ -258,10 +267,10 @@ export function lettersToParen(text: string): string {
 const TEXTUAL = new Set(["EXERCISE", "ITEM", "CONTENT", "EXAMPLE", "SUBSECTION", "QUESTION", "NOTE"]);
 
 /** O item pelo critério: texto da camada (sem a quebra de linha) quando é prosa; a visão, com o prompt, quando tem conta. */
-function withFianiVision(draft: DraftItem, prompt: string | null): DraftItem {
+function withFianiVision(draft: DraftItem, prompt: string | null, hasTable = false): DraftItem {
   if (!TEXTUAL.has(draft.kind)) return draft;
   const text = fixOcr(dehyphenate(draft.kind === "EXERCISE" ? lettersToParen(draft.text) : draft.text));
-  const reasons = fianiSignals(flowText(text));
+  const reasons = [...fianiSignals(flowText(text)), ...(hasTable ? ["tabela (matriz de recompensas)"] : [])];
   const needsMath = reasons.length > 0;
   const prose = draft.kind === "EXERCISE" ? text.replace(/\n(?=[a-h]\) )/g, "\n\n") : text;
   return {
@@ -427,6 +436,25 @@ export function zonesOf(pages: readonly PageModel[]): DocumentZone[] {
   return zones;
 }
 
+/**
+ * As linhas que estão dentro de uma moldura de tabela desenhada (a matriz de recompensas: um retângulo com fios, quatro ou mais células de
+ * texto). O texto dessas células sai da camada em pedaços e fora de ordem ("O, 10"), e o item que as contém vai à visão, que lê a imagem
+ * e escreve o `tabular`.
+ */
+function linesInTables(pages: readonly PageModel[]): Set<string> {
+  const ids = new Set<string>();
+  for (const page of pages) {
+    for (const frame of page.graphics) {
+      const width = frame.x1 - frame.x0;
+      const height = frame.y1 - frame.y0;
+      if (frame.kind !== "drawing" || width < 50 || height < 16 || width > page.width * 0.99) continue;
+      const inside = page.lines.filter((line) => (line.x0 + line.x1) / 2 >= frame.x0 - 2 && (line.x0 + line.x1) / 2 <= frame.x1 + 2 && (line.y0 + line.y1) / 2 >= frame.y0 - 2 && (line.y0 + line.y1) / 2 <= frame.y1 + 2);
+      if (inside.length >= 4) for (const line of inside) ids.add(line.id);
+    }
+  }
+  return ids;
+}
+
 /** A página de abertura do capítulo tem o algarismo, o título e a epígrafe: nada disso é texto do livro. */
 function withoutOpener(pages: readonly PageModel[]): PageModel[] {
   return pages.map((page) => {
@@ -451,7 +479,7 @@ export const bookFianiTeoriaJogosV1: CaptureProfile = {
   kinds: ["CHAPTER", "SECTION", "SUBSECTION", "CONTENT", "EXAMPLE", "NOTE", "EXERCISE_GROUP", "EXERCISE", "ITEM", "FIGURE"],
   singleColumn: true,
   settings: { defaultQuestionType: "DISCURSIVE", emitContent: true, autoAcceptThreshold: 0.85 },
-  pixelGraphics: { dpi: 100, analyze: inkFigureGraphics },
+  pixelGraphics: { dpi: 100, analyze: fianiInkFigures },
 
   zones: zonesOf,
   prepare: withoutOpener,
@@ -483,7 +511,8 @@ export const bookFianiTeoriaJogosV1: CaptureProfile = {
   },
 
   /** A chave estável, a letra do item, a matriz de recompensas em tabular e o critério de visão. */
-  refineDrafts(drafts) {
+  refineDrafts(drafts, context) {
+    const inTable = linesInTables(context.pages);
     const keyed = rekey(drafts, (draft, parent) => {
       if (draft.kind === "CHAPTER") return draft.number === null ? null : `CHAPTER:${draft.number}`;
       if (draft.kind === "SECTION") return draft.number === null ? null : `SECTION:${draft.number}`;
@@ -503,7 +532,7 @@ export const bookFianiTeoriaJogosV1: CaptureProfile = {
     return keyed.map((draft) => {
       if (draft.kind === "FIGURE") return fianiPayoffTable(draft);
       const prompt = draft.kind === "EXERCISE" ? "fiani-item" : "fiani-teoria";
-      const withCriterion = withFianiVision(draft, prompt);
+      const withCriterion = withFianiVision(draft, prompt, draft.lines.some((line) => inTable.has(line.id)));
       return draft.kind === "EXERCISE_GROUP" && draft.number !== null ? { ...withCriterion, metadata: { ...withCriterion.metadata, exercise: draft.number } } : withCriterion;
     });
   },
@@ -542,7 +571,11 @@ function buildAnswers(pages: readonly PageModel[]): DraftItem[] {
   let current: Open | null = null;
   let previous: { chapter: number; number: number } | null = null;
   for (const page of sorted) {
-    const lines = bodyLinesOf(page);
+    // O cabeçalho corrente ("Respostas de Exercícios 367", "362 TEORIA DOS JOGOS ELSEVIER") sai pelo texto, e não pela altura: a resposta
+    // que abre a página (3.8, 5.10) fica logo abaixo dele, mais alta que os 8,5% que o kit corta.
+    const lines = page.lines
+      .filter((line) => line.y1 <= page.height * 0.985 && line.text.trim() !== "" && !(line.y0 < 60 && /TEORIA DOS JOGOS|^ELSEVIER$|Respostas de Exerc[íi]cios\s+\d+|^\d+\s+TEORIA/i.test(line.text.trim())))
+      .sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
     for (const line of lines) {
       const text = line.text.trim();
       if (letters(text) === "respostasdeexercicios" || /^CAP[ÍI]TULO\s*\d{1,2}$/i.test(text)) continue;
