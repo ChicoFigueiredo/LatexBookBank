@@ -55,7 +55,7 @@ function classify(context: WalkContext): AnchorMatch | null {
     };
   }
 
-  if (/^EXERCISES$/.test(text)) {
+  if (/^EXERCISES?$/.test(text)) {
     const first = context.peek(1);
     const lead = first ? NUMBERED.exec(squash(first.text)) : null;
     // "EXERCISES" no alto da página é cabeça corrente quando o bloco já está aberto; o bloco novo abre com o "N.1".
@@ -110,7 +110,7 @@ export const bookPindyckForecastsV1: CaptureProfile = {
   score(sample) {
     const pages = Math.max(1, sample.length);
     let groups = 0;
-    for (const page of sample) for (const line of page.lines) if (/^EXERCISES$/.test(squash(line.text))) groups++;
+    for (const page of sample) for (const line of page.lines) if (/^EXERCISES?$/.test(squash(line.text))) groups++;
     return { score: Math.min(1, (groups * 10) / pages), evidence: `${groups} blocos "EXERCISES" em ${pages} páginas` };
   },
 
@@ -130,7 +130,7 @@ export const bookPindyckForecastsV1: CaptureProfile = {
 
   isProtected(line) {
     const text = squash(line.text.normalize("NFC"));
-    return (/^CHAPTER\b/.test(text) && text.length <= 12) || /^EXERCISES$/.test(text);
+    return (/^CHAPTER\b/.test(text) && text.length <= 12) || /^EXERCISES?$/.test(text);
   },
 
   buildSemanticPrompt: (input) => semanticPrompt(input, 'O documento é um trecho de Econometric Models and Economic Forecasts (Pindyck e Rubinfeld): capítulo, bloco "EXERCISES" e exercício "N.k".'),

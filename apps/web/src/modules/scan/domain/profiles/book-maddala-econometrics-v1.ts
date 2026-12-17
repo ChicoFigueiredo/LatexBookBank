@@ -4,6 +4,7 @@ import type { ScanKind } from "../proposal";
 import { fillGaps, mergeDangling, trimHeadRegions, withVisionCriterionEn } from "./alglin-en-kit";
 import { rekey } from "./estat-kit-morgado-ross";
 import { semanticPrompt } from "./semantic-prompt";
+import { MADDALA_MARKS, marginMarkGraphics } from "../margin-marks";
 
 /**
  * `book-maddala-econometrics-v1` — *Introduction to Econometrics*, 2ª ed., de G. S. Maddala (Macmillan), 637 páginas **só imagem**
@@ -29,6 +30,27 @@ import { semanticPrompt } from "./semantic-prompt";
 const squash = (text: string) => text.replace(/\s+/g, " ").trim();
 const NUMBERED = /^(\d{1,2})\s*[.]\s+(\S.*)$/;
 const BIG_NUMBER = 36;
+const TITLE_SIZE = 19;
+const FIRST_SECTION = /^(\d{1,2})\s*[.,]\s*1\b/;
+
+/** A abertura de capítulo que começa nesta linha: o título (uma ou mais linhas de 19 pt ou mais) e o "N.1" do sumário abaixo. */
+function openingOf(context: Pick<WalkContext, "line" | "peek">): { number: string; title: string; lines: number } | null {
+  const title = [squash(context.line.text)];
+  let lines = 1;
+  for (let offset = 1; offset <= 10; offset++) {
+    const next = context.peek(offset);
+    if (!next || next.pageNumber !== context.line.pageNumber) return null;
+    const text = squash(next.text);
+    if (next.size >= TITLE_SIZE && next.size < BIG_NUMBER && offset === lines) {
+      title.push(text);
+      lines++;
+      continue;
+    }
+    const first = FIRST_SECTION.exec(text);
+    if (first && next.size < 11) return { number: first[1]!, title: title.join(" "), lines };
+  }
+  return null;
+}
 
 const CONTAINS: Readonly<Record<string, readonly ScanKind[]>> = {
   ROOT: ["CHAPTER", "EXERCISE_GROUP", "FIGURE"],
@@ -44,29 +66,22 @@ function classify(context: WalkContext): AnchorMatch | null {
   const { line } = context;
   const text = squash(line.text.normalize("NFC"));
 
-  // O número do capítulo sozinho, em corpo enorme, e o título logo abaixo (até 3 linhas).
-  if (/^\d{1,2}$/.test(text) && line.size >= BIG_NUMBER) {
-    const title: string[] = [];
-    for (let offset = 1; offset <= 4; offset++) {
-      const next = context.peek(offset);
-      if (!next || next.pageNumber !== line.pageNumber || next.size < 15) break;
-      title.push(squash(next.text));
+  // A abertura do capítulo: o título em corpo grande (21 pt) e, logo abaixo, o sumário do capítulo ("N.1 Introduction", em 7 pt).
+  // O número grande ("10") nem sempre vem na camada (nos capítulos 1 a 9 o OCR o perde): o capítulo é o N do "N.1".
+  if (line.size >= TITLE_SIZE && line.size < BIG_NUMBER && line.y0 < 330) {
+    const opening = openingOf(context);
+    if (opening !== null && opening.number !== context.lastSibling("CHAPTER")?.number) {
+      return {
+        kind: "CHAPTER",
+        label: `Chapter ${opening.number}`,
+        number: opening.number,
+        title: opening.title,
+        extent: "heading",
+        lines: opening.lines,
+        confidence: { pattern: 0.95, typography: 0.95, continuity: 0.9 },
+        evidence: ["título de capítulo em corpo grande", `o sumário do capítulo começa em ${opening.number}.1`],
+      };
     }
-    const previous = context.lastSibling("CHAPTER");
-    const sequence = previous?.number && /^\d+$/.test(previous.number) ? Number.parseInt(previous.number, 10) + 1 : 1;
-    const printed = Number.parseInt(text, 10);
-    // O número impresso vale quando segue o capítulo anterior (ou quando é o primeiro lido); fora disso, a sequência.
-    const code = String(previous?.number === undefined || previous?.number === null || (printed >= sequence && printed <= sequence + 1) ? printed : sequence);
-    return {
-      kind: "CHAPTER",
-      label: `Chapter ${code}`,
-      number: code,
-      title: title.length > 0 ? title.join(" ") : `Chapter ${code}`,
-      extent: "heading",
-      lines: 1 + title.length,
-      confidence: { pattern: 0.95, typography: 0.95, continuity: printed === sequence ? 0.95 : 0.7 },
-      evidence: ["número de capítulo em corpo de título", title.length > 0 ? "o título logo abaixo" : "sem o título na camada"],
-    };
   }
 
   if (/^Exercises$/.test(text) && line.size >= 11) {
@@ -97,14 +112,24 @@ function classify(context: WalkContext): AnchorMatch | null {
     };
   }
 
-  const numbered = NUMBERED.exec(text);
   const group = context.open.find((element) => element.kind === "EXERCISE_GROUP");
-  if (numbered && group && line.x0 <= context.columnLeft + 22) {
-    const number = Number.parseInt(numbered[1]!, 10);
+  // Só linha de prosa abre exercício: as tabelas de dados do fim do capítulo (páginas giradas) saem do OCR como dígitos soltos.
+  const prose = /\b(?:the|of|and|is|are|to|in|for|that|with|on|by|this|if|from|what|how|when|which|given|let|suppose|consider|find|show|estimate|test|compute|explain|data|exercise|use|using|state|derive|prove|examine)\b/i.test(text) && /\b[a-z]{3,}\b/.test(text) && (text.match(/[A-Za-z]/g) ?? []).length >= text.replace(/\s/g, "").length * 0.35;
+  if (group && !/^\(\w{1,2}\)/.test(text) && !/^More difficult exercises/i.test(text)) {
+    // O número ("3.", "12.") nem sempre sai na camada: a tinta o acha na margem, à esquerda do começo do enunciado.
+    const mid = (line.y0 + line.y1) / 2;
+    const mark = context.doc.graphics.find(
+      (graphic) => graphic.kind === "color-tab" && graphic.pageNumber === line.pageNumber && graphic.x1 <= line.x0 + 3 && line.x0 - graphic.x0 <= 28 && graphic.x0 >= line.x0 - 28 && Math.abs((graphic.y0 + graphic.y1) / 2 - mid) <= 8,
+    );
+    const numbered = NUMBERED.exec(text);
     const previous = context.lastSibling("EXERCISE");
     const before = previous?.number ? Number.parseInt(previous.number, 10) : 0;
-    // A numeração recomeça em 1 em cada capítulo; seguir o anterior é a evidência forte, e pular até 2 é o OCR que perdeu um número.
-    if (number === before + 1 || (number > before && number <= before + 2 && before > 0)) {
+    // Duas linhas na mesma altura (o OCR parte a linha em dois trechos) não abrem dois exercícios.
+    if (previous && previous.anchor.pageNumber === line.pageNumber && Math.abs((previous.anchor.y0 + previous.anchor.y1) / 2 - mid) <= 6) return null;
+    const read = numbered ? Number.parseInt(numbered[1]!, 10) : null;
+    const readFits = read !== null && read === before + 1;
+    if ((mark && prose) || (numbered && line.x0 <= context.columnLeft + 40 && readFits && /[a-z]{3,}/.test(text))) {
+      const number = before + 1;
       return {
         kind: "EXERCISE",
         label: `${number}.`,
@@ -112,8 +137,8 @@ function classify(context: WalkContext): AnchorMatch | null {
         title: null,
         extent: "until-boundary",
         lines: 1,
-        confidence: { pattern: 0.9, continuity: number === before + 1 ? 0.97 : 0.7, typography: 0.85 },
-        evidence: ["número seguido de ponto, no bloco de exercícios", before === 0 ? "primeiro do bloco" : `segue o ${before}`],
+        confidence: { pattern: 0.85, layout: 0.9, continuity: readFits ? 0.97 : 0.8 },
+        evidence: [mark ? "número do exercício na margem (tinta da página)" : "número seguido de ponto, no bloco de exercícios", previous ? `segue o ${previous.number}` : "primeiro do bloco"],
       };
     }
   }
@@ -122,7 +147,7 @@ function classify(context: WalkContext): AnchorMatch | null {
 
 /** A abertura do livro (capa, sumário, prefácio) sai, e as tabelas estatísticas e os índices (a partir de "Tables"). */
 export function zonesOf(pages: readonly PageModel[]): DocumentZone[] {
-  const first = pages.find((page) => page.lines.some((line) => /^\d{1,2}$/.test(squash(line.text)) && line.size >= BIG_NUMBER && page.pageNumber > 12));
+  const first = pages.find((page) => page.pageNumber > 12 && page.lines.some((line, index) => line.size >= TITLE_SIZE && line.size < BIG_NUMBER && line.y0 < 330 && openingOf({ line, peek: (offset) => page.lines[index + offset] }) !== null));
   const back = [...pages].reverse().find((page) => page.lines.length < 6 && page.lines.some((line) => /^Tables$/.test(squash(line.text)) && line.size >= 20));
   const zones: DocumentZone[] = [];
   const start = pages[0]?.pageNumber ?? 1;
@@ -142,6 +167,8 @@ export const bookMaddalaEconometricsV1: CaptureProfile = {
   kinds: ["CHAPTER", "SECTION", "EXERCISE_GROUP", "EXERCISE", "FIGURE"],
   singleColumn: true,
   settings: { defaultQuestionType: "DISCURSIVE", emitContent: false, autoAcceptThreshold: 0.85 },
+
+  pixelGraphics: { dpi: 150, analyze: (pixels, page) => marginMarkGraphics(pixels, page as Parameters<typeof marginMarkGraphics>[1], MADDALA_MARKS) },
 
   zones: zonesOf,
 
@@ -169,7 +196,7 @@ export const bookMaddalaEconometricsV1: CaptureProfile = {
 
   isProtected(line) {
     const text = squash(line.text.normalize("NFC"));
-    return (/^\d{1,2}$/.test(text) && line.size >= BIG_NUMBER) || (/^Exercises$/.test(text) && line.size >= 11);
+    return (/^\d{1,2}$/.test(text) && line.size >= BIG_NUMBER) || (line.size >= TITLE_SIZE && line.y0 < 330) || (/^Exercises$/.test(text) && line.size >= 11);
   },
 
   buildSemanticPrompt: (input) => semanticPrompt(input, 'O documento é o livro Introduction to Econometrics (Maddala): capítulo, bloco "Exercises" (EXERCISE_GROUP) e exercício numerado.'),

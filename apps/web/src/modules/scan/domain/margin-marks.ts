@@ -21,21 +21,32 @@ import type { Graphic, PagePixels, RawPage } from "./page";
  * 6. devolve cada marca como `color-tab`, em pontos do PDF (o vocabulário de `page.ts`: o número que abre o item).
  */
 
-const MARGIN_FROM = 26;
-const MARGIN_TO = 112;
-const JOIN = 8;
-const MIN_W = 6;
-const MAX_W = 34;
-const MIN_H = 3;
-const MAX_H = 13;
-const REACH = 78;
+/** A afinação da análise: os números de cada livro têm corpo e distância do texto diferentes. O padrão é o do Hill. */
+export interface MarginMarkTuning {
+  /** A faixa da margem, em pontos do PDF, onde o número pode estar. */
+  readonly from: number;
+  readonly to: number;
+  /** Distância máxima, na horizontal, entre os pedaços do mesmo número. */
+  readonly join: number;
+  readonly minW: number;
+  readonly maxW: number;
+  readonly minH: number;
+  readonly maxH: number;
+  /** A distância máxima da marca ao começo da linha de texto à direita. */
+  readonly reach: number;
+}
+
+export const HILL_MARKS: MarginMarkTuning = { from: 26, to: 112, join: 8, minW: 6, maxW: 34, minH: 3, maxH: 13, reach: 78 };
+/** Maddala: o número ("3.", "12.") é do corpo do texto (7 pt), a 4 a 16 pontos do começo do enunciado. */
+export const MADDALA_MARKS: MarginMarkTuning = { from: 30, to: 125, join: 3, minW: 3, maxW: 16, minH: 4, maxH: 10, reach: 22 };
+
 const ROW = 8;
 const INK = 234;
 /** O alto e o pé da página (cabeça corrente, número da página) não têm exercício. */
 const HEAD = 0.045;
 const FOOT = 0.965;
 /** O OCR leu o número sozinho ("5.8", "4.14"): a marca é a caixa desse trecho. */
-const NUMBER_ONLY = /^[\W_]{0,2}(?:\d{1,2}|[A-C])\s?[.:]\s?\d{1,2}\s?[*•°]?[\W_]{0,2}$/u;
+const NUMBER_ONLY = /^[\W_]{0,2}(?:(?:\d{1,2}|[A-C])\s?[.:]\s?\d{1,2}|\d{1,2}\s?\.)\s?[*•°]?[\W_]{0,2}$/u;
 
 /** Um trecho curto com sinal que não é letra ("~", "8", "5A", "-.11*") é o OCR lendo mal o próprio número, não texto que o cubra. */
 const JUNK = (span: RawPage["spans"][number]): boolean => {
@@ -55,7 +66,8 @@ const spanBox = (span: RawPage["spans"][number]): Box => ({ x0: span.x0, x1: spa
 const overlapArea = (a: Box, b: Box): number => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
 const areaOf = (box: Box): number => Math.max(0.01, (box.x1 - box.x0) * (box.y1 - box.y0));
 
-export function marginMarkGraphics(pixels: PagePixels, page: Pick<RawPage, "width" | "height" | "spans">): Graphic[] {
+export function marginMarkGraphics(pixels: PagePixels, page: Pick<RawPage, "width" | "height" | "spans">, tuning: MarginMarkTuning = HILL_MARKS): Graphic[] {
+  const { from: MARGIN_FROM, to: MARGIN_TO, join: JOIN, minW: MIN_W, maxW: MAX_W, minH: MIN_H, maxH: MAX_H, reach: REACH } = tuning;
   const { width: pw, height: ph, data } = pixels;
   const pt = pw / page.width;
   const fromX = Math.max(0, Math.floor(MARGIN_FROM * pt));

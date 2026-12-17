@@ -3,7 +3,8 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { marginMarkGraphics } from "@modules/scan/domain/margin-marks";
+import { MADDALA_MARKS, marginMarkGraphics } from "@modules/scan/domain/margin-marks";
+import { leadsWithJunkNumber } from "@modules/scan/domain/profiles/book-hill-econometrics-v1";
 import { buildLines, type RawPage } from "@modules/scan/domain/page";
 import { captureProfile } from "@modules/scan/domain/profiles";
 import { hillAnswersToBlocks } from "@modules/scan/domain/profiles/book-hill-respostas-v1";
@@ -23,6 +24,12 @@ describe("Maddala, Introduction to Econometrics", () => {
     const [chapter] = itemsOf("maddalaAbertura", "book-maddala-econometrics-v1");
     expect(chapter).toMatchObject({ kind: "CHAPTER", key: "CHAPTER:10" });
     expect(chapter!.text).toContain("Models of Expectations");
+  });
+
+  it("o capítulo sem o número na camada vem do N.1 do sumário que abre o capítulo", () => {
+    const [chapter] = itemsOf("maddalaCapitulo2", "book-maddala-econometrics-v1");
+    expect(chapter).toMatchObject({ kind: "CHAPTER", key: "CHAPTER:2" });
+    expect(chapter!.text).toContain("Statistical Background");
   });
 
   it("o bloco Exercises tem os exercícios numerados em sequência, com a chave capítulo + número", () => {
@@ -76,6 +83,15 @@ describe("Hill, Griffiths e Lim, Principles of Econometrics", () => {
     ]);
   });
 
+  it("o número que o OCR leu como lixo no começo da linha abre o exercício; o texto de corpo na margem, não", () => {
+    expect(leadsWithJunkNumber("*.9* Reconsider the presidential voting data", 54)).toBe(true);
+    expect(leadsWithJunkNumber("~!0 The file br.dat contains data on 1080 houses", 48)).toBe(true);
+    expect(leadsWithJunkNumber("2.11", 55)).toBe(true);
+    expect(leadsWithJunkNumber("The file br.dat contains data", 55)).toBe(false);
+    expect(leadsWithJunkNumber("(a) Estimate the model", 55)).toBe(false);
+    expect(leadsWithJunkNumber("*.9* Reconsider the presidential voting data", 80)).toBe(false);
+  });
+
   it("os dois perfis estão registrados, e o de exercícios pede o número da margem à visão", () => {
     expect(captureProfile("book-hill-econometrics-v1")).not.toBeNull();
     expect(captureProfile("book-hill-respostas-v1")).not.toBeNull();
@@ -116,6 +132,14 @@ describe("o número do exercício na margem, pela tinta da página", () => {
     const alone = marginMarkGraphics(pixels, raw([span("far away", 150, 206)]));
     expect(covered).toHaveLength(0);
     expect(alone).toHaveLength(0);
+  });
+
+  it("a afinação do Maddala acha o número pequeno de uma casa só, perto do enunciado", () => {
+    // "3." em 7 pt: um dígito de 4 x 6 pontos e o ponto, a 12 pontos do começo do enunciado.
+    const pixels = page([[84, 100, 88, 106], [89, 105, 90, 106]]);
+    const marks = marginMarkGraphics(pixels, raw([span("In the multiple regression equation", 100, 105)]), MADDALA_MARKS);
+    expect(marks).toHaveLength(1);
+    expect(marks[0]!.x1).toBeLessThan(92);
   });
 
   it("o número que o OCR leu sozinho também é marca", () => {
