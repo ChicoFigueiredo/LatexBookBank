@@ -135,4 +135,10 @@ describe("as resoluções", () => {
     expect(proposal[0]!.text).toMatch(/^a\) Falso\./);
     expect(proposal[0]!.text).toMatch(/\n\nb\) Verdadeiro\./);
   });
+
+  it("o texto do livro é Resolução, e não Resposta (ADR 0025): `answerField: solution`", () => {
+    const proposal = buildProposal(pagesOf(answers, [31, 32]), answers).items;
+    expect(proposal.length).toBeGreaterThan(0);
+    expect(proposal.every((item) => item.metadata["answerField"] === "solution")).toBe(true);
+  });
 });

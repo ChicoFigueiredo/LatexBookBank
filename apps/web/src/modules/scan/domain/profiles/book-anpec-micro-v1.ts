@@ -70,6 +70,7 @@ export const LAYOUT_MICRO: AnpecLayout = {
     'As provas da ANPEC de Microeconomia com a resolução de cada questão (2ª edição, Elsevier), em PDF digital: o capítulo, a prova do ano, a questão numerada e cada item (⓪ a ④), que vira subquestão livre. A conta e os gráficos são lidos pela visão e pelo recorte da página; a resolução é lida pela varredura de respostas.',
   answersDescription:
     'A "Resolução:" de cada questão das provas da ANPEC de Microeconomia (2ª edição): lida pelo grupo "<ano>.<capítulo>" e pelo número da questão e gravada, na aprovação, como a Resposta da questão já aprovada (o item "(0) Falso." vira o "a)" da questão). Rode sobre as mesmas páginas do livro.',
+  answersAsSolution: true,
   resolutionHeading: /^(?:Resolu[çc][ãa]o|Solu[çc][ãa]o):?$/,
   plainQuestionNumbers: true,
   stemOnlyQuestions: true,
