@@ -27,7 +27,7 @@ import { asStorageKey } from "../src/shared/ports/storage-provider.ts";
  *
  *   ocr         `ocr-publication.ts <id> <lingua>` antes de tudo (uma vez por livro)
  *   rodar       varre (sem visão; com --visao, lê pela IA; com --aprovar, aprova na cópia)  [--etapa x] [--ate <página>]
- *   exportar    guarda a leitura da visão da última execução num cache.json                  <livro> <etapa> <cache.json>
+ *   exportar    junta a leitura da visão da última execução ao cache.json (lotes de páginas: --de/--ate) <livro> <etapa> <cache.json>
  *   instalar    instala na cópia o PDF reconhecido de <cache-dir>/<livro>-ocr.pdf (o OCR direto, ver anpec/imagem-mat-ocr-direto.sh)
  *   pdf         copia o PDF reconhecido (o OCR) da cópia para <cache-dir>/<livro>-ocr.pdf      <livro> <cache-dir>
  *   aplicar     NO BANCO REAL, SEM IA (supervisor, app parado, com backup): instala o PDF reconhecido do cache, varre sem visão, devolve a leitura do cache e,
@@ -82,6 +82,7 @@ if (mode === "aplicar" && process.env["CONFIRM"] === "yes" && databaseUrl.includ
 const deps = scanDeps();
 const only = option("etapa");
 const upTo = option("ate") ? Number(option("ate")) : null;
+const fromPage = option("de") ? Number(option("de")) : null;
 const stages = book.stages.filter((stage) => only === undefined || stage.id === only);
 
 async function waitFor(runId: string): Promise<void> {
@@ -145,7 +146,7 @@ async function runStage(stage: Stage, vision: boolean, cached: readonly ScanItem
   const { run, reused } = await startScan(deps, {
     publicationId: book!.publicationId,
     profileId: stage.profile,
-    pageFrom: stage.from,
+    pageFrom: fromPage !== null ? Math.max(stage.from, fromPage) : stage.from,
     pageTo: upTo !== null ? Math.min(stage.to, upTo) : stage.to,
     recognizeMath: vision ? "auto" : "never",
     forceNew: mode === "aplicar",
@@ -208,8 +209,12 @@ if (mode === "rodar") {
     });
   if (discarded > 0) log(`${discarded} leituras eram só comentário do modelo ou diziam que o item não está no recorte: descartadas`);
   mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(items));
-  log(`${items.length} leituras guardadas em ${file}`);
+  // O livro é lido em lotes de páginas (cada lote é uma execução): o cache junta os lotes, e a leitura nova de uma chave substitui a antiga.
+  const merged = new Map<string, ScanItem>();
+  if (existsSync(file)) for (const old of JSON.parse(readFileSync(file, "utf8")) as ScanItem[]) merged.set(old.key, old);
+  for (const item of items) merged.set(item.key, item);
+  writeFileSync(file, JSON.stringify([...merged.values()]));
+  log(`${items.length} leituras desta execução; ${merged.size} no cache ${file}`);
 } else if (mode === "criterio") {
   // Mede o critério de visão: lê pela visão uma amostra dos itens que o critério MANDOU à visão e dos que NÃO mandou.
   const [stageId, file] = rest;
