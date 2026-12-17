@@ -589,6 +589,18 @@ function buildAnswers(pages: readonly PageModel[]): DraftItem[] {
     }
   }
   return answers.map((answer): DraftItem => {
+    // A árvore e o gráfico da resposta não cabem na Resposta (texto): a visão lê o texto e a matriz, e o item fica marcado para a figura.
+    const figures = [...new Set(answer.lines.map((line) => line.pageNumber))].reduce((sum, pageNumber) => {
+      const page = sorted.find((candidate) => candidate.pageNumber === pageNumber)!;
+      const mine = answer.lines.filter((line) => line.pageNumber === pageNumber);
+      const top = Math.min(...mine.map((line) => line.y0));
+      const bottom = Math.max(...mine.map((line) => line.y1));
+      return sum + page.graphics.filter((graphic) => {
+        const middle = (graphic.y0 + graphic.y1) / 2;
+        const tableCells = page.lines.filter((line) => (line.x0 + line.x1) / 2 >= graphic.x0 && (line.x0 + line.x1) / 2 <= graphic.x1 && (line.y0 + line.y1) / 2 >= graphic.y0 && (line.y0 + line.y1) / 2 <= graphic.y1).length;
+        return graphic.kind === "drawing" && middle >= top && middle <= bottom && graphic.y1 - graphic.y0 >= 16 && tableCells < 4;
+      }).length;
+    }, 0);
     const pagesOf = [...new Set(answer.lines.map((line) => line.pageNumber))];
     const regions = pagesOf.map((pageNumber, index) => {
       const page = sorted.find((candidate) => candidate.pageNumber === pageNumber)!;
@@ -615,7 +627,7 @@ function buildAnswers(pages: readonly PageModel[]): DraftItem[] {
       confidence: 0,
       confidenceParts: { pattern: 0.85, layout: 0.7 },
       evidence: [`resposta do exercício ${answer.chapter}.${answer.number}: a visão lê o recorte (a ordem das linhas da camada é embaralhada onde há figura)`],
-      metadata: { answerGroup: String(answer.chapter), answersTo: "QUESTION", visionPrompt: "fiani-resposta", printed: `${answer.chapter}.${answer.number}`, captureNeedsVision: 1 },
+      metadata: { answerGroup: String(answer.chapter), answersTo: "QUESTION", visionPrompt: "fiani-resposta", printed: `${answer.chapter}.${answer.number}`, captureNeedsVision: 1, ...(figures > 0 ? { hasFigure: 1 } : {}) },
       lines: [],
     };
   });
@@ -631,6 +643,7 @@ export const bookFianiRespostasV1: CaptureProfile = {
   kinds: ["ANSWER"],
   singleColumn: true,
   settings: { defaultQuestionType: "DISCURSIVE", emitContent: false, autoAcceptThreshold: 0.85 },
+  pixelGraphics: { dpi: 100, analyze: fianiInkFigures },
 
   score(sample) {
     const paginas = Math.max(1, sample.length);
