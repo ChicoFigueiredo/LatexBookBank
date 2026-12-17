@@ -61,6 +61,11 @@ const PROMPTS: Readonly<Record<MathRecognitionRequest["mode"], string>> = {
     "pontuação. Responda **apenas** com o texto, sem formatação, sem explicação e sem cercas.",
 };
 
+/** O prompt exato que vai ao modelo para um pedido: o do perfil, quando há, senão o do modo. */
+export function effectiveVisionPrompt(request: Pick<MathRecognitionRequest, "mode" | "prompt">): string {
+  return request.prompt ?? PROMPTS[request.mode];
+}
+
 export class VisionMathRecognizer implements MathRecognitionProvider {
   readonly id = "openai-compatible-vision";
 
@@ -79,7 +84,7 @@ export class VisionMathRecognizer implements MathRecognitionProvider {
         messages: [
           {
             role: "user",
-            content: request.prompt ?? PROMPTS[request.mode],
+            content: effectiveVisionPrompt(request),
             images: [{ mimeType: request.mimeType, data: request.image }],
           },
         ],
