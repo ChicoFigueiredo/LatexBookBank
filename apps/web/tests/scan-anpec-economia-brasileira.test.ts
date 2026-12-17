@@ -11,7 +11,7 @@ import { buildProposal } from "@modules/scan/domain/structure";
  * `book-anpec-economia-brasileira-v1` e `book-anpec-economia-brasileira-respostas-v1`: *Questões ANPEC: Economia Brasileira* (1ª ed., 2014, Elsevier), PDF
  * que o Calibre converteu do ePub (marca d'água do conversor na camada). O fixture (`anpec-economia-brasileira.json`) traz as pp. 37 a 40 (abertura do Capítulo 1
  * e as questões 1, 3 e 2 de 2005), 58 a 60 (o "Resolução:" emendado ao item (4) e a discursiva de 2012), 315 a 317 (a abertura do Capítulo 8 e a seção 8.1),
- * 334 e 335 (as "Questões Discursivas" do 8.1, com a resolução compartilhada) e 369 e 370 (a seção 8.4, de título em duas linhas) e 85, 88 a 90 (a abertura do Capítulo 3 e o "n" com o "o" sobrescrito de "Instrução nº 70"), pelo mesmo leitor do pdf.js.
+ * 334 e 335 (as "Questões Discursivas" do 8.1, com a resolução compartilhada) e 369 e 370 (a seção 8.4, de título em duas linhas) e 222, 238 a 240 (a Questão 11 de 2010, do Capítulo 6, cuja resolução tem aspas e datas), e 85, 88 a 90 (a abertura do Capítulo 3 e o "n" com o "o" sobrescrito de "Instrução nº 70"), pelo mesmo leitor do pdf.js.
  */
 const book = captureProfile("book-anpec-economia-brasileira-v1")!;
 const answers = captureProfile("book-anpec-economia-brasileira-respostas-v1")!;
@@ -114,5 +114,23 @@ describe("o ordinal sobrescrito", () => {
     const items = buildProposal(pagesOf([85, 88, 89, 90]), book).items;
     expect(items.find((item) => item.kind === "QUESTION" && /Sumoc, de 9 de outubro de 1953/.test(item.text))!.text).toMatch(/Instrução nº 70 da Sumoc/);
     expect(items.filter((item) => item.needsMath).map((item) => item.text.slice(0, 90))).toEqual([]);
+  });
+});
+
+describe("o número solto fora do modo matemático", () => {
+  it("'$1929.$' volta a ser texto, e a conta de verdade fica como está", async () => {
+    const { yearsOutOfMath } = await import("@modules/scan/domain/profiles/book-anpec-economia-brasileira-v1");
+    expect(yearsOutOfMath("crise mundial deflagrada em $1929.$")).toBe("crise mundial deflagrada em 1929.");
+    expect(yearsOutOfMath("entre $1977-1978.$ e $1995$ ($x^2$)")).toBe("entre 1977-1978. e 1995 ($x^2$)");
+  });
+});
+
+describe("a resolução em prosa", () => {
+  it("a resolução com aspas e datas, que a geometria toma por conta, fica com o texto da camada, sem visão", () => {
+    const [answer] = answers.buildItems!(pagesOf([222, 238, 239, 240])).filter((item) => item.key === "ANSWER:2010.6:11");
+    expect(answer).toBeDefined();
+    expect(answer!.needsMath).toBe(false);
+    expect(answer!.text).toMatch(/^a\) Falso\./);
+    expect(answer!.text).toMatch(/política do feijão com arroz/);
   });
 });

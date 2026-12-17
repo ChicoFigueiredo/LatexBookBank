@@ -173,6 +173,9 @@ export function splitGluedResolution(pages: readonly PageModel[]): readonly Page
   });
 }
 
+/** O ano e o número soltos no fim de uma linha curta saem da geometria entre cifrões ("em $1929.$"): são texto. */
+export const yearsOutOfMath = (latex: string): string => latex.replace(/\$\s*([\d][\d.,:;\-–\s]*|:)\s*\$/gu, (_all, inner: string) => inner.trim());
+
 export const LAYOUT_ECO: AnpecLayout = {
   questionsId: "book-anpec-economia-brasileira-v1",
   answersId: "book-anpec-economia-brasileira-respostas-v1",
@@ -200,6 +203,10 @@ export const LAYOUT_ECO: AnpecLayout = {
   furniture: isWatermark,
   decodeSpanText: decodeEcoText,
   prepare: (pages) => splitGluedResolution(ordinalMarks(joinLigatureSpans(pages))),
+  // A resolução é prosa (com aspas, datas e números entre parênteses que a geometria toma por conta): o texto da camada serve; a tabela de números vai à visão.
+  noteFromLayer: true,
+  noteTablesThroughVision: true,
+  fixLatex: yearsOutOfMath,
   reboxAfterHeading: true,
   answersAsSolution: true,
 };

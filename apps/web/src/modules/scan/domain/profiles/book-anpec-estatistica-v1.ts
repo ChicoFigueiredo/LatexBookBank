@@ -89,6 +89,11 @@ export interface AnpecLayout {
    */
   readonly noteFromLayer?: boolean;
   /**
+   * Com `noteFromLayer`: a resolução que traz uma tabela de números (a faixa que a geometria monta e não fecha, "build#…") não fica com o texto da camada,
+   * que a leria linha a linha e fora de ordem: ela segue para a visão, que lê o recorte.
+   */
+  readonly noteTablesThroughVision?: boolean;
+  /**
    * A questão numérica (sem item ⓪ a ④) traz dados "a) … b) …" que o divisor de subquestões tomaria por filhas, e fórmulas: ela vai à visão
    * (o LaTeX lido do recorte), que a aprovação protege dessa divisão (ADR 0025: a questão numérica não tem subquestões).
    */
@@ -105,6 +110,8 @@ export interface AnpecLayout {
    * ("2005.7D") e na chave da questão ("QUESTION:2005D.1"), porque a questão 1 da objetiva e a da discursiva do mesmo ano são questões diferentes.
    */
   readonly sectionsHoldExams?: boolean;
+  /** O ajuste do LaTeX que a camada deu a um enunciado, item ou resolução (o "$1929.$" que a geometria põe na última linha curta). */
+  readonly fixLatex?: (latex: string) => string;
 }
 
 const FRONT_LABEL = "Capa e apresentação";
@@ -326,11 +333,13 @@ function refineWith(layout: AnpecLayout, keepNotes: boolean) {
         // O recorte que vai à visão não leva o "Questão N" nem o "Resolução:": o rótulo vai em `originalLabel`.
         const reboxed = layout.reboxAfterHeading === true;
         const viaVision = relatex(reboxed ? reboxByLines(stripped, tools) : stripped, tools, furnitureSpan);
-        const layerOnly = layout.noteFromLayer === true && draft.kind === "NOTE" && viaVision.needsMath && viaVision.metadata["visionCause"] === "geometria não explica a faixa";
+        const tableNote = layout.noteTablesThroughVision === true && viaVision.evidence.some((entry) => /build#\d/.test(entry));
+        const layerOnly = layout.noteFromLayer === true && draft.kind === "NOTE" && viaVision.needsMath && viaVision.metadata["visionCause"] === "geometria não explica a faixa" && !tableNote;
         const fromLayer = layerOnly ? { ...viaVision, needsMath: false, latex: escapeLatexText(viaVision.text), metadata: { ...viaVision.metadata, noteFromLayer: 1 } } : viaVision;
         const relatexed = layout.noteFromLayer === true && draft.kind === "NOTE" && typeof fromLayer.latex === "string" ? { ...fromLayer, latex: layerSymbols(fromLayer.latex) } : fromLayer;
         // A linha de conta com a letra do item dentro do `$…$` ("$a) E(X)$") não abre pela letra para o divisor de subquestões.
-        const read = reboxed && relatexed.latex !== null && relatexed.latex !== undefined ? { ...relatexed, latex: lettersOutOfMath(relatexed.latex) } : relatexed;
+        const lettered = reboxed && relatexed.latex !== null && relatexed.latex !== undefined ? { ...relatexed, latex: lettersOutOfMath(relatexed.latex) } : relatexed;
+        const read = layout.fixLatex !== undefined && typeof lettered.latex === "string" ? { ...lettered, latex: layout.fixLatex(lettered.latex) } : lettered;
         // Sem o "Questão N" no recorte, a leitura da visão não abre com o número: a trava do número não vale (`numberless`). A equação é
         // imagem, que a camada não lê: a visão é a fonte e a conferência com a camada não a troca pelo texto sem equação (`visionIsSource`).
         const numeric = layout.numericThroughVision === true && draft.kind === "QUESTION" && !withItems.has(draft.key);
