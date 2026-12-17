@@ -104,3 +104,46 @@ describe("andrade-micro", () => {
     expect(livro.capitulos.flatMap((c) => c.questoes.map((q) => q.chave))).toEqual(["ANPEC:1992:microeconomia:4", "ANPEC:1992:microeconomia:4#2"]);
   });
 });
+
+import { countAndrade, planAndradeMicro } from "@modules/scan/domain/andrade-micro-plan";
+import { placeFigures } from "@modules/scan/domain/anpec-prova-plan";
+
+describe("andrade-micro-plan", () => {
+  const livro = montarLivro(
+    [
+      { pagina: 30, md: P27 },
+      { pagina: 31, md: P28 },
+      { pagina: 33, md: "## Questão 1\n\nEnunciado único.\n\n[[FIGURA 100 100 105 105]]\n\n### Solução\n\nTexto solto." },
+    ],
+    SUMARIO,
+  );
+  const plan = planAndradeMicro({ capitulos: livro.capitulos });
+
+  it("capítulo, prova, questão e itens livres, Resposta vazia e Resolução do livro", () => {
+    expect(plan.filter((n) => n.kind === "CHAPTER").map((n) => n.title)).toEqual(["Teoria do Consumidor"]);
+    expect(plan.filter((n) => n.kind === "QUESTION_GROUP").map((n) => n.title)).toEqual(["Prova de 1991", "Prova de 1992"]);
+    const item0 = plan.find((n) => n.question?.nickname === "ANPEC:1991:microeconomia:3:0")!;
+    expect(item0.originalLabel).toBe("(0)");
+    expect(item0.parent).toBe("q:ANPEC:1991:microeconomia:3");
+    expect(item0.question!.solutionLatex).toContain("Falso");
+    expect(item0.tags.map((t) => t.name)).toContain("resolucao-do-livro");
+    expect(item0.solutionAnchors.length).toBeGreaterThan(0);
+    const item1 = plan.find((n) => n.question?.nickname === "ANPEC:1991:microeconomia:3:1")!;
+    expect(item1.figures).toHaveLength(1);
+    expect(placeFigures(item1.question!.statementLatex, ["FIG"])).toContain("FIG");
+  });
+
+  it("a figura com caixa inútil sai do texto e a questão vai à revisão", () => {
+    const q = plan.find((n) => n.question?.nickname === "ANPEC:1992:microeconomia:1")!;
+    expect(q.figures).toHaveLength(0);
+    expect(q.question!.statementLatex).not.toContain("figura:");
+    expect(q.tags.map((t) => t.name)).toContain("captura-revisar");
+  });
+
+  it("conta", () => {
+    const c = countAndrade(plan);
+    expect(c.questoes).toBe(2);
+    expect(c.subquestoes).toBe(3);
+    expect(c.figuras).toBe(1);
+  });
+});
