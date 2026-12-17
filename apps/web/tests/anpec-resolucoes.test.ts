@@ -136,6 +136,18 @@ describe("planResolution: o gabarito prevalece, o livro só preenche o vazio", (
     expect(bookVerdict(clash).conflict).toBe(true);
   });
 
+  it("veredito anulado pela conferência com o anexo dos autores: a Resolução entra, a Resposta não (exame sem gabarito)", () => {
+    const anulado = entrada("k", { veredito: null, vereditoTexto: "V", anexo: "F" });
+    const plan = planResolution([anulado], { ...item, answer: "" });
+    expect(plan.blocks).toHaveLength(1);
+    expect(plan.bookAnswer).toBeNull();
+    expect(plan.tags).toEqual(["resolucao-do-livro"]);
+    expect(plan.reviewReasons).toEqual([]);
+    // com o veredito confirmado pelo anexo, a Resposta vem do livro (e só de item sem Resposta)
+    expect(planResolution([entrada("k", { veredito: "V", anexo: "V" })], { ...item, answer: "" }).bookAnswer).toBe("V");
+    expect(planResolution([entrada("k", { veredito: "V", anexo: "V" })], { ...item, answer: "F" }).bookAnswer).toBeNull();
+  });
+
   it("trecho sem veredito, questão numérica ou discursiva: nunca dá Resposta", () => {
     expect(planResolution([entrada("k", { veredito: null })], { ...item, answer: "" }).bookAnswer).toBeNull();
     expect(planResolution([entrada("k")], { isItem: true, acceptsBookAnswer: false, answer: "" }).bookAnswer).toBeNull();
