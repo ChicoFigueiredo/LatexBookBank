@@ -34,6 +34,8 @@ import { bookLarsonEstatisticaRespostasV1 } from "./book-larson-estatistica-resp
 import { bookLarsonEstatisticaV1 } from "./book-larson-estatistica-v1";
 import { bookGujaratiEconometriaV1 } from "./book-gujarati-econometria-v1";
 import { bookPinheiroEstatisticaV1 } from "./book-pinheiro-estatistica-v1";
+import { bookPindyckForecastsV1 } from "./book-pindyck-forecasts-v1";
+import { bookMaddalaEconometricsV1 } from "./book-maddala-econometrics-v1";
 import { bookHillEconometricsV1 } from "./book-hill-econometrics-v1";
 import { bookHillRespostasV1 } from "./book-hill-respostas-v1";
 import { bookLangLinearAlgebraV1 } from "./book-lang-linear-algebra-v1";
@@ -150,6 +152,8 @@ registerCaptureProfile(bookMorgadoV1);
 registerCaptureProfile(bookLangLinearAlgebraV1);
 registerCaptureProfile(bookHillEconometricsV1);
 registerCaptureProfile(bookHillRespostasV1);
+registerCaptureProfile(bookMaddalaEconometricsV1);
+registerCaptureProfile(bookPindyckForecastsV1);
 registerCaptureProfile(bookStrangLinearAlgebraV1);
 registerCaptureProfile(bookStrangRespostasV1);
 registerCaptureProfile(bookHallidayFundamentosV1);

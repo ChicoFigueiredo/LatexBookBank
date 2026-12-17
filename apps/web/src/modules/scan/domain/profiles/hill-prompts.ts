@@ -25,6 +25,17 @@ export function hillItemPrompt(number: string | null): string {
   ].join(" ");
 }
 
+/** O exercício do Maddala (*Introduction to Econometrics*): o número está na camada, "5." no começo; sem margem, sem asterisco de resposta. */
+export function maddalaItemPrompt(number: string | null): string {
+  const which = number === null ? "the numbered exercise that starts at the top of the crop" : `exercise ${number}`;
+  return [
+    "The image is a crop of ONE exercise from an econometrics textbook, in English. Parts of neighbouring exercises may appear at the edges: ignore them.",
+    `Transcribe ONLY ${which}, in LaTeX, starting with its number as printed${number === null ? "" : ` ("${number}")`}; an asterisk after the number (a difficult exercise) is kept. Each part \`(a)\`, \`(b)\`, … starts a line. Data tables that belong to the exercise are part of it; the running head and the page number are not.`,
+    NOTATION,
+    ...COMMON,
+  ].join(" ");
+}
+
 /**
  * As respostas do Apêndice D, uma página por vez ("Answers to Selected Exercises"): cada resposta vem com o número impresso
  * (`2.6`, `3.11`, `A.2`) na margem, e as partes `(a)`, `(b)` dentro. Quem reparte por capítulo e número é o código.

@@ -8,7 +8,7 @@ import { startScan } from "../src/modules/scan/application/start-scan.ts";
 import { carryRecognition } from "../src/modules/scan/domain/carry-recognition.ts";
 import { isInProgress } from "../src/modules/scan/domain/scan-run.ts";
 import type { ScanItem } from "../src/modules/scan/domain/scan-item.ts";
-import { cleanReading } from "../src/modules/scan/domain/profiles/alglin-en-kit.ts";
+import { cleanReading, normalizeLead } from "../src/modules/scan/domain/profiles/alglin-en-kit.ts";
 import { hillAnswersToBlocks } from "../src/modules/scan/domain/profiles/book-hill-respostas-v1.ts";
 import { PrismaScanApproval } from "../src/modules/scan/infrastructure/prisma-scan-approval.ts";
 import { scanDeps } from "../src/modules/scan/infrastructure/scan-deps.ts";
@@ -66,6 +66,20 @@ export const BOOKS: Readonly<Record<string, Book>> = {
       { id: "respostas", profile: "book-hill-respostas-v1", from: 577, to: 603 },
     ],
   },
+  // Sem respostas no livro; as tabelas estatísticas (giradas) e os índices, a partir da página 616, ficam fora.
+  maddala: {
+    publicationId: "0eccc5da-78fc-4870-b40a-2e4f15e01aba",
+    needsOcr: true,
+    pages: 637,
+    stages: [{ id: "principal", profile: "book-maddala-econometrics-v1", from: 1, to: 615 }],
+  },
+  // As 75 folhas duplas viram 150 páginas simples (`anpec/pindyck-separa.py`, `instalar-pdf-fonte.ts`) antes do OCR; o cache traz `pindyck-simples.pdf` e `pindyck-ocr.pdf`.
+  pindyck: {
+    publicationId: "b8f1bde1-e889-41d2-b43c-85cd02c0c437",
+    needsOcr: true,
+    pages: 150,
+    stages: [{ id: "principal", profile: "book-pindyck-forecasts-v1", from: 1, to: 150 }],
+  },
 };
 
 const [mode, bookName, ...rest] = process.argv.slice(2);
@@ -77,7 +91,7 @@ const option = (name: string): string | undefined => {
 const log = (...parts: unknown[]) => console.log(new Date().toISOString().slice(11, 19), ...parts);
 
 const book = bookName ? BOOKS[bookName] : undefined;
-if (!mode || !book) throw new Error("uso: rodar|exportar|aprovar|aplicar <hill> …");
+if (!mode || !book) throw new Error("uso: rodar|exportar|aprovar|aplicar <hill|maddala|pindyck> …");
 const databaseUrl = process.env["DATABASE_URL"] ?? "";
 if (mode !== "aplicar" && !databaseUrl.includes("copia")) throw new Error('Fora do `aplicar`, o script só roda numa cópia do banco (o nome precisa ter "copia").');
 if (mode === "aplicar" && process.env["CONFIRM"] === "yes" && databaseUrl.includes("copia")) log("aviso: CONFIRM=yes numa cópia — tudo bem, é ensaio");
@@ -197,7 +211,10 @@ if (mode === "rodar") {
       const cleaned = cleanReading(item.mathResult.latex);
       let clean: string | null = cleaned;
       if (cleaned !== null && stage.profile === "book-hill-respostas-v1") clean = hillAnswersToBlocks(cleaned);
-      else if (cleaned !== null && item.kind === "EXERCISE") {
+      else if (cleaned !== null && item.kind === "EXERCISE" && stage.profile !== "book-hill-econometrics-v1") {
+        // Maddala e Pindyck: o número está na camada, no começo do enunciado; a visão o escreve como está impresso.
+        clean = normalizeLead(cleaned, (item.number ?? "").split(".").pop() ?? "");
+      } else if (cleaned !== null && item.kind === "EXERCISE") {
         // A primeira linha é o número impresso na margem ("5.8", "4.11*", "?"): confere com a sequência e sai do texto.
         const printed = String(item.metadata["printed"] ?? "");
         const lead = /^\s*\$?\s*((?:[A-C]|\d{1,2})\s*\.\s*\d{1,2}|\?)\s*(\*?)\s*\$?\s*(?:\n|$|(?=[A-Z(]))/.exec(cleaned);
