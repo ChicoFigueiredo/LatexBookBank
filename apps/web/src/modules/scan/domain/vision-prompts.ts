@@ -7,6 +7,7 @@ import { stewartItemPrompt, stewartRespostaPrompt, stewartTeoriaPrompt } from ".
 import { estatPgExemploPrompt, estatPgItemPrompt, estatPgTextoPrompt } from "./profiles/estat-prompts-pinheiro-gujarati";
 import { larsonItemPrompt, larsonRespuestaPrompt, larsonTeoriaPrompt } from "./profiles/larson-prompts";
 import { estatMrItemPrompt, estatMrRespostaPrompt, estatMrRespostaRossPrompt, estatMrResolucaoPrompt, estatMrTeoriaPrompt } from "./profiles/estat-prompts-morgado-ross";
+import { CHIANG_ANSWERS_HINT, chiangExemploPrompt, chiangItemPrompt, chiangTeoriaPrompt } from "./profiles/chiang-prompts";
 import { alglinItemPrompt as alglinEscanItemPrompt, alglinRespostaBoldriniPrompt, alglinRespostaSteinbruchPrompt, alglinTeoriaPrompt as alglinEscanTeoriaPrompt } from "./profiles/alglin-prompts";
 import { larsonAlItemPrompt, larsonAlRespuestaPrompt, larsonAlTextoPrompt, schaumAlItemPrompt, schaumAlRespostaPrompt, schaumAlResolvidoPrompt, schaumAlTextoPrompt } from "./profiles/alglin-sl-prompts";
 import { alglinEnItemPrompt, alglinEnRespostaPrompt, alglinEnTeoriaPrompt } from "./profiles/alglin-en-prompts";
@@ -177,6 +178,10 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "young-teoria": () => youngTeoriaPrompt(),
   "young-exemplo": () => youngExemploPrompt(),
   "young-resposta": () => youngRespostaPrompt(),
+  "chiang-item": chiangItemPrompt,
+  "chiang-teoria": () => chiangTeoriaPrompt(),
+  "chiang-exemplo": () => chiangExemploPrompt(),
+  "chiang-resposta": () => alglinTxAnswersPrompt("pt", CHIANG_ANSWERS_HINT),
 };
 
 export function visionPromptFor(key: unknown, number: string | null): string | undefined {

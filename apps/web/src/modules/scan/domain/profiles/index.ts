@@ -51,6 +51,8 @@ import { bookZillEdoRespostasV1 } from "./book-zill-edo-respostas-v1";
 import { bookZillEdoV1 } from "./book-zill-edo-v1";
 import { bookBoldriniRespostasV1 } from "./book-boldrini-respostas-v1";
 import { bookBoldriniV1 } from "./book-boldrini-v1";
+import { bookChiangRespostasV1 } from "./book-chiang-respostas-v1";
+import { bookChiangV1 } from "./book-chiang-v1";
 import { bookSteinbruchRespostasV1 } from "./book-steinbruch-respostas-v1";
 import { bookSteinbruchV1 } from "./book-steinbruch-v1";
 import { bookRamalhoFisicaRespostasV1 } from "./book-ramalho-fisica-respostas-v1";
@@ -184,6 +186,8 @@ registerCaptureProfile(bookEdoMedeirosV1);
 registerCaptureProfile(bookEdoMottaV1);
 registerCaptureProfile(bookEdoMottaRespostasV1);
 registerCaptureProfile(bookEdoPatriciaRespostasV1);
+registerCaptureProfile(bookChiangV1);
+registerCaptureProfile(bookChiangRespostasV1);
 registerCaptureProfile(examV1);
 registerCaptureProfile(examEnemV1);
 
