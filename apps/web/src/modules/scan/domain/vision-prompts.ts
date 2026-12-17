@@ -5,6 +5,7 @@ import { alglinItemContPrompt, alglinItemPrompt, alglinTeoriaPrompt, elonItemPro
 import { estatItemPrompt, estatRespostaPrompt, estatTeoriaPrompt } from "./profiles/estat-prompts-larson-devore";
 import { stewartItemPrompt, stewartRespostaPrompt, stewartTeoriaPrompt } from "./profiles/stewart-prompts";
 import { estatPgExemploPrompt, estatPgItemPrompt, estatPgTextoPrompt } from "./profiles/estat-prompts-pinheiro-gujarati";
+import { estatSwItemPrompt, estatSwTextPrompt } from "./profiles/estat-prompts-stock-watson";
 import { larsonItemPrompt, larsonRespuestaPrompt, larsonTeoriaPrompt } from "./profiles/larson-prompts";
 import { estatMrItemPrompt, estatMrRespostaPrompt, estatMrRespostaRossPrompt, estatMrResolucaoPrompt, estatMrTeoriaPrompt } from "./profiles/estat-prompts-morgado-ross";
 import { alglinItemPrompt as alglinEscanItemPrompt, alglinRespostaBoldriniPrompt, alglinRespostaSteinbruchPrompt, alglinTeoriaPrompt as alglinEscanTeoriaPrompt } from "./profiles/alglin-prompts";
@@ -81,6 +82,9 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "estat-pg-item": estatPgItemPrompt,
   "estat-pg-texto": () => estatPgTextoPrompt(),
   "estat-pg-exemplo": () => estatPgExemploPrompt(),
+  // Introduction to Econometrics (Stock e Watson, inglês): o exercício e o trecho de texto, caixa ou tabela de resultados.
+  "estat-sw-item": estatSwItemPrompt,
+  "estat-sw-text": () => estatSwTextPrompt(),
   // Morgado e Ross (escaneados, com camada de OCR): o exercício, o trecho de teoria/exemplo, as respostas do fim e a solução.
   "estat-mr-item": estatMrItemPrompt,
   "estat-mr-teoria": () => estatMrTeoriaPrompt(),
