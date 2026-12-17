@@ -30,7 +30,20 @@ type ExecuteInput = Parameters<ScanApprovalWriter["execute"]>[0];
  * texto lido, para a aba Origem responder de onde e como.
  */
 export class PrismaScanApproval implements ScanApprovalWriter {
+  /**
+   * `replaceExisting`: a carga desta aprovação entra **no lugar** da que a publicação já tem (a recaptura de um livro com o perfil
+   * novo). O plano é feito como numa publicação vazia (não reaproveita capítulo nem seção da carga antiga), e a transação da
+   * aprovação põe os nós vivos antigos na lixeira (`deletedAt`) antes de gravar os novos: ou entram os dois lados, ou nenhum.
+   * Não apaga nada; a lixeira do app devolve. Vale só para o livro (`execute`), não para as respostas do fim do livro.
+   */
+  constructor(private readonly options: { readonly replaceExisting?: boolean } = {}) {}
+
   async readContext(publicationId: string, sourceAssetId: string): Promise<ApprovalContext> {
+    if (this.options.replaceExisting === true) {
+      const publication = await prisma.publication.findUnique({ where: { id: publicationId }, select: { resolvesPublicationId: true } });
+      const resolved = publication?.resolvesPublicationId ? await readResolvedBook(publication.resolvesPublicationId) : null;
+      return { ...(resolved ? { resolved } : {}), nodes: [], anchors: [] };
+    }
     const [nodes, links] = await Promise.all([
       prisma.documentNode.findMany({
         where: { publicationId, deletedAt: null },
@@ -103,6 +116,9 @@ export class PrismaScanApproval implements ScanApprovalWriter {
 
     return prisma.$transaction(
       async (tx) => {
+        if (this.options.replaceExisting === true) {
+          await tx.documentNode.updateMany({ where: { publicationId: run.publicationId, deletedAt: null }, data: { deletedAt: now } });
+        }
         const planned = new Map<string, string>();
         /** Os nós de questão criados aqui: o filho de um deles é subquestão. */
         const questionNodeIds = new Set<string>();

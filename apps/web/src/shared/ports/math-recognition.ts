@@ -33,6 +33,12 @@ export interface MathRecognitionRequest {
    * exercício da Aritmética de Baldor: "só o item k, com o número e o R."). Ausente, vale o do modo.
    */
   readonly prompt?: string;
+  /**
+   * O texto que a camada do PDF tem dentro deste recorte, quando quem pede o conhece. Não entra na leitura nem na
+   * chave do cache: só serve a `--exportar-faltas`, que devolve esse texto no lugar da leitura que falta para a
+   * varredura seguir (e exportar de uma vez as leituras de todos os pedaços do item).
+   */
+  readonly layerText?: string;
   readonly signal?: AbortSignal;
 }
 

@@ -5,11 +5,15 @@ import { alglinItemContPrompt, alglinItemPrompt, alglinTeoriaPrompt, elonItemPro
 import { estatItemPrompt, estatRespostaPrompt, estatTeoriaPrompt } from "./profiles/estat-prompts-larson-devore";
 import { stewartItemPrompt, stewartRespostaPrompt, stewartTeoriaPrompt } from "./profiles/stewart-prompts";
 import { estatPgExemploPrompt, estatPgItemPrompt, estatPgTextoPrompt } from "./profiles/estat-prompts-pinheiro-gujarati";
+import { estatSwItemPrompt, estatSwTextPrompt } from "./profiles/estat-prompts-stock-watson";
 import { larsonItemPrompt, larsonRespuestaPrompt, larsonTeoriaPrompt } from "./profiles/larson-prompts";
+import { fianiItemPrompt, fianiRespostaPrompt, fianiTeoriaPrompt } from "./profiles/fiani-prompts";
 import { estatMrItemPrompt, estatMrRespostaPrompt, estatMrRespostaRossPrompt, estatMrResolucaoPrompt, estatMrTeoriaPrompt } from "./profiles/estat-prompts-morgado-ross";
+import { CHIANG_ANSWERS_HINT, chiangExemploPrompt, chiangItemPrompt, chiangTeoriaPrompt } from "./profiles/chiang-prompts";
 import { alglinItemPrompt as alglinEscanItemPrompt, alglinRespostaBoldriniPrompt, alglinRespostaSteinbruchPrompt, alglinTeoriaPrompt as alglinEscanTeoriaPrompt } from "./profiles/alglin-prompts";
 import { larsonAlItemPrompt, larsonAlRespuestaPrompt, larsonAlTextoPrompt, schaumAlItemPrompt, schaumAlRespostaPrompt, schaumAlResolvidoPrompt, schaumAlTextoPrompt } from "./profiles/alglin-sl-prompts";
 import { anpecImagemItemPrompt, anpecImagemRespostaPrompt } from "./profiles/anpec-imagem-prompts";
+import { hillItemPrompt, hillRespostaPrompt, maddalaItemPrompt } from "./profiles/hill-prompts";
 import { alglinEnItemPrompt, alglinEnRespostaPrompt, alglinEnTeoriaPrompt } from "./profiles/alglin-en-prompts";
 import { schaumFormulaPrompt, schaumItemPrompt } from "./profiles/schaum-prompts";
 import { edoItemPrompt, edoRespostaPrompt, edoResolvidoPrompt, edoTextoPrompt } from "./profiles/edo-prompts";
@@ -25,6 +29,7 @@ import { edoescItemPrompt, edoescRespostaPrompt, edoescTeoriaPrompt } from "./pr
 import { feynmanEquacaoPrompt, feynmanItemPrompt, feynmanRespostaPrompt, feynmanTeoriaPrompt } from "./profiles/feynman-prompts";
 import { apostilasExemploPrompt, apostilasItemPrompt, apostilasRespostaPrompt, apostilasTextoPrompt } from "./profiles/apostilas-prompts";
 import { youngExemploPrompt, youngItemPrompt, youngRespostaPrompt, youngTeoriaPrompt } from "./profiles/young-prompts";
+import { toledoItemPrompt, toledoRespostaPrompt, toledoTeoriaPrompt } from "./profiles/toledo-prompts";
 import { aritmeticaCajaPrompt } from "./profiles/aritmetica-caja-prompt";
 import { aritmeticaItemPrompt } from "./profiles/aritmetica-item-prompt";
 import { aritmeticaTeoriaPrompt } from "./profiles/aritmetica-teoria-prompt";
@@ -82,7 +87,13 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "estat-pg-item": estatPgItemPrompt,
   "estat-pg-texto": () => estatPgTextoPrompt(),
   "estat-pg-exemplo": () => estatPgExemploPrompt(),
+  // Introduction to Econometrics (Stock e Watson, inglês): o exercício e o trecho de texto, caixa ou tabela de resultados.
+  "estat-sw-item": estatSwItemPrompt,
+  "estat-sw-text": () => estatSwTextPrompt(),
   // Morgado e Ross (escaneados, com camada de OCR): o exercício, o trecho de teoria/exemplo, as respostas do fim e a solução.
+  "fiani-item": fianiItemPrompt,
+  "fiani-teoria": () => fianiTeoriaPrompt(),
+  "fiani-resposta": fianiRespostaPrompt,
   "estat-mr-item": estatMrItemPrompt,
   "estat-mr-teoria": () => estatMrTeoriaPrompt(),
   "estat-mr-resposta": () => estatMrRespostaPrompt(),
@@ -117,7 +128,6 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "larson-al-item": larsonAlItemPrompt,
   "larson-al-texto": () => larsonAlTextoPrompt(),
   "larson-al-resposta": larsonAlRespuestaPrompt,
-  // Álgebra Linear em inglês, escaneada (Strang e Lang): o exercício, o trecho de teoria/exemplo e as respostas do fim.
   // Matemática ANPEC, só imagem: o exercício e a página de respostas do Simon & Blume, do Ávila (pt) e do Hadley.
   "simon-item": (number) => anpecImagemItemPrompt("en", "mathematics for economists (calculus, linear algebra, optimization)", number),
   "simon-resposta": () => anpecImagemRespostaPrompt("en", "mathematics for economists", "`8.1`, `8.5`, `10.12`: chapter.number, sometimes with the part `c)` after it"),
@@ -125,6 +135,11 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "avila-resposta": () => anpecImagemRespostaPrompt("pt", "cálculo diferencial e integral", "`1.`, `2.`, `12.`: o número do exercício da seção, com as partes `a)`, `b)`"),
   "hadley-item": (number) => anpecImagemItemPrompt("en", "linear algebra", number),
   "hadley-resposta": () => anpecImagemRespostaPrompt("en", "linear algebra", "`7-55`, `7-56`: chapter-number"),
+  // Econometria escaneada em inglês (Hill, Griffiths e Lim): o exercício, com o número da margem, e as respostas do Apêndice D.
+  "hill-item": hillItemPrompt,
+  "maddala-item": maddalaItemPrompt,
+  "hill-resposta": () => hillRespostaPrompt(),
+  // Álgebra Linear em inglês, escaneada (Strang e Lang): o exercício, o trecho de teoria/exemplo e as respostas do fim.
   "alglin-en-item": alglinEnItemPrompt,
   "alglin-en-teoria": () => alglinEnTeoriaPrompt(),
   "alglin-en-resposta": () => alglinEnRespostaPrompt(),
@@ -185,6 +200,14 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "young-teoria": () => youngTeoriaPrompt(),
   "young-exemplo": () => youngExemploPrompt(),
   "young-resposta": () => youngRespostaPrompt(),
+  // A Estatística Básica de Toledo e Ovalle (escaneada): o exercício (o argumento é o código impresso), o trecho de teoria/exemplo e as respostas do fim do capítulo.
+  "toledo-item": toledoItemPrompt,
+  "toledo-teoria": () => toledoTeoriaPrompt(),
+  "toledo-resposta": (group) => toledoRespostaPrompt(group),
+  "chiang-item": chiangItemPrompt,
+  "chiang-teoria": () => chiangTeoriaPrompt(),
+  "chiang-exemplo": () => chiangExemploPrompt(),
+  "chiang-resposta": () => alglinTxAnswersPrompt("pt", CHIANG_ANSWERS_HINT),
 };
 
 export function visionPromptFor(key: unknown, number: string | null): string | undefined {

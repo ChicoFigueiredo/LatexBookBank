@@ -2,8 +2,8 @@
  * Captura e aprova os livros da biblioteca **Estatística** com os perfis `book-*-estatistica-*`.
  *
  *   DATABASE_URL=file:<banco> STORAGE_ROOT=<pasta> AI_BASE_URL=… AI_VISION_MODEL=… \
- *   bun --conditions=react-server run scripts/apply-estat-morettin-salsa-anpec.ts --livro morettin|salsa|anpec|anpec5 [--respostas]
- *     [--etapa capturar|aprovar|tudo] [--paginas A-B] [--sem-visao | --ia | --contar] [--nova] [--aplicar] [--cache <pasta>] [--saida <json>]
+ *   bun --conditions=react-server run scripts/apply-estat-morettin-salsa-anpec.ts --livro morettin|salsa|anpec|anpec5|stockwatson [--respostas]
+ *     [--etapa capturar|aprovar|tudo] [--paginas A-B] [--sem-visao | --ia | --contar] [--nova] [--substituir] [--paralelo N] [--aplicar] [--cache <pasta>] [--exportar-faltas <pasta>] [--saida <json>]
  *
  * As publicações (PDF digital já importado do Calibre) existem no banco; o script não importa nada:
  *
@@ -30,12 +30,13 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 
 import { aiProvider, storage as storageProvider } from "@infrastructure/composition";
-import { VisionMathRecognizer } from "@modules/recognition/infrastructure/vision-math-recognizer";
+import { VisionMathRecognizer, effectiveVisionPrompt } from "@modules/recognition/infrastructure/vision-math-recognizer";
 import { approveScan } from "@modules/scan/application/approve-scan";
 import { createFigurePass } from "@modules/scan/application/figure-pass";
 import { createMathPass } from "@modules/scan/application/math-recognition";
-import { anpecAnswerMath } from "@modules/scan/domain/profiles/anpec-respostas-latex";
+import { anpecAnswerMath, normalizesAnswerMath } from "@modules/scan/domain/profiles/anpec-respostas-latex";
 import { lettersOfMarks, lettersOfResolution } from "@modules/scan/domain/profiles/book-anpec-estatistica-v1";
+import { toledoAnswers } from "@modules/scan/domain/profiles/toledo-answers";
 import { reviewScan } from "@modules/scan/application/review-scan";
 import { runScan } from "@modules/scan/application/run-scan";
 import { startScan } from "@modules/scan/application/start-scan";
@@ -44,7 +45,9 @@ import { PdfjsDocumentReader } from "@modules/scan/infrastructure/pdfjs-document
 import { PrismaFigureAssets } from "@modules/scan/infrastructure/prisma-figure-assets";
 import { PrismaScanApproval } from "@modules/scan/infrastructure/prisma-scan-approval";
 import { PrismaScanSources, PrismaScanStore, storageKeyOfAsset } from "@modules/scan/infrastructure/prisma-scan-store";
-import { MathRecognitionError, type MathRecognitionProvider } from "@shared/ports/math-recognition";
+import { repairLatex } from "@modules/scan/domain/latex-repair";
+import { letterDotToParen } from "@modules/scan/domain/profiles/estat-layout";
+import { MathRecognitionError, type MathRecognitionProvider, type MathRecognitionRequest } from "@shared/ports/math-recognition";
 
 // ─── Os três livros (publicações já importadas na biblioteca Estatística) ──────
 
@@ -57,6 +60,13 @@ interface Book {
 }
 
 const BOOKS: Readonly<Record<string, Book>> = {
+  // Questões ANPEC: Microeconomia, 2ª ed. (2003 a 2012 e a prova de 2002 no fim; 406 páginas; a resolução é intercalada).
+  micro: {
+    publicationId: "52cbb258-17e4-4ff8-97ab-11f277c79bef",
+    profile: "book-anpec-micro-v1",
+    answers: { profile: "book-anpec-micro-respostas-v1", pages: [1, 406] },
+    label: "Questões ANPEC: Microeconomia (2ª ed.)",
+  },
   morettin: {
     publicationId: "bab1c91f-bfd7-401f-ab0d-921c6509f510",
     profile: "book-morettin-estatistica-v1",
@@ -79,6 +89,19 @@ const BOOKS: Readonly<Record<string, Book>> = {
     answers: { profile: "book-anpec-estatistica-5ed-respostas-v1", pages: [1, 318] },
     label: "Questões ANPEC: Estatística 2006-2015 (5ª ed.)",
   },
+  // Introduction to Econometrics (Stock e Watson, 4ª ed., 2018, em inglês, PDF digital, 805 páginas). O livro não traz respostas: só o perfil do texto.
+  stockwatson: {
+    publicationId: "4f1f86d0-70ca-45c4-8d85-d492036e482a",
+    profile: "book-stock-watson-v1",
+    label: "Stock e Watson: Introduction to Econometrics (4ª ed.)",
+  },
+  // Matemática (Calibre 2685, 334 páginas): a mesma diagramação, com o nome das fontes embaralhado (`anpecLayout5ed` com `boldFont`).
+  mat: {
+    publicationId: "e1da0c84-19c7-4ba2-9b79-0fde985b6a37",
+    profile: "book-anpec-matematica-5ed-v1",
+    answers: { profile: "book-anpec-matematica-5ed-respostas-v1", pages: [1, 334] },
+    label: "Questões ANPEC: Matemática 2006-2015 (5ª ed.)",
+  },
   // Questões ANPEC: MacroEconomia (2ª ed., 2012, Elsevier, 440 páginas, 482 x 680 pt): a diagramação da 2ª ed. de Estatística, com a conta em
   // texto de fontes sem Unicode (`anpec-macro-symbols.ts`) e os gráficos como figura. O Gabarito e o Material complementar vêm depois do texto.
   anpecmacro: {
@@ -86,6 +109,37 @@ const BOOKS: Readonly<Record<string, Book>> = {
     profile: "book-anpec-macro-v1",
     answers: { profile: "book-anpec-macro-respostas-v1", pages: [1, 440] },
     label: "Questões ANPEC: MacroEconomia",
+  },
+  // Toledo e Ovalle, Estatística Básica (2ª ed., Atlas, escaneada com OCR sem acentos): a camada dá a estrutura, a visão lê todo o texto.
+  // As respostas e resoluções do fim de cada capítulo estão nas páginas de respostas (o perfil acha as páginas no livro todo). Só até a 457: ler a 458 (bibliografia) trava a leitura do pdf.js neste livro.
+  toledo: {
+    publicationId: "b28c7fed-d2c4-4290-9479-f145e357350f",
+    profile: "book-toledo-estatistica-v1",
+    answers: { profile: "book-toledo-estatistica-respostas-v1", pages: [1, 457] },
+    label: "Toledo e Ovalle: Estatística Básica",
+  },
+  // Teoria dos Jogos (Fiani, 3ª ed., livro-texto escaneado com camada de OCR, 398 páginas; respostas do fim nas pp. 369–389 do PDF).
+  fiani: {
+    publicationId: "1872120a-8d26-4554-8bcf-15da9f0055d9",
+    profile: "book-fiani-teoria-jogos-v1",
+    answers: { profile: "book-fiani-respostas-v1", pages: [369, 389] },
+    label: "Fiani, Teoria dos Jogos",
+  },
+  // MacroEconomia: Provas da ANPEC resolvidas e comentadas, 1997 a 2006 (Bittencourt, Ataliba e Suliano, 2006): PDF escaneado (326 páginas, camada de OCR do ABBYY),
+  // organizado por assunto. O veredito e o comentário de cada item vêm na varredura de respostas (um `ANSWER` por item, que vira a Resolução da subquestão).
+  anpecbitt: {
+    publicationId: "ddb1545b-23e2-4976-91e1-356024d1a435",
+    profile: "book-anpec-bittencourt-v1",
+    answers: { profile: "book-anpec-bittencourt-respostas-v1", pages: [1, 326] },
+    label: "ANPEC Macroeconomia (Bittencourt)",
+  },
+  // Questões ANPEC: Economia Brasileira (1ª ed., 2014, Elsevier, 416 páginas carta): o ePub convertido pelo Calibre, com a marca d'água do conversor
+  // na camada de texto (mobília), as discursivas numa seção própria de cada capítulo e as resoluções intercaladas com as questões.
+  anpecbras: {
+    publicationId: "fb4a884f-1a14-473c-84ad-dfc12a3cef6d",
+    profile: "book-anpec-economia-brasileira-v1",
+    answers: { profile: "book-anpec-economia-brasileira-respostas-v1", pages: [1, 416] },
+    label: "Questões ANPEC: Economia Brasileira",
   },
 };
 
@@ -106,10 +160,41 @@ const COUNT_ONLY = flag("contar");
 /** `--tolerar-faltas`: sem `--ia`, a leitura que o cache não tem deixa o item sem leitura (como o erro da IA deixa), em vez de parar a varredura. */
 const TOLERATE_MISSING = flag("tolerar-faltas");
 const APPLY = flag("aplicar");
-const CACHE_DIR = option("cache") ?? (BOOK === "anpec5" ? "/mnt/bak/LatexBookBank/ensaios/anpec-estatistica5-cache" : BOOK === "anpecmacro" ? "/mnt/bak/LatexBookBank/ensaios/anpec-macro-cache" : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
+const CACHE_DIR =
+  option("cache") ??
+  (BOOK === "micro"
+    ? "/mnt/bak/LatexBookBank/ensaios/anpec-micro-cache"
+    : BOOK === "anpec5"
+      ? "/mnt/bak/LatexBookBank/ensaios/anpec-estatistica5-cache"
+      : BOOK === "mat"
+        ? "/mnt/bak/LatexBookBank/ensaios/anpec-matematica-cache"
+        : BOOK === "anpecmacro"
+          ? "/mnt/bak/LatexBookBank/ensaios/anpec-macro-cache"
+          : BOOK === "anpecbras"
+            ? "/mnt/bak/LatexBookBank/ensaios/anpec-economia-brasileira-cache"
+            : BOOK === "anpecbitt"
+              ? "/mnt/bak/LatexBookBank/ensaios/anpec-bittencourt-cache"
+              : BOOK === "stockwatson"
+                ? "/mnt/bak/LatexBookBank/ensaios/stock-watson-cache"
+                : BOOK === "fiani"
+                  ? "/mnt/bak/LatexBookBank/ensaios/fiani-cache"
+                  : BOOK === "toledo"
+                    ? "/mnt/bak/LatexBookBank/ensaios/toledo-cache"
+                    : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
+/**
+ * `--exportar-faltas <pasta>`: sem `--ia`, cada leitura que o cache não tem é gravada na pasta (o recorte em PNG, o prompt
+ * exato, o modo e a chave do cache, um JSON por falta) e o item fica sem leitura, como em `--tolerar-faltas`. Quem lê as
+ * imagens (o Claude, por subagentes) grava a resposta de volta no cache com `scripts/preencher-cache-faltas.ts`.
+ */
+const EXPORT_DIR = option("exportar-faltas");
 const OUT = option("saida");
 const ANSWERS = flag("respostas");
+/** `--substituir`: a carga nova do livro entra no lugar da antiga (os nós vivos vão para a lixeira na mesma transação da aprovação). Só sem `--respostas`. */
+const REPLACE = flag("substituir");
+if (REPLACE && ANSWERS) throw new Error("--substituir vale só para a captura do livro (sem --respostas): as respostas se juntam ao livro já aprovado.");
 const NO_VISION = flag("sem-visao");
+/** `--paralelo N`: N leituras da visão em voo ao mesmo tempo (padrão 1). O cache e a fila do banco aguentam; a IA remota ganha tempo. */
+const PARALLEL = Math.max(1, Number(option("paralelo") ?? 1) || 1);
 const PAGES = option("paginas")?.split("-").map(Number);
 
 const DATABASE_URL = process.env["DATABASE_URL"] ?? "";
@@ -165,6 +250,24 @@ async function waitCool(): Promise<void> {
 const callLog = path.join(CACHE_DIR, "chamadas.jsonl");
 const stats = { hits: 0, calls: 0, misses: 0, ms: 0 };
 
+const exported = new Set<string>();
+
+/** `--exportar-faltas`: grava o recorte e o pedido exato da leitura que falta (uma vez por chave). */
+function exportMissing(key: string, request: MathRecognitionRequest): void {
+  if (EXPORT_DIR === undefined || exported.has(key)) return;
+  exported.add(key);
+  mkdirSync(EXPORT_DIR, { recursive: true });
+  writeFileSync(path.join(EXPORT_DIR, `${key}.png`), request.image);
+  writeFileSync(
+    path.join(EXPORT_DIR, `${key}.json`),
+    JSON.stringify(
+      { key, book: BOOK, respostas: ANSWERS, mode: request.mode, prompt: effectiveVisionPrompt(request), promptDoPerfil: request.prompt ?? null, mimeType: request.mimeType, bytes: request.image.length, image: `${key}.png`, at: new Date().toISOString() },
+      null,
+      1,
+    ),
+  );
+}
+
 /** O reconhecedor com cache: a chave é o conteúdo da imagem, o modo e o prompt. */
 function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitionProvider {
   return {
@@ -180,6 +283,11 @@ function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitio
       if (COUNT_ONLY) {
         // Ensaio do cache: conta o que não casa com o código de agora, sem IA e sem aprovar leitura inventada.
         return { latex: "", confidence: null, alternatives: [], providerId: "cache", model: "contagem", durationMs: 0 };
+      }
+      if (!ALLOW_AI && EXPORT_DIR) {
+        exportMissing(key, request);
+        // O texto da camada no lugar da leitura (ela "concorda" com a camada): a varredura segue e exporta de uma vez os demais pedaços.
+        return { latex: request.layerText ?? "", confidence: null, alternatives: [], providerId: "cache", model: "exportar", durationMs: 0 };
       }
       if (!ALLOW_AI && TOLERATE_MISSING) {
         log(`leitura fora do cache (${key.slice(0, 12)}): o item fica sem leitura (--tolerar-faltas)`);
@@ -228,15 +336,36 @@ const cached = cachedRecognizer(visionProvider === null ? null : new VisionMathR
  *   vira a letra ("a)" a "e)"), que é a marca que o divisor de subquestões reconhece.
  */
 const recognizer: MathRecognitionProvider =
-  BOOK.startsWith("anpec")
+  (BOOK.startsWith("anpec") || BOOK === "mat" || BOOK === "micro")
     ? {
         id: cached.id,
         recognize: async (request) => {
           const result = await cached.recognize(request);
-          return { ...result, latex: ANSWERS ? lettersOfResolution(BOOK === "anpec5" ? anpecAnswerMath(result.latex) : result.latex) : lettersOfMarks(result.latex, false) };
+          return { ...result, latex: ANSWERS ? (BOOK === "anpecbitt" ? result.latex : lettersOfResolution(normalizesAnswerMath(BOOK) ? anpecAnswerMath(result.latex) : result.latex)) : lettersOfMarks(result.latex, false) };
         },
       }
-    : cached;
+    : BOOK === "toledo" && ANSWERS
+      ? {
+          id: cached.id,
+          // A página de respostas volta no formato do bloco (`Exercícios <grupo>` e `<número>. <texto>`); o grupo vem do prompt da página.
+          recognize: async (request) => {
+            const result = await cached.recognize(request);
+            const group = /a lista é a `([^`]+)`/.exec(request.prompt ?? "")?.[1] ?? "auto";
+            return { ...result, latex: toledoAnswers(result.latex, group) };
+          },
+        }
+    : BOOK === "stockwatson"
+      ? {
+          // O conserto determinístico da leitura crua do cache (tabular com mais células que colunas, `\\left` sem `\\right`) e as letras "a." de uma
+          // lista que a visão deixou assim viram "a)", o marcador do divisor de subquestões (ADR 0012).
+          id: cached.id,
+          recognize: async (request) => {
+            const result = await cached.recognize(request);
+            const fixed = repairLatex(result.latex);
+            return { ...result, latex: /crop of ONE exercise/.test(request.prompt ?? "") ? letterDotToParen(fixed) : fixed };
+          },
+        }
+      : cached;
 
 // ─── 2. Capturar ────────────────────────────────────────────────────────────
 
@@ -274,7 +403,7 @@ async function capture(book: Book): Promise<string> {
   }
   const started = Date.now();
   await runScan(
-    { store, storage, opener: new PdfjsDocumentReader(), sourceKey: storageKeyOfAsset, figures, math: createMathPass(recognizer, aiModel) },
+    { store, storage, opener: new PdfjsDocumentReader(), sourceKey: storageKeyOfAsset, figures, math: createMathPass(recognizer, aiModel, { concurrency: PARALLEL }) },
     run.id,
   );
   const done = await store.findRun(run.id);
@@ -295,7 +424,7 @@ async function approve(runId: string, label: string) {
       itemIds: pending.slice(start, start + 1000).map((item) => item.id),
     });
   }
-  const approval = await approveScan({ store, writer: new PrismaScanApproval() }, { runId, destinationId: null, includeSuggested: true });
+  const approval = await approveScan({ store, writer: new PrismaScanApproval({ replaceExisting: REPLACE }) }, { runId, destinationId: null, includeSuggested: true });
   const skippedByReason: Record<string, number> = {};
   for (const skipped of approval.skipped) skippedByReason[skipped.reason] = (skippedByReason[skipped.reason] ?? 0) + 1;
   log(`${label}: aprovação`, JSON.stringify(approval.summary), "de fora:", approval.skipped.length, JSON.stringify(skippedByReason).slice(0, 400), "marcadas:", approval.flagged.length);
@@ -317,5 +446,6 @@ if (STAGE !== "capturar") {
   report["seconds"] = Math.round((Date.now() - t0) / 1000);
 }
 if (OUT) writeFileSync(OUT, JSON.stringify(report, null, 1));
+if (EXPORT_DIR) log(`faltas exportadas: ${exported.size} em ${EXPORT_DIR}`);
 log("pronto", JSON.stringify(stats));
 process.exit(0);
