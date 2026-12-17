@@ -7,7 +7,7 @@ import { inkFigureGraphics } from "../ink-figures";
 import { buildProposal } from "../structure";
 import { letterIndex } from "../text";
 import { lettersOutOfMath } from "./anpec-marcadores";
-import { dehyphenate, flowText, mathSignals } from "./estat-kit-morgado-ross";
+import { dehyphenate, flowText } from "./estat-kit-morgado-ross";
 import { restampKeys } from "./estatistica-keys";
 import { pageTools } from "./estatistica-kit";
 import { escapeLatexText } from "@modules/latex/domain/latex-escape";
@@ -205,7 +205,25 @@ function blocksOf(lines: readonly DocLine[], tools: ReturnType<typeof pageTools>
 const flowOf = (lines: readonly DocLine[]): string => flowText(dehyphenate(lines.map((line) => line.text).join("\n")));
 
 const MIN_FIGURE_HEIGHT = 50;
-const STRONG: ReadonlySet<string> = new Set(["símbolo", "relação", "conta", "função", "lacuna"]);
+
+/**
+ * Os sinais de conta no texto da camada (o resto é prosa, que o OCR lê bem): o `mathSignals` do Ross e do Morgado tomava por matemática a chave e o colchete das
+ * referências ("{páginas 39 e 40)"), a letra solta e o número colado à letra, e levava à visão metade dos comentários. Aqui vale o que uma frase em português não tem:
+ * igualdade e relação, operador, letra grega, expoente e índice, e a soma ou diferença de duas variáveis ("C + I"). A linha "Referências: …" não conta.
+ */
+export function macroSignals(text: string): readonly string[] {
+  const plain = text
+    .normalize("NFC")
+    .replace(/Refer[êe]ncias:.*$/gim, " ")
+    .replace(/[({\[]\s*p[áa]ginas?[^)}\]]*[)}\]]/gi, " ")
+    .replace(/\b\d{3,4}\s*[-–]\s*\d{2,4}\b/g, " ");
+  const signals: string[] = [];
+  if (/[=<>≤≥≠≈±×÷√∑∏∫∂∆Δ→⇒←↔∞∈]/u.test(plain)) signals.push("relação");
+  if (/[αβγδεζηθκλμνξπρστυφχψωΓΘΛΞΠΣΦΨΩ]/u.test(plain)) signals.push("símbolo");
+  if (/(?<![\p{L}\d])[A-Za-z]\s?[_^]\s?\{?[\w]/u.test(plain)) signals.push("índice");
+  if (/(?<![\p{L}\d])[A-Z][a-z]?\s*[+\-−–—*/]\s*[A-Z\d(]/u.test(plain) || /\d\s*[+*/]\s*[\d(A-Za-z]/.test(plain)) signals.push("conta");
+  return signals;
+}
 
 /**
  * O texto da camada com sinal de matemática vai à visão (o recorte leva o enunciado e os itens, sem os comentários); o de prosa fica como a camada o leu.
@@ -213,9 +231,8 @@ const STRONG: ReadonlySet<string> = new Set(["símbolo", "relação", "conta", "
  */
 function withVision(draft: DraftItem, lines: readonly DocLine[], tools: ReturnType<typeof pageTools>, paragraphs: boolean): DraftItem {
   const text = paragraphs ? lines.map((line) => line.text.trim()).join("\n") : flowOf(lines);
-  const signals = mathSignals(flowOf(lines).replace(/(^|\s)[a-e]\)\s*/g, "$1"));
-  // A letra solta ("variável") e o número colado à letra ("índice") sozinhos são, em quase todos os casos, a prosa que o OCR picou ("S, i", "A.; W.").
-  const needsMath = signals.some((signal) => STRONG.has(signal)) || (signals.includes("variável") && signals.includes("índice"));
+  const signals = macroSignals(flowOf(lines).replace(/(^|\s)[a-e]\)\s*/g, "$1"));
+  const needsMath = signals.length > 0;
   return {
     ...draft,
     lines,
