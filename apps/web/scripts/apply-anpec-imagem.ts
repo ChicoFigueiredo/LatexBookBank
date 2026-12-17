@@ -1,9 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { visionRecognizer } from "../src/infrastructure/composition.ts";
 import { prisma } from "../src/infrastructure/database/sqlite/client.ts";
-import { recognizeItem, visionDpiOf } from "../src/modules/scan/application/math-recognition.ts";
+import { BlankRegionError } from "../src/modules/scan/application/pdf-document.ts";
+import { recognizeItem, visionDpiOf, visionPromptOf } from "../src/modules/scan/application/math-recognition.ts";
 import { approveScan } from "../src/modules/scan/application/approve-scan.ts";
 import { reviewScan } from "../src/modules/scan/application/review-scan.ts";
 import { startScan } from "../src/modules/scan/application/start-scan.ts";
@@ -11,6 +13,7 @@ import { carryRecognition } from "../src/modules/scan/domain/carry-recognition.t
 import { isInProgress } from "../src/modules/scan/domain/scan-run.ts";
 import type { ScanItem } from "../src/modules/scan/domain/scan-item.ts";
 import { cleanReading, normalizeLead } from "../src/modules/scan/domain/profiles/alglin-en-kit.ts";
+import { printedDashLead, stripUnreadNumber } from "../src/modules/scan/domain/reading-pool.ts";
 import { simonAnswersToBlocks } from "../src/modules/scan/domain/profiles/book-simon-blume-respostas-v1.ts";
 import { visionPromptFor } from "../src/modules/scan/domain/vision-prompts.ts";
 import { PrismaScanApproval } from "../src/modules/scan/infrastructure/prisma-scan-approval.ts";
@@ -28,6 +31,8 @@ import { asStorageKey } from "../src/shared/ports/storage-provider.ts";
  *   ocr         `ocr-publication.ts <id> <lingua>` antes de tudo (uma vez por livro)
  *   rodar       varre (sem visão; com --visao, lê pela IA; com --aprovar, aprova na cópia)  [--etapa x] [--ate <página>]
  *   exportar    junta a leitura da visão da última execução ao cache.json (lotes de páginas: --de/--ate) <livro> <etapa> <cache.json>
+ *   religar     leituras já feitas (<hash>.png + <hash>.txt, a pasta do leitor) religadas ao recorte de mesmos bytes: grava o cache <livro>-<etapa>.json e, em
+ *               <pasta-faltas>, os recortes que ainda faltam ler.  religar <livro> principal <cache.json> <pasta-faltas> [<pasta-de-leituras>…]
  *   instalar    instala na cópia o PDF reconhecido de <cache-dir>/<livro>-ocr.pdf (o OCR direto, ver anpec/imagem-mat-ocr-direto.sh)
  *   pdf         copia o PDF reconhecido (o OCR) da cópia para <cache-dir>/<livro>-ocr.pdf      <livro> <cache-dir>
  *   aplicar     NO BANCO REAL, SEM IA (supervisor, app parado, com backup): instala o PDF reconhecido do cache, varre sem visão, devolve a leitura do cache e,
@@ -222,6 +227,82 @@ if (mode === "rodar") {
   for (const item of items) merged.set(item.key, item);
   writeFileSync(file, JSON.stringify([...merged.values()]));
   log(`${items.length} leituras desta execução; ${merged.size} no cache ${file}`);
+} else if (mode === "religar") {
+  // Leituras feitas por quem lê os recortes (a assinatura Claude, sem a IA do Hub): cada leitura é de um recorte (<hash>.png + <hash>.txt), e o recorte de agora
+  // com os mesmos bytes recebe a mesma leitura. A primeira linha da leitura é o número impresso ("7-55."), conferido com o do item: o que não confere fica sem
+  // leitura. O que falta vai para <pasta-faltas>/<hash>.png|json. Só o EXERCISE vai à visão (o ITEM "(a)" e a figura ficam no texto do problema).
+  const [stageId, file, faltas, ...dirs] = rest;
+  const stage = book.stages.find((entry) => entry.id === stageId);
+  if (!stage || !file || !faltas || stage.id !== "principal") throw new Error("uso: religar <livro> principal <cache.json> <pasta-faltas> [<pasta-de-leituras>…]");
+  const run = (await deps.store.listRuns(book.publicationId)).filter((entry) => entry.profileId === stage.profile && entry.state === "READY_FOR_REVIEW").sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+  if (!run) throw new Error(`nenhuma execução pronta de ${stage.profile}`);
+  const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+  const pool = new Map<string, string>();
+  for (const dir of [...dirs, faltas]) {
+    if (!existsSync(dir)) continue;
+    for (const name of readdirSync(dir).filter((entry) => entry.endsWith(".txt"))) {
+      const png = path.join(dir, name.replace(/\.txt$/, ".png"));
+      if (!existsSync(png)) continue;
+      const text = readFileSync(path.join(dir, name), "utf8").trim();
+      if (text !== "") pool.set(sha(readFileSync(png)), text);
+    }
+  }
+  log(`${pool.size} leituras com recorte no índice`);
+  const key = await storageKeyOfAsset(run.sourceAssetId);
+  if (!key) throw new Error("o PDF fonte da execução não está no acervo");
+  const pdf = await deps.opener.open((await deps.storage.get(asStorageKey(key))).content);
+  mkdirSync(faltas, { recursive: true });
+  const targets = (await deps.store.listItems(run.id)).filter((item) => item.kind === "EXERCISE" && item.needsMath);
+  const out: ScanItem[] = [];
+  const missing: string[] = [];
+  const divergent: { key: string; esperado: string; lido: string }[] = [];
+  const written = new Set<string>();
+  for (const item of targets) {
+    const printed = String(item.metadata["printed"] ?? "");
+    const prompt = visionPromptOf(item) ?? "";
+    const dpi = visionDpiOf(item);
+    const parts: (string | null)[] = [];
+    for (const region of item.regions) {
+      let image: Uint8Array;
+      try {
+        image = await pdf.renderRegion(region.pageNumber, region.box, dpi);
+      } catch (error) {
+        if (error instanceof BlankRegionError) continue;
+        throw error;
+      }
+      const hash = sha(image);
+      const text = pool.get(hash) ?? null;
+      parts.push(text);
+      if (text === null && !written.has(hash)) {
+        written.add(hash);
+        writeFileSync(path.join(faltas, `${hash}.png`), image);
+        writeFileSync(path.join(faltas, `${hash}.json`), JSON.stringify({ key: hash, item: item.key, esperado: printed, regiao: parts.length, pagina: region.pageNumber, prompt, image: `${hash}.png`, camada: item.text }, null, 1));
+      }
+    }
+    if (parts.length === 0 || parts.some((part) => part === null)) {
+      missing.push(item.key);
+      continue;
+    }
+    // O recorte de continuação (a página seguinte) vem com "?" no lugar do número, e o que ele traz só de "figura" sai.
+    const joined = parts.map((part, at) => (at === 0 ? part! : stripUnreadNumber(part!))).filter((part, at) => at === 0 || !/^\s*\\fbox\{\?\}\s*$/.test(part)).join("\n\n");
+    const lead = printedDashLead(joined);
+    if (lead === null || lead.number !== printed) {
+      divergent.push({ key: item.key, esperado: printed, lido: lead === null ? "(sem número)" : lead.number });
+      continue;
+    }
+    const clean = lead.body === "" ? null : cleanReading(`${item.number}. ${lead.body}`);
+    if (clean === null || clean === "") {
+      missing.push(item.key);
+      continue;
+    }
+    out.push({ ...item, mathResult: { latex: clean, confidence: null, alternatives: [], providerId: "leitor-claude", model: "claude", durationMs: 0, recognizedAt: new Date().toISOString() } });
+  }
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(out));
+  log(`${targets.length} exercícios na execução ${run.id.slice(0, 8)}: ${out.length} com leitura (por imagem), ${missing.length} sem leitura, ${divergent.length} com número divergente; ${written.size} recortes a ler em ${faltas}`);
+  if (divergent.length > 0) log("divergentes:", JSON.stringify(divergent.slice(0, 30)));
+  log("sem leitura:", missing.join(" "));
+  writeFileSync(path.join(path.dirname(file), `${bookName}-religar.json`), JSON.stringify({ semLeitura: missing, divergentes: divergent }, null, 1));
 } else if (mode === "criterio") {
   // Mede o critério de visão: lê pela visão uma amostra dos itens que o critério MANDOU à visão e dos que NÃO mandou.
   const [stageId, file] = rest;
@@ -291,6 +372,6 @@ if (mode === "rodar") {
     if (!confirm) log("ensaio: nada aprovado. Para aprovar, rode de novo com CONFIRM=yes.");
   }
 } else {
-  throw new Error("modo: rodar | aprovar | criterio | exportar | instalar | pdf | aplicar");
+  throw new Error("modo: rodar | aprovar | criterio | exportar | religar | instalar | pdf | aplicar");
 }
 process.exit(0);

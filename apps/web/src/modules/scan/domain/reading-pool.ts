@@ -29,3 +29,15 @@ export function stripUnreadNumber(reading: string): string {
   const lead = printedLead(reading);
   return lead !== null && lead.number === "?" ? lead.body : reading;
 }
+
+/**
+ * O número `capítulo-problema` da primeira linha de uma leitura do Hadley ("7-55.", "*5-10."): o OCR e a mão escrevem o hífen de vários jeitos, e
+ * o número volta com hífen simples ("7-55"). `?` é o recorte de continuação, sem número impresso.
+ */
+const DASH_LEAD = /^\s*\$?\s*(\*?)\s*(\d{1,2}\s*[-–—~]{1,2}\s*\d{1,3}|\?)\s*[.,]?\s*(\*?)\s*\$?\s*(?:\n|\s|$)/;
+
+export function printedDashLead(reading: string): PrintedLead | null {
+  const lead = DASH_LEAD.exec(reading);
+  if (lead === null) return null;
+  return { number: lead[2]!.replace(/\s+/g, "").replace(/[–—~]+/g, "-"), star: lead[1] === "*" || lead[3] === "*", body: reading.slice(lead[0].length).trim() };
+}
