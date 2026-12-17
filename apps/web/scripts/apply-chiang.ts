@@ -3,7 +3,7 @@
  *
  *   DATABASE_URL=file:<banco> STORAGE_ROOT=<pasta> AI_BASE_URL=… AI_VISION_MODEL=… \
  *   bun --conditions=react-server run scripts/apply-chiang.ts [--respostas]
- *     [--etapa ocr|capturar|aprovar|tudo] [--paginas A-B] [--sem-visao | --ia | --contar] [--nova] [--aplicar] [--cache <pasta>] [--saida <json>]
+ *     [--etapa ocr|capturar|aprovar|tudo] [--paginas A-B] [--sem-visao | --ia | --contar] [--nova] [--reinstalar-ocr] [--aplicar] [--cache <pasta>] [--saida <json>]
  *
  * O PDF do Calibre é escaneado em ~96 dpi, com uma camada de OCR do PaperPort sem acentos e sem matemática. Antes da primeira
  * varredura o script INSTALA como fonte o PDF reconhecido em português (`<cache>/chiang-ocr.pdf`, feito por
@@ -278,7 +278,7 @@ async function capture(book: Book): Promise<string> {
   }
   const started = Date.now();
   await runScan(
-    { store, storage, opener: new PdfjsDocumentReader(), sourceKey: storageKeyOfAsset, figures, math: createMathPass(recognizer, aiModel) },
+    { store, storage, opener: new PdfjsDocumentReader(), sourceKey: storageKeyOfAsset, figures, math: createMathPass(recognizer, aiModel, { concurrency: Math.max(1, Number(process.env["AI_CONCURRENCY"] ?? 1) || 1) }) },
     run.id,
   );
   const done = await store.findRun(run.id);
