@@ -21,6 +21,9 @@ import type * as PdfJsModule from "pdfjs-dist/legacy/build/pdf.mjs";
 
 type PdfJs = typeof PdfJsModule;
 
+/** Quanto esperar o pdf.js entregar a imagem da página antes de desistir dela e renderizar. */
+const IMAGE_OBJECT_WAIT_MS = 8_000;
+
 const GLYPH_NAME = /^(HS?)(\d{3,6})$/;
 
 let pdfjsPromise: Promise<PdfJs> | null = null;
@@ -438,8 +441,14 @@ export class PdfjsDocumentReader implements PdfDocumentOpener {
         // Só a imagem que cobre a maior parte da página (em pixels do PDF, 1:1 com o ponto).
         if (!(iw * ih >= pageArea * 0.5)) continue;
         // O objeto chega quando o pdf.js termina de decodificar: o callback espera por ele.
+        // Em alguns PDFs (o Hill, depois das páginas 1 a 5) o callback nunca volta e a varredura trava para sempre: passado o prazo,
+        // a página cai na renderização, que não depende dele.
         const image = await new Promise<{ width: number; height: number; kind: number; data?: Uint8ClampedArray } | undefined>((resolve) => {
-          page.objs.get(id, resolve);
+          const timer = setTimeout(() => resolve(undefined), IMAGE_OBJECT_WAIT_MS);
+          page.objs.get(id, (object: { width: number; height: number; kind: number; data?: Uint8ClampedArray } | undefined) => {
+            clearTimeout(timer);
+            resolve(object);
+          });
         });
         if (!image?.data || ![2, 3].includes(image.kind)) continue;
         const channels = image.kind === 2 ? 3 : 4;
