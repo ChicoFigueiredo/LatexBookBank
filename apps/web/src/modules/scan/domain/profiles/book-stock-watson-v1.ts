@@ -86,7 +86,8 @@ function reshapePanels(page: PageModel): PageModel {
     const header = inside.filter((line) => line.y0 < caption.y0 + 26 && sizeOf(line) <= 10 && line.x0 < panel.x0 + 200);
     const top = Math.max(caption.y1, ...header.map((line) => line.y1)) + 1;
     // A nota de baixo ("Note:", "Source:", "Notes:") e tudo o que vem depois dela.
-    const notes = inside.filter((line) => line.y0 > top + 20 && /^(?:Notes?|Source|Sources)\b[:.]?/.test(text(line)));
+    // Ou o parágrafo que explica o gráfico, embaixo dele ("The distributions are the sampling distributions of …"): frase longa, a mais de 60 pt da legenda.
+    const notes = inside.filter((line) => line.y0 > top + 60 && (/^(?:Notes?|Source|Sources)\b[:.]?/.test(text(line)) || line.text.trim().length > 60));
     const bottom = notes.length > 0 ? Math.min(...notes.map((line) => line.y0)) - 1 : panel.y1;
     // O texto explicativo à esquerda do gráfico: linhas de prosa do mesmo lado, que acabam antes do meio do painel.
     const mid = (panel.x0 + panel.x1) / 2;
