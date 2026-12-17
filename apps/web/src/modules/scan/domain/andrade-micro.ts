@@ -536,8 +536,25 @@ export function mdToLatex(md: string): string {
   };
   // `$$ … $$` em várias linhas vira uma linha só antes de separar por linha.
   const joined = md.replace(/\$\$([\s\S]+?)\$\$/g, (_w, body: string) => `$$${body.replace(/\s*\n\s*/g, " ")}$$`);
-  for (const raw of joined.split("\n")) {
-    const line = raw.trim();
+  const rows = joined.split("\n");
+  for (let at = 0; at < rows.length; at++) {
+    const line = rows[at]!.trim();
+    if (/^\|.*\|$/.test(line)) {
+      // Tabela em Markdown: as linhas seguidas que começam e terminam com "|" viram um `tabular`.
+      closeList();
+      const table: string[][] = [];
+      while (at < rows.length && /^\|.*\|$/.test(rows[at]!.trim())) {
+        const cells = rows[at]!.trim().slice(1, -1).split("|").map((c) => c.trim());
+        if (!cells.every((c) => /^:?-{2,}:?$/.test(c))) table.push(cells);
+        at++;
+      }
+      at--;
+      const cols = Math.max(...table.map((r) => r.length));
+      out.push("\\begin{center}", `\\begin{tabular}{|${"c|".repeat(cols)}}`, "\\hline");
+      for (const r of table) out.push(`${Array.from({ length: cols }, (_v, k) => inline(r[k] ?? "")).join(" & ")} \\\\ \\hline`);
+      out.push("\\end{tabular}", "\\end{center}");
+      continue;
+    }
     if (line === "") {
       closeList();
       out.push("");

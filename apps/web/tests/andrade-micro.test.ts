@@ -176,3 +176,13 @@ describe("andrade-micro: cifrão e notas no LaTeX", () => {
     expect(tex).not.toContain("{{nota");
   });
 });
+
+describe("andrade-micro: tabelas", () => {
+  it("tabela em Markdown vira tabular aceita pela trava", () => {
+    const tex = mdToLatex("Antes.\n\n| A \\ B | c | d |\n|---|---|---|\n| a | 5,5 | 0,10 |\n| b | 10,0 | $x^2$ |\n\nDepois.");
+    expect(tex).toContain("\\begin{tabular}{|c|c|c|}");
+    expect(tex).toContain("a & 5,5 & 0,10 \\\\ \\hline");
+    expect(tex).not.toContain("|---");
+    expect(latexProblem(tex)).toBeNull();
+  });
+});
