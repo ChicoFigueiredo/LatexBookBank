@@ -146,7 +146,7 @@ export function linhasDaPagina(page: PaginaLida): Linha[] {
     } else out.push({ pagina: page.pagina, texto: line });
   }
   // A nota sem chamada no texto (a visão a lê no pé da página) fica no fim da página, para não se perder.
-  const used = new Set([...out.map((l) => l.texto).join("\n").matchAll(/\{\{nota:([^}]*)\}\}/g)].map((m) => m[1]));
+  const used = new Set(tirarNotas(out.map((l) => l.texto).join("\n"), () => "").notas);
   for (const text of notes.values()) if (!used.has(text) && text !== "") out.push({ pagina: page.pagina, texto: `{{nota:${text}}}` });
   return out;
 }
@@ -445,7 +445,38 @@ export function montarLivro(paginas: readonly PaginaLida[], sumario: readonly En
 
 // ─── Markdown da visão → LaTeX ──────────────────────────────────────────────
 
-const MATH_SEGMENT = /\$\$([\s\S]+?)\$\$|\$((?:\\.|[^$\\\n])+?)\$/g;
+/** Tira de uma linha as notas `{{nota:…}}` (com chaves balanceadas dentro) e devolve o texto com um marcador no lugar de cada uma. */
+function tirarNotas(s: string, marcador: (indice: number) => string): { texto: string; notas: string[] } {
+  const notas: string[] = [];
+  let texto = "";
+  let i = 0;
+  while (i < s.length) {
+    const at = s.indexOf("{{nota:", i);
+    if (at < 0) break;
+    let depth = 0;
+    let end = -1;
+    for (let j = at + 2; j < s.length; j++) {
+      if (s[j] === "{") depth++;
+      else if (s[j] === "}") {
+        if (depth === 0 && s[j + 1] === "}") {
+          end = j;
+          break;
+        }
+        depth--;
+      }
+    }
+    if (end < 0) break;
+    texto += s.slice(i, at) + marcador(notas.length);
+    notas.push(s.slice(at + "{{nota:".length, end));
+    i = end + 2;
+  }
+  return { texto: texto + s.slice(i), notas };
+}
+
+/** O trecho entre `$…$` que é prosa (duas palavras ou mais fora dos comandos) não é matemática: o `$` de abertura era dinheiro. */
+const pareceProsa = (inner: string): boolean => (inner.replace(/\\[A-Za-z]+/g, " ").match(/[A-Za-zÀ-ÿ]{3,}/g) ?? []).length >= 2;
+
+const MATH_SEGMENT = /\$\$([\s\S]+?)\$\$|(?<!\\)\$((?:\\.|[^$\\\n])+?)\$/g;
 
 /** O texto fora da matemática: escapado, com ênfase simples. */
 function proseToLatex(text: string): string {
@@ -470,17 +501,28 @@ export function mdToLatex(md: string): string {
   const inline = (s: string): string => {
     let pos = 0;
     let res = "";
-    const notes: string[] = [];
-    const withoutNotes = s.replace(/\{\{nota:([^}]*)\}\}/g, (_w, n: string) => {
-      notes.push(n);
-      return `NOTAPH${notes.length - 1}XX`;
-    });
-    for (const m of withoutNotes.matchAll(MATH_SEGMENT)) {
-      res += proseToLatex(withoutNotes.slice(pos, m.index));
-      res += m[1] !== undefined ? `\\[${m[1]!.trim()}\\]` : `$${m[2]!.trim()}$`;
-      pos = m.index! + m[0].length;
+    const { texto: withoutNotes, notas: notes } = tirarNotas(s, (n) => `NOTAPH${n}XX`);
+    const prose = (t: string): string => proseToLatex(t.replace(/\\\$/g, "$"));
+    const re = new RegExp(MATH_SEGMENT.source, "g");
+    for (let m = re.exec(withoutNotes); m !== null; m = re.exec(withoutNotes)) {
+      if (m[2] !== undefined && pareceProsa(m[2])) {
+        res += `${prose(withoutNotes.slice(pos, m.index))}\\$`;
+        pos = m.index + 1;
+        re.lastIndex = pos;
+        continue;
+      }
+      res += prose(withoutNotes.slice(pos, m.index));
+      const body = (m[1] ?? m[2]!).trim();
+      const inMath: string[] = [];
+      const cleaned = body.replace(/NOTAPH\d+XX/g, (w) => {
+        inMath.push(w);
+        return "";
+      });
+      res += m[1] !== undefined ? `\\[${cleaned.trim()}\\]` : `$${cleaned.trim()}$`;
+      res += inMath.join("");
+      pos = m.index + m[0].length;
     }
-    res += proseToLatex(withoutNotes.slice(pos));
+    res += prose(withoutNotes.slice(pos));
     return res.replace(/NOTAPH(\d+)XX/g, (_w, i: string) => ` \\emph{(nota: ${mdToLatex(notes[Number(i)]!).replace(/\n+/g, " ")})}`);
   };
   // `$$ … $$` em várias linhas vira uma linha só antes de separar por linha.

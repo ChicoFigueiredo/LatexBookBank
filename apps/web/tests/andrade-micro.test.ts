@@ -161,3 +161,18 @@ describe("andrade-micro: solução sem cabeçalho", () => {
     expect(q.avisos).toContain("solucao-sem-cabecalho");
   });
 });
+
+describe("andrade-micro: cifrão e notas no LaTeX", () => {
+  it("cifrão de dinheiro em prosa não abre matemática", () => {
+    const tex = mdToLatex("O imposto de $1 sobre a calça que custa$10 é sobre quantidade, e $x+y$ fica.");
+    expect(tex).toContain("\\$1");
+    expect(tex).toContain("$x+y$");
+    expect(latexProblem(tex)).toBeNull();
+  });
+  it("nota com chaves e nota dentro de equação saem como texto depois da equação", () => {
+    const tex = mdToLatex("$$a = b {{nota:Ver $\\text{cov}(X,Y)$ agora.}}$$\n\nFim.");
+    expect(tex).toContain("\\[a = b\\]");
+    expect(tex).toContain("(nota:");
+    expect(tex).not.toContain("{{nota");
+  });
+});
