@@ -4,9 +4,10 @@ import type { NodeKind } from "@modules/document-tree/domain/node-kind";
 // Os plugins se registram ao serem importados, e é o plugin que diz se o tipo tem alternativas.
 import "@modules/questions/domain/plugins";
 import { isQuestionType, type QuestionType } from "@modules/questions/domain/question-type";
-import { optionsOf, pluginFor } from "@modules/questions/domain/question-type-plugin";
+import { optionsOf, pluginFor, subquestionReadingOf } from "@modules/questions/domain/question-type-plugin";
 import { marksOfDecision, type SubquestionMarks } from "@modules/questions/domain/subquestion-marks";
 import { resolveDoubtful } from "@modules/questions/domain/subquestion-arbitration";
+import { partialItemsSplit } from "./partial-items-split";
 import { decideSubquestions, type SplitInput, type SubquestionDecision } from "@modules/questions/domain/subquestion-split";
 
 import {
@@ -499,12 +500,16 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
     // não passa cede o lugar ao texto do OCR, com o motivo na questão ("Com problema" + `captura-revisar`).
     const capture = guardCapture(item, blockOf(item));
     const source = capture.item;
-    const tentativa = questionLatex(source, children, withOptions);
+    // ANPEC (`itemsApart`): cada item foi lido no seu recorte, e a leitura passa pelas mesmas travas da questão.
+    const guardedItems = item.metadata["itemsApart"] === 1 ? children.map((child) => (child.kind === "ITEM" ? { child, guard: guardCapture(child, null) } : { child, guard: null })) : null;
+    const itemsForLatex = guardedItems === null ? children : guardedItems.map(({ child, guard }) => guard?.item ?? child);
+    const itemProblems = (guardedItems ?? []).flatMap(({ child, guard }) => (guard?.problems ?? []).map((problem) => `item ${child.number ?? "?"}): ${problem}`));
+    const tentativa = questionLatex(source, itemsForLatex, withOptions);
     const rebaixa = fromZone && withOptions && tentativa.options.length < MIN_ALTERNATIVES;
     const type: QuestionType = rebaixa ? "DISCURSIVE" : wanted;
     // A instrução comum do bloco entra na frente do enunciado, e a resposta do "R." sai dele (livro
     // que traz as duas no próprio item): só quando o perfil as marcou em `metadata`.
-    const book = withBookParts(source, rebaixa ? questionLatex(source, children, false) : tentativa);
+    const book = withBookParts(source, rebaixa ? questionLatex(source, itemsForLatex, false) : tentativa);
     const latex: QuestionLatex = book.latex;
 
     const answerItems = items.filter(
@@ -540,7 +545,24 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
       options: latex.options.map((statementLatex) => ({ statementLatex, isCorrect: false })),
       ...(item.metadata["stemOnly"] === 1 ? { freeItems: true } : {}),
     };
-    const byText = decideSubquestions(splitInput);
+    const decided = decideSubquestions(splitInput);
+    // ANPEC (ADR 0025): as letras dos ITENS do scan (⓪ a ④ lidos do PDF) dizem onde cada subquestão abre. O pedaço de questão com "c)" e "e)", o "d)" só,
+    // o enunciado com lista própria ou com um "a)" perdido não são lista que o divisor reconheça; e a lista que a visão leu com um item a menos ou a mais
+    // (duas linhas coladas) não casa com os itens: vai à revisão, e não ganha subquestão com a letra trocada.
+    const itemLetters = children.filter((child) => child.kind === "ITEM" && child.reviewState !== "REJECTED").flatMap((child) => letterOfItem(child) ?? []);
+    const fromVision = subquestionReadingOf(type) === "free" && source.metadata["visionIsSource"] === 1 && itemLetters.length > 0;
+    const partsLetters = decided.kind === "split" ? decided.parts.map((part) => letterOfLabel(part.originalLabel) ?? "?").sort().join("") : "";
+    const matchesItems = decided.kind === "split" && partsLetters === [...new Set(itemLetters)].sort().join("");
+    const byText: SubquestionDecision =
+      fromVision && !matchesItems
+        ? (partialItemsSplit(splitInput, itemLetters) ??
+          (decided.kind === "split"
+            ? { kind: "doubtful", reason: `o enunciado lido tem as subquestões ${partsLetters.split("").join(", ")} e o PDF tem os itens ${[...new Set(itemLetters)].sort().join(", ")}` }
+            : // A lista que a visão leu com letra repetida ("b) … b)") não se divide: sem a marca, os itens ficariam calados no enunciado do pai.
+              decided.kind === "none"
+              ? { kind: "doubtful", reason: `o enunciado lido não se divide e o PDF tem os itens ${[...new Set(itemLetters)].sort().join(", ")}` }
+              : decided))
+        : decided;
     /*
       O veredito da IA de visão, quando a passada de estrutura já olhou esta lista (ADR 0012).
 
@@ -618,9 +640,10 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
     }
 
     // O enunciado vazio (ou só o número) nunca é aprovado calado: vai à revisão, com o motivo.
+    const allCapture = [...capture.problems, ...itemProblems];
     const captureProblems = book.emptyStatement
-      ? [...capture.problems, "o enunciado ficou vazio (só o número do item): o recorte não trouxe o texto, confira"]
-      : capture.problems;
+      ? [...allCapture, "o enunciado ficou vazio (só o número do item): o recorte não trouxe o texto, confira"]
+      : allCapture;
     if (captureProblems.length > 0) {
       question = {
         ...question,

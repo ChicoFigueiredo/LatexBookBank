@@ -1,4 +1,5 @@
 import { type AnchorMatch, type CaptureProfile, type DocumentZone, type DraftItem, type WalkContext } from "../capture-profile";
+import { escapeLatexText } from "@modules/latex/domain/latex-escape";
 import type { DocLine } from "../document";
 import type { PageModel, TextSpan } from "../page";
 import type { ScanKind } from "../proposal";
@@ -84,6 +85,29 @@ export interface AnpecLayout {
   readonly reboxAfterHeading?: boolean;
   /** O fim do livro é Resolução comentada (ADR 0025): o texto vai para a Resolução da questão, e não para a Resposta (`metadata.answerField`). */
   readonly answersAsSolution?: boolean;
+  /**
+   * A questão que a ANPEC divide por assunto sai em pedaços, um por capítulo, e o pedaço abre no item que cabe ao assunto ("(2) Senhoriagem…"):
+   * o primeiro item de uma questão pode ser qualquer um de (0) a (4), e a letra segue o número do item.
+   */
+  readonly firstItemAnywhere?: boolean;
+  /** A resolução que abre direto no veredito do item ("(0) Verdadeiro."), sem o cabeçalho "Resolução:" (a provas do 2004 do livro de Macro). */
+  readonly verdictOpensResolution?: boolean;
+  /**
+   * A resolução cujas contas a geometria não explica fica com o texto da camada (escapado), em vez de ir à visão: a resolução do livro de
+   * Macro tem ~1.060 faixas de conta, o que levaria horas de placa. A camada traz as letras e os símbolos legíveis; o que ela não lê
+   * (símbolo ilegível) segue para a visão. A leitura pela visão vem depois, do cache, sem mudar o perfil.
+   */
+  readonly noteFromLayer?: boolean;
+  /**
+   * A questão numérica (sem item ⓪ a ④) traz dados "a) … b) …" que o divisor de subquestões tomaria por filhas, e fórmulas: ela vai à visão
+   * (o LaTeX lido do recorte), que a aprovação protege dessa divisão (ADR 0025: a questão numérica não tem subquestões).
+   */
+  readonly numericThroughVision?: boolean;
+  /**
+   * A questão com itens (⓪ a ④) leva só o enunciado (até o primeiro item), e cada item é lido pela visão no recorte dele: a
+   * leitura de um item só não troca letra nem junta itens, como a da questão inteira. A aprovação monta o `enumerate` pelos ITEMs.
+   */
+  readonly itemsApart?: boolean;
 }
 
 const FRONT_LABEL = "Capa e apresentação";
@@ -127,8 +151,6 @@ const match = (kind: ScanKind, label: string | null, number: string | null, titl
   evidence: [evidence],
 });
 
-const isSwissBold = (line: { readonly spans: readonly { readonly fontName: string }[] }): boolean => line.spans.some((span) => /Swiss721BT-Bol/i.test(span.fontName));
-
 /** O número do capítulo aberto, sem o "C" do Material Complementar: o grupo "2002.3" é o mesmo nos dois blocos. */
 const chapterOf = (context: WalkContext): string => ([...context.open].reverse().find((element) => element.kind === "CHAPTER")?.number ?? "").replace(/^C/, "");
 
@@ -164,11 +186,16 @@ const classifyWith = (layout: AnpecLayout) => (context: WalkContext): AnchorMatc
 
   const item = ITEM_MARK.exec(text);
   const last = context.open.at(-1)?.kind;
+  if (layout.verdictOpensResolution === true && /^\(?[0-4]\)\s*(?:Verdadeir|Fals|Anulad)/.test(text) && (last === "QUESTION" || last === "ITEM")) {
+    return match("NOTE", null, null, "Resolução", "until-boundary", "resolução que abre no veredito \"(0) Verdadeiro.\" ou \"(0) Falso.\", sem o cabeçalho \"Resolução:\"");
+  }
   // O item é o "(k)" que continua a sequência 0, 1, 2… do enunciado (na maioria vem como número circulado em Arial Unicode;
   // em alguns enunciados vem em texto comum, mas a sequência é a mesma).
   const previousItem = context.lastSibling("ITEM");
   const expected = last === "QUESTION" || previousItem === null ? 0 : letterIndex(previousItem.number ?? "a") + 1;
-  if (item && (last === "QUESTION" || last === "ITEM") && Number.parseInt(item[1]!, 10) === expected) {
+  // Num pedaço de questão, os itens que vêm são crescentes mas não consecutivos ("(2)" e "(4)", com o "(3)" em outro capítulo).
+  const opensHere = layout.firstItemAnywhere === true && (last === "QUESTION" || (last === "ITEM" && Number.parseInt(item?.[1] ?? "-1", 10) >= expected));
+  if (item && (last === "QUESTION" || last === "ITEM") && (opensHere || Number.parseInt(item[1]!, 10) === expected)) {
     const letter = LETTERS[Number.parseInt(item[1]!, 10)]!;
     return { kind: "ITEM", label: `${letter})`, number: letter, title: null, extent: "until-boundary", lines: 1, confidence: { pattern: 0.95, typography: 0.9 }, evidence: [`item "(${item[1]})" marcado com o número circulado`] };
   }
@@ -192,25 +219,44 @@ const CONTAINS: Readonly<Record<string, readonly ScanKind[]>> = {
 /** O cabeçalho corrido (no alto) e as notas de rodapé (Myriad) não são texto do item. */
 const furnitureSpan2ed = (span: TextSpan): boolean => span.baseline < 45 || /Myriad/i.test(span.fontName) || /^ELSEVIER$/.test(span.text.trim());
 
-const ITEM_NUMBER = /^\(([0-4])\)\s*/;
-const SPAN_ITEM_NUMBER = /^\s*\(([0-4])\)\s*/;
+/**
+ * Os símbolos que a camada traz e o LaTeX da resposta não aceita: as peças de parêntese e colchete grandes (⎛⎜⎝ ⎡⎢⎣ ⎞⎟⎠ ⎤⎥⎦, uma por linha da
+ * fração empilhada) viram um parêntese ou colchete só, a seta para baixo vira `\downarrow`, e as ligaduras e acentos soltos voltam ao normal.
+ */
+export const layerSymbols = (latex: string): string =>
+  latex
+    .replace(/[⎛⎜⎝](?:\s*[⎛⎜⎝])*/gu, "(")
+    .replace(/[⎞⎟⎠](?:\s*[⎞⎟⎠])*/gu, ")")
+    .replace(/[⎡⎢⎣](?:\s*[⎡⎢⎣])*/gu, "[")
+    .replace(/[⎤⎥⎦](?:\s*[⎤⎥⎦])*/gu, "]")
+    .replace(/[⎧⎨⎩⎫⎬⎭]/gu, "")
+    .replace(/⎯+/gu, "-")
+    .replace(/↓/gu, "$\\downarrow$")
+    .replace(/›/gu, "$>$")
+    .replace(/œ/gu, "oe")
+    .replace(/ﬁ/gu, "fi")
+    .replace(/ˆ/gu, "")
+    // As maiúsculas gregas que são a mesma letra do alfabeto latino (Α Β Ε Ζ Η Ι Κ Μ Ν Ο Ρ Τ Χ): a camada as traz no lugar da latina.
+    .replace(/[ΑΒΕΖΗΙΚΜΝΟΡΤΧ]/gu, (letter) => "ABEZHIKMNOPTX"[ "ΑΒΕΖΗΙΚΜΝΟΡΤΧ".indexOf(letter)]!);
+
+const ITEM_NUMBER = /^\s*\(([0-4])\)\s*/;
 
 /** A linha que abria com "(k)" passa a abrir com a letra: "(0) o valor…" vira "a) o valor…". */
 const letterLine = (line: DocLine, letter: string): DocLine => ({
   ...line,
   text: line.text.replace(ITEM_NUMBER, `${letter}) `),
-  // O marcador é o primeiro trecho que abre com "(k)" (a camada pode pôr um trecho vazio ou um espaço antes dele).
-  spans: (() => {
-    const at = line.spans.findIndex((span) => SPAN_ITEM_NUMBER.test(span.text));
-    return line.spans.map((span, index) => (index === (at < 0 ? 0 : at) ? { ...span, text: span.text.replace(at < 0 ? ITEM_NUMBER : SPAN_ITEM_NUMBER, `${letter}) `) } : span));
-  })(),
+  // O "(k)" está no primeiro trecho que o traz (o PDF às vezes abre a linha com um trecho vazio ou só de espaço).
+  spans: ((first) => line.spans.map((span, index) => (index === first ? { ...span, text: span.text.replace(ITEM_NUMBER, `${letter}) `) } : span)))(Math.max(0, line.spans.findIndex((span) => ITEM_NUMBER.test(span.text)))),
 });
 
 /** O item "(0)" vira "a)": a letra é o rótulo que a aprovação usa para repartir o enunciado e a resposta. */
 function letterItem(draft: DraftItem): DraftItem {
   const first = draft.lines[0];
   if (draft.kind !== "ITEM" || first === undefined || draft.number === null) return draft;
-  return { ...draft, text: draft.text.replace(ITEM_NUMBER, `${draft.number}) `), lines: [letterLine(first, draft.number), ...draft.lines.slice(1)] };
+  // O "(k)" pode não estar na primeira linha do rascunho (uma linha vazia antes): a letra entra na primeira que o traz.
+  const at = draft.lines.findIndex((line) => ITEM_NUMBER.test(line.text));
+  const lines = at <= 0 ? [letterLine(first, draft.number), ...draft.lines.slice(1)] : draft.lines.map((line, index) => (index === at ? letterLine(line, draft.number!) : line));
+  return { ...draft, text: draft.text.replace(ITEM_NUMBER, `${draft.number}) `), lines };
 }
 
 /** As linhas de item que o enunciado da questão leva (o percurso as deixa nele) também ganham a letra. */
@@ -242,6 +288,41 @@ const MARK_BEFORE_VERDICT = /(^|\s+)\(?([0-4])\)\s*(?=Verdadeir|Fals|Anulad|Corr
 export const lettersOfResolution = (text: string): string =>
   text.replace(MARK_BEFORE_VERDICT, (_all, before: string, digit: string, offset: number) => `${offset === 0 || before === "" ? before : "\n\n"}${LETTERS[Number.parseInt(digit, 10)]!}) `);
 
+const rowOverlap = (a: DocLine, b: DocLine): number => Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+
+/**
+ * O texto que segue uma conta em imagem na mesma linha do marcador do item ("④ Seja [conta] uma série convergente…") é outra linha
+ * da camada, e a conta em imagem (alta) a faz começar um fio acima do marcador: o documento a ordena antes dele e o percurso a deixa no
+ * item de antes. As linhas à direita do marcador, na mesma faixa dele e antes dele na ordem, voltam a ser do item que o marcador abre.
+ */
+function reclaimRowLines(drafts: readonly DraftItem[], tools: ReturnType<typeof pageTools>): readonly DraftItem[] {
+  const byParent = new Map<string, DraftItem[]>();
+  for (const draft of drafts) {
+    if (draft.kind === "ITEM" && draft.parentKey !== null && draft.lines[0] !== undefined) byParent.set(draft.parentKey, [...(byParent.get(draft.parentKey) ?? []), draft]);
+  }
+  const changed = new Map<string, DraftItem>();
+  const current = (draft: DraftItem): DraftItem => changed.get(draft.key) ?? draft;
+  for (const [parentKey, items] of byParent) {
+    const ordered = [...items].sort((a, b) => a.lines[0]!.order - b.lines[0]!.order);
+    for (const [index, item] of ordered.entries()) {
+      const marker = item.lines[0]!;
+      const source = index === 0 ? drafts.find((draft) => draft.key === parentKey) : current(ordered[index - 1]!);
+      if (source === undefined) continue;
+      const moved = current(source).lines.filter(
+        (line) => line.order < marker.order && line.pageNumber === marker.pageNumber && line.x0 > marker.x0 + 1 && rowOverlap(line, marker) >= 0.6 * Math.min(line.y1 - line.y0, marker.y1 - marker.y0),
+      );
+      if (moved.length === 0) continue;
+      const gone = new Set(moved.map((line) => line.order));
+      const strip = (draft: DraftItem): DraftItem => reboxByLines({ ...draft, lines: draft.lines.filter((line) => !gone.has(line.order)) }, tools);
+      changed.set(source.key, strip(current(source)));
+      const question = drafts.find((draft) => draft.key === parentKey);
+      if (question !== undefined && question.key !== source.key) changed.set(question.key, strip(current(question)));
+      changed.set(item.key, reboxByLines({ ...current(item), lines: [marker, ...moved, ...current(item).lines.slice(1)] }, tools));
+    }
+  }
+  return changed.size === 0 ? drafts : drafts.map(current);
+}
+
 function refineWith(layout: AnpecLayout, keepNotes: boolean) {
   const furnitureSpan = layout.furniture;
   return function refine(drafts: readonly DraftItem[], context: { readonly pages: readonly PageModel[] }): readonly DraftItem[] {
@@ -268,14 +349,28 @@ function refineWith(layout: AnpecLayout, keepNotes: boolean) {
       return reboxByLines({ ...draft, lines: draft.lines.filter((line) => line.order < start) }, tools);
     });
 
-    const itemStarts = new Map<number, string>();
+    // `itemsApart`: o enunciado da questão acaba onde o primeiro item começa (os itens têm o recorte deles).
+    const firstItem = new Map<string, number>();
+    const trimmedItems = layout.itemsApart === true ? reclaimRowLines(trimmed, tools) : trimmed;
+    if (layout.itemsApart === true) {
+      for (const draft of trimmedItems) {
+        const start = draft.lines[0]?.order;
+        if (draft.kind === "ITEM" && draft.parentKey !== null && start !== undefined) firstItem.set(draft.parentKey, Math.min(firstItem.get(draft.parentKey) ?? Number.POSITIVE_INFINITY, start));
+      }
+    }
+    const stems = firstItem.size === 0 ? trimmedItems : trimmedItems.map((draft): DraftItem => {
+      const start = draft.kind === "QUESTION" ? firstItem.get(draft.key) : undefined;
+      if (start === undefined || !draft.lines.some((line) => line.order >= start)) return draft;
+      const stem = draft.lines.filter((line) => line.order < start);
+      return stem.length === 0 ? draft : reboxByLines({ ...draft, lines: stem }, tools);
+    });
+    // `stemOnlyQuestions` (Microeconomia): o item é lido pelo próprio recorte (`readOwnCrop`) e a aprovação o junta ao enunciado com a letra da estrutura.
     const firstItemLine = new Map<string, number>();
-    for (const draft of trimmed) {
+    for (const draft of trimmedItems) {
       const order = draft.kind === "ITEM" && draft.parentKey !== null ? draft.lines[0]?.order : undefined;
       if (order !== undefined && draft.parentKey !== null) firstItemLine.set(draft.parentKey, Math.min(order, firstItemLine.get(draft.parentKey) ?? order));
     }
-    const stemmed = layout.stemOnlyQuestions !== true ? trimmed : trimmed.map((draft): DraftItem => {
-      // O item de uma questão que só guarda o enunciado comum é lido pelo próprio recorte (`readOwnCrop`).
+    const stemmed = layout.stemOnlyQuestions !== true ? stems : trimmedItems.map((draft): DraftItem => {
       if (draft.kind === "ITEM" && draft.parentKey !== null && firstItemLine.has(draft.parentKey)) return { ...draft, metadata: { ...draft.metadata, readOwnCrop: 1 } };
       const start = draft.kind === "QUESTION" ? firstItemLine.get(draft.key) : undefined;
       if (start === undefined) return draft;
@@ -283,7 +378,10 @@ function refineWith(layout: AnpecLayout, keepNotes: boolean) {
       if (stem.length === 0 || stem.length === draft.lines.length) return draft;
       return reboxByLines({ ...draft, lines: stem, text: stem.map((line) => line.text).join("\n"), metadata: { ...draft.metadata, stemOnly: 1 } }, tools);
     });
-    for (const draft of trimmed) if (draft.kind === "ITEM" && draft.number !== null && draft.lines[0] !== undefined) itemStarts.set(draft.lines[0].order, draft.number);
+    const withItems = new Set(stemmed.filter((draft) => draft.kind === "ITEM" && draft.parentKey !== null).map((draft) => draft.parentKey));
+
+    const itemStarts = new Map<number, string>();
+    for (const draft of stemmed) if (draft.kind === "ITEM" && draft.number !== null && draft.lines[0] !== undefined) itemStarts.set(draft.lines[0].order, draft.number);
 
     const read = stemmed.flatMap((draft): DraftItem[] => {
       if (draft.kind === "CONTENT") {
@@ -294,12 +392,19 @@ function refineWith(layout: AnpecLayout, keepNotes: boolean) {
         const stripped = withoutHeading(letterStatement(letterItem(draft), itemStarts), layout.resolutionHeading);
         // O recorte que vai à visão não leva o "Questão N" nem o "Resolução:": o rótulo vai em `originalLabel`.
         const reboxed = layout.reboxAfterHeading === true;
-        const relatexed = relatex(reboxed ? reboxByLines(stripped, tools) : stripped, tools, furnitureSpan, layout.mathToVision === true);
+        const viaVision = relatex(reboxed ? reboxByLines(stripped, tools) : stripped, tools, furnitureSpan, layout.mathToVision === true);
+        const layerOnly = layout.noteFromLayer === true && draft.kind === "NOTE" && viaVision.needsMath && viaVision.metadata["visionCause"] === "geometria não explica a faixa";
+        const fromLayer = layerOnly ? { ...viaVision, needsMath: false, latex: escapeLatexText(viaVision.text), metadata: { ...viaVision.metadata, noteFromLayer: 1 } } : viaVision;
+        const relatexed = layout.noteFromLayer === true && draft.kind === "NOTE" && typeof fromLayer.latex === "string" ? { ...fromLayer, latex: layerSymbols(fromLayer.latex) } : fromLayer;
         // A linha de conta com a letra do item dentro do `$…$` ("$a) E(X)$") não abre pela letra para o divisor de subquestões.
         const read = reboxed && relatexed.latex !== null && relatexed.latex !== undefined ? { ...relatexed, latex: lettersOutOfMath(relatexed.latex) } : relatexed;
         // Sem o "Questão N" no recorte, a leitura da visão não abre com o número: a trava do número não vale (`numberless`). A equação é
         // imagem, que a camada não lê: a visão é a fonte e a conferência com a camada não a troca pelo texto sem equação (`visionIsSource`).
-        return [reboxed ? { ...read, metadata: { ...read.metadata, visionIsSource: 1, ...(draft.kind === "QUESTION" ? { numberless: 1 } : {}) } } : read];
+        // `itemsApart`: a questão diz que os itens vêm à parte, e cada item com conta em imagem é lido sozinho (`readApart`).
+        const apart = layout.itemsApart === true ? (draft.kind === "ITEM" ? { readApart: 1 } : firstItem.has(draft.key) ? { itemsApart: 1 } : {}) : {};
+        const numeric = layout.numericThroughVision === true && draft.kind === "QUESTION" && !withItems.has(draft.key);
+        const routed = numeric ? { ...read, needsMath: true, latex: null, metadata: { ...read.metadata, captureNeedsVision: 1, visionCause: "questão numérica" } } : read;
+        return [reboxed ? { ...routed, metadata: { ...routed.metadata, visionIsSource: 1, ...apart, ...(draft.kind === "QUESTION" ? { numberless: 1 } : {}) } } : routed];
       }
       // O título do capítulo, da revisão e da prova não vai à visão: o rótulo e o título já são o texto.
       if (draft.kind === "CHAPTER") return [{ ...draft, needsMath: false, title: draft.text.replace(/^\d+\s*/, "").replace(/\s+/g, " ").trim() || draft.title }];

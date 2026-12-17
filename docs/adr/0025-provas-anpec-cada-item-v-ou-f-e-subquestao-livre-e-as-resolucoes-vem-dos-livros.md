@@ -69,6 +69,25 @@ copiadas e com o crédito "lbr". Uma resolução nossa nunca apaga nem reescreve
 texto de um livro nunca apaga o nosso. Item sem nenhum livro que o resolva é a fila natural do que
 escrever.
 
+## Atualização de 16/12/2026: a Resposta pode vir do livro quando o gabarito não a traz
+
+O dono decidiu que as questões que claramente têm correspondente nos livros já publicados também podem copiar a resposta.
+Isto corrige, só neste ponto, a frase "A Resposta nunca vem de um livro": **o gabarito oficial continua sendo a Resposta
+de todo item que o tem** (e o "Anulado" também), e o que muda é o item que **não tem Resposta no gabarito** (os exames de
+1990 a 1992, que a ANPEC não divulgou, e qualquer item que o gabarito não cobre).
+
+- Nesse item, e só nele, a Resposta passa a ser o veredito ("Verdadeiro."/"Falso.") do trecho que o livro dedica ao item,
+  quando o item casa **claramente** com a questão do livro (chave igual, enunciado da questão e do item parecidos, mesma
+  quantidade de itens). A Resposta leva a tag `resposta-do-livro`, e o crédito do livro e a página ficam na Resolução e na
+  âncora `SOLUTION`. Dois livros que discordam entre si não dão Resposta: o item vai para `resolucao-revisar`.
+- Onde há gabarito e o livro discorda, nada muda na Resposta; a cópia entra como diz a regra acima, o item leva
+  `resolucao-revisar` e a divergência entra numa lista de divergências livro × gabarito, para a revisão.
+- Questão numérica e discursiva não têm veredito: nunca recebem Resposta de livro.
+- Dúvida (não casa com clareza) não copia nada: o caso vai para a lista de ambíguos do gerador
+  (`lbb-ensaios/anpec/resolucoes/gera_resolucoes.py`, que grava `provas/<ano>/resolucoes.json` com a origem de cada trecho).
+  A carga da prova (`apply-anpec-prova.ts`, também no `--substituir`) lê esse arquivo, e `apply-anpec-resolucoes.ts` o aplica
+  a um ano que já está no banco, por livro e sem duplicar.
+
 ## Considered options
 
 **Tratar o item V/F como subquestão presa, como numa lista de "quantas são verdadeiras".** Rejeitada. Na
@@ -89,3 +108,9 @@ depois dos recursos.
   varredura própria (ADR 0017).
 - A cópia das resoluções é um passo de aprovação cruzada, como o do livro de resoluções (ADR 0013), com a
   chave acima. Vem depois de a prova e o livro estarem aprovados.
+- **A carga do Exame 2027 (nota de implementação).** Sem a visão (Hub em manutenção), o texto e o LaTeX do exame foram lidos da
+  camada do PDF e das imagens das páginas, revistos por gente e gravados em `lbb-ensaios/anpec/provas/2027/transcricao.json`. Em
+  vez de um perfil de captura, a árvore entra por `scripts/apply-anpec-prova.ts`, sobre o plano puro de
+  `modules/scan/domain/anpec-prova-plan.ts`: a aprovação genérica decide as subquestões pelo texto, reparte a Resposta por letra e
+  casa a resposta por número, e as cinco provas do ano repetem 1–10. A chave `ANPEC:<ano>:<prova>:<questão>[:<item>]` fica em
+  `Question.nickname`; banca e ano, nas colunas `board` e `year`; a matéria, a tag `ANPEC <ano>` e `anulada`, em tags.

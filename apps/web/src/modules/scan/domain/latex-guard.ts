@@ -22,7 +22,7 @@ const words = (list: string): ReadonlySet<string> => new Set(list.split(/\s+/).f
 /** Comandos que só existem em matemática: fora de `$…$`, o LaTeX para com "Missing $ inserted". */
 const MATH_ONLY = words(`
   frac dfrac tfrac sqrt sum prod int oint lim limsup liminf cdot cdots ddots vdots times div pm mp ast star circ bullet
-  leq geq neq le ge ne leqslant geqslant approx equiv cong sim simeq propto doteq prec succ ll gg
+  leq geq neq le ge ne leqslant geqslant approx equiv cong sim simeq propto doteq prec succ preceq succeq precsim succsim ll gg backslash
   in notin ni subset supset subseteq supseteq subsetneq supsetneq nsubseteq cup cap bigcup bigcap setminus varnothing emptyset
   forall exists nexists neg lnot land lor wedge vee oplus otimes therefore because
   rightarrow leftarrow leftrightarrow Rightarrow Leftarrow Leftrightarrow longrightarrow Longrightarrow Longleftrightarrow
@@ -32,7 +32,7 @@ const MATH_ONLY = words(`
   alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi pi varpi rho varrho sigma
   varsigma tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega
   mathbb mathcal mathrm mathbf mathit mathsf mathscr operatorname overline overrightarrow overleftarrow overleftrightarrow widehat widetilde hat bar vec tilde dot ddot imath jmath
-  left right big Big bigg Bigg binom stackrel overset underset displaystyle textstyle scriptstyle limits nolimits substack
+  left right middle big Big bigg Bigg binom stackrel overset underset displaystyle textstyle scriptstyle limits nolimits substack
   sin cos tan cot sec csc log ln exp max min sup inf det gcd deg arg lg Pr mod bmod pmod sinh cosh tanh coth iint iiint dim ker hom
   sen tg cotg cossec cosec arcsen arctg arccotg arcsin arccos arctan senh tgh cotgh mdc mmc
   sinh cosh tanh coth iint iiint iiiint idotsint
@@ -52,10 +52,11 @@ const ANYWHERE = words(`
   begin end item text textbf textit textrm textsf texttt emph textcircled textbackslash textasciitilde textasciicircum
   textbullet textendash textemdash textquoteleft textquoteright textquotedblleft textquotedblright
   quad qquad ldots dots hline noindent par newline hspace vspace centering includegraphics caption label
-  multicolumn cline fbox mbox underline small scriptsize footnotesize large tiny normalsize textwidth linewidth columnwidth hfill
+  fbox mbox underline small scriptsize footnotesize large tiny normalsize textwidth linewidth columnwidth hfill
+  multicolumn cline shortstack medskip smallskip bigskip dotfill raisebox
 `);
 
-const MATH_ENVIRONMENTS = words("cases array aligned align gathered matrix pmatrix bmatrix vmatrix Vmatrix split equation multline");
+const MATH_ENVIRONMENTS = words("cases array aligned align gather gathered matrix pmatrix bmatrix vmatrix Vmatrix split equation multline");
 const TEXT_ENVIRONMENTS = words("itemize enumerate figure center tabular tabularx table flushleft flushright");
 
 /** Os símbolos de conjuntos e lógica que a camada decodificada lê certo e a visão troca por letra. */
@@ -209,8 +210,11 @@ export function latexProblem(latex: string): string | null {
     if (depth < 0) return "chave } sem abrir";
   }
   if (depth !== 0) return "chave { sem fechar";
-  const opened = (latex.match(/(?<!\\)\\\[/g) ?? []).length + (latex.match(/\\\(/g) ?? []).length;
-  const closed = (latex.match(/\\\]/g) ?? []).length + (latex.match(/\\\)/g) ?? []).length;
+  // `\\` é quebra de linha: o `\\[1ex]` e o `\\(` (quebra e abre-parêntese) não abrem matemática, e o `\\pessoas` não é o comando \pessoas.
+  // Trocar o par por dois espaços mantém os índices (a máscara de matemática lê o texto original).
+  const flat = latex.replace(/\\\\/g, "  ");
+  const opened = (flat.match(/\\\[/g) ?? []).length + (flat.match(/\\\(/g) ?? []).length;
+  const closed = (flat.match(/\\\]/g) ?? []).length + (flat.match(/\\\)/g) ?? []).length;
   if (opened !== closed) return "\\[ ou \\( sem fechar";
 
   // Ambientes abrindo e fechando na ordem.
@@ -229,7 +233,7 @@ export function latexProblem(latex: string): string | null {
   if (nested) return nested;
 
   const mask = mathMask(latex);
-  for (const found of latex.matchAll(/\\([A-Za-z]+)/g)) {
+  for (const found of flat.matchAll(/\\([A-Za-z]+)/g)) {
     const name = found[1]!;
     const at = found.index!;
     if (MATH_ONLY.has(name)) {
