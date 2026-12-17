@@ -147,3 +147,17 @@ describe("andrade-micro-plan", () => {
     expect(c.figuras).toBe(1);
   });
 });
+
+describe("andrade-micro: solução sem cabeçalho", () => {
+  it("o veredito que volta a um número já usado abre a solução", () => {
+    const livro = montarLivro([{ pagina: 21, md: "## Questão 1\n\nEnunciado.\n\n(0) um\n(1) dois\n\n(0) Falso.\n\nPorque sim.\n\n(1) Verdadeiro.\n\nPorque não." }], SUMARIO.slice(0, 1).concat());
+    void livro;
+    const sum = parseSumario("CAP: A\nANO: 1991\nQ: 1 24");
+    const l = montarLivro([{ pagina: 21, md: "## Questão 1\n\nEnunciado.\n\n(0) um\n(1) dois\n\n(0) Falso.\n\nPorque sim.\n\n(1) Verdadeiro.\n\nPorque não." }], sum);
+    const q = l.capitulos[0]!.questoes[0]!;
+    expect(q.itens.map((i) => i.texto)).toEqual(["um", "dois"]);
+    expect(q.itens[0]!.solucao).toContain("Porque sim.");
+    expect(q.itens[1]!.solucao).toContain("Porque não.");
+    expect(q.avisos).toContain("solucao-sem-cabecalho");
+  });
+});

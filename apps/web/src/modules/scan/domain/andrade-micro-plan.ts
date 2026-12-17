@@ -193,7 +193,7 @@ function planQuestion(q: QuestaoLida, parentRef: string, tight: PlanInput["tight
       title: null,
       originalLabel: `(${item.indice})`,
       question: { statementLatex: text.latex, solutionLatex: sol.latex, year: q.ano, nickname: chave },
-      tags: [...baseTags, ...bookTag(sol.latex !== ""), ...review([...text.problems, ...sol.problems], item.solucao === "" ? ["sem-solucao"] : [])],
+      tags: [...baseTags, ...bookTag(sol.latex !== ""), ...review([...text.problems, ...sol.problems], q.avisos.includes(`item-${item.indice}-sem-solucao`) ? ["sem-solucao"] : [])],
       anchors: q.paginas.map(textBox),
       solutionAnchors: sol.latex !== "" ? item.paginasSolucao.map(textBox) : [],
       figures: text.figures,

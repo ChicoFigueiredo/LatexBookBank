@@ -5,7 +5,7 @@
  * monta a árvore a partir dessas transcrições. É o "perfil" do livro: o motor de varredura não serve sem camada de texto.
  *
  * O livro é organizado por assunto (capítulo: "Teoria do Consumidor", …), dentro dele por prova ("ANPEC/1998") e por questão. A
- * página só traz "Questão N"; o ano e o capítulo vêm do sumário (as páginas 7 a 13 do PDF; página impressa = página do PDF − 3).
+ * página só traz "Questão N"; o ano e o capítulo vêm do sumário (as páginas 7 a 13 do PDF; página impressa = página do PDF + 3).
  *
  * Cada questão: enunciado comum + itens "(0)" a "(4)" (subquestão livre, ADR 0025), "Solução:" e, por item, "(0) Falso." /
  * "(1) Verdadeiro." com o texto. O texto da solução do livro vai para a Resolução (`solutionLatex`) do item (ou da questão, quando
@@ -29,7 +29,7 @@ export interface EntradaSumario {
   readonly capitulo: string;
   readonly ano: number;
   readonly questao: number;
-  /** Página impressa (o PDF tem 3 a mais). */
+  /** Página impressa (o PDF tem 3 a menos: impressa = PDF + 3). */
   readonly paginaImpressa: number;
 }
 
@@ -214,7 +214,7 @@ export function montarLivro(paginas: readonly PaginaLida[], sumario: readonly En
     let found = -1;
     for (let k = pointer; k < Math.min(sumario.length, pointer + 8); k++) {
       const e = sumario[k]!;
-      if (e.questao === numero && Math.abs(e.paginaImpressa + 3 - pagina) <= 2) {
+      if (e.questao === numero && Math.abs(e.paginaImpressa - 3 - pagina) <= 2) {
         found = k;
         break;
       }
@@ -273,6 +273,15 @@ export function montarLivro(paginas: readonly PaginaLida[], sumario: readonly En
       b.currentSol = null;
       continue;
     }
+    if (b.part === "stmt" && !line.figura && b.itemIndices.length > 0) {
+      // O "(0) Falso." que volta a um número já usado é o começo da solução, mesmo sem o cabeçalho "Solução:" (a visão o perdeu).
+      const back = VEREDITO.exec(t);
+      if (back && Number(back[1]) <= b.itemIndices[b.itemIndices.length - 1]!) {
+        b.part = "sol";
+        b.currentSol = null;
+        b.avisos.push("solucao-sem-cabecalho");
+      }
+    }
     if (b.part === "stmt") {
       const m = !line.figura ? ITEM.exec(head) : null;
       const last = b.itemIndices.length > 0 ? b.itemIndices[b.itemIndices.length - 1]! : -1;
@@ -327,7 +336,9 @@ export function montarLivro(paginas: readonly PaginaLida[], sumario: readonly En
     });
     if (itens.length > 0) {
       for (const k of b.sols.keys()) if (!itemIndices.has(k)) avisos.push(`solucao-sem-item-${k}`);
-      for (const it of itens) if (it.solucao === "") avisos.push(`item-${it.indice}-sem-solucao`);
+      // O livro às vezes resolve a questão inteira de uma vez, sem "(0) Falso.": a solução fica na questão e nenhum item reclama.
+      const wholeOnly = b.sols.size === 0 && join(b.solPreamble) !== "";
+      if (!wholeOnly) for (const it of itens) if (it.solucao === "") avisos.push(`item-${it.indice}-sem-solucao`);
     }
     // Sem itens no enunciado: toda a solução vai para a questão (as soluções por item, se houver, entram no texto dela).
     let solText = join(b.solPreamble);
