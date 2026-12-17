@@ -23,3 +23,9 @@ export function printedLead(reading: string): PrintedLead | null {
   if (plain === null) return null;
   return { number: plain[2]!, star: plain[1] === "*" || plain[3] === "*", body: reading.slice(plain[0].length).trim() };
 }
+
+/** Tira o "?" que a leitura de um recorte de continuação (sem número impresso) traz na primeira linha; o resto fica como está. */
+export function stripUnreadNumber(reading: string): string {
+  const lead = printedLead(reading);
+  return lead !== null && lead.number === "?" ? lead.body : reading;
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { printedLead } from "@modules/scan/domain/reading-pool";
+import { printedLead, stripUnreadNumber } from "@modules/scan/domain/reading-pool";
 
 describe("reserva de leituras por número impresso", () => {
   it("lê o número impresso na primeira linha da leitura, com o asterisco, ou o ? de ilegível", () => {
@@ -16,5 +16,12 @@ describe("reserva de leituras por número impresso", () => {
     expect(printedLead("5. The phrase \"since the model\"")).toEqual({ number: "5", star: false, body: 'The phrase "since the model"' });
     expect(printedLead("17.* In the model")).toEqual({ number: "17", star: true, body: "In the model" });
     expect(printedLead("*15. Explain how you will estimate")).toEqual({ number: "15", star: true, body: "Explain how you will estimate" });
+  });
+
+  it("o recorte de continuação perde o ? da primeira linha antes de entrar no enunciado", () => {
+    expect(stripUnreadNumber("? Compute the following probabilities:\n(a) $P(A)$")).toBe("Compute the following probabilities:\n(a) $P(A)$");
+    expect(stripUnreadNumber("?\n(c) Are the signs")).toBe("(c) Are the signs");
+    expect(stripUnreadNumber("(d) Plot the data")).toBe("(d) Plot the data");
+    expect(stripUnreadNumber("\\fbox{?}")).toBe("\\fbox{?}");
   });
 });

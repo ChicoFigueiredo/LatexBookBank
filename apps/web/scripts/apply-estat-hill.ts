@@ -10,7 +10,7 @@ import { carryRecognition } from "../src/modules/scan/domain/carry-recognition.t
 import { isInProgress } from "../src/modules/scan/domain/scan-run.ts";
 import type { ScanItem } from "../src/modules/scan/domain/scan-item.ts";
 import { cleanReading, normalizeLead } from "../src/modules/scan/domain/profiles/alglin-en-kit.ts";
-import { printedLead } from "../src/modules/scan/domain/reading-pool.ts";
+import { printedLead, stripUnreadNumber } from "../src/modules/scan/domain/reading-pool.ts";
 import { BlankRegionError } from "../src/modules/scan/application/pdf-document.ts";
 import { visionDpiOf, visionPromptOf } from "../src/modules/scan/application/math-recognition.ts";
 import { storageKeyOfAsset } from "../src/modules/scan/infrastructure/prisma-scan-store.ts";
@@ -318,7 +318,10 @@ if (mode === "rodar") {
       continue;
     }
     // Um recorte de continuação que só tem tabela de dados (ou uma página que não é do exercício) vem como \fbox{?}: sai do enunciado.
-    const kept = parts.map((part) => part!).filter((part, at) => at === 0 || !/^\s*(?:\\fbox\{\?\}\s*)+$/.test(part));
+    // Um recorte de continuação sem número impresso vem com "?" na primeira linha (a leitura não leu número): o "?" sai.
+    const kept = parts
+      .map((part, at) => (at === 0 ? part! : stripUnreadNumber(part!)))
+      .filter((part, at) => at === 0 || !/^\s*(?:\\fbox\{\?\}\s*)+$/.test(part));
     let joined = kept.join("\n\n");
     if (stage.profile === "book-hill-econometrics-v1") {
       const lead = printedLead(joined);
