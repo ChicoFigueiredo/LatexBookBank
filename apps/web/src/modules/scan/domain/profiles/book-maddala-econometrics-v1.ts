@@ -178,7 +178,7 @@ export function zonesOf(pages: readonly PageModel[]): DocumentZone[] {
 
 export const bookMaddalaEconometricsV1: CaptureProfile = {
   id: "book-maddala-econometrics-v1",
-  version: 2,
+  version: 3,
   label: "Maddala — Introduction to Econometrics",
   documentKind: "BOOK",
   description:

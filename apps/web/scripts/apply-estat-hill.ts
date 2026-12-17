@@ -330,7 +330,20 @@ if (mode === "rodar") {
       }
       joined = lead.body === "" ? "" : `${item.number}. ${lead.body}`;
     } else {
-      joined = normalizeLead(joined, (item.number ?? "").split(".").pop() ?? "") ?? "";
+      // Maddala e Pindyck: o número vem na primeira linha da leitura e tem de ser o do item.
+      const lead = printedLead(joined);
+      const own = (item.number ?? "").split(".").pop() ?? "";
+      const lidoNumber = lead === null ? "(sem número)" : lead.number.split(".").pop()!;
+      if (lead === null || lidoNumber !== own) {
+        divergent.push({ key: item.key, esperado: printed, lido: lead === null ? "(sem número)" : lead.number });
+        continue;
+      }
+      joined = normalizeLead(joined, own) ?? "";
+    }
+    // Recorte que só tinha tabela de dados ou nada legível: sem leitura, não enunciado.
+    if (/^\s*(?:\d+[.]?\s*)?(?:\\fbox\{\?\}\s*)+$/.test(joined)) {
+      missing.push(item.key);
+      continue;
     }
     const clean = joined === "" ? null : cleanReading(joined);
     if (clean === null || clean === "") {

@@ -105,16 +105,34 @@ export function marginMarkGraphics(pixels: PagePixels, page: Pick<RawPage, "widt
     }
     return out;
   };
+  const spans = page.spans.map((span) => ({ span, box: spanBox(span) }));
+  // Onde o texto da linha começa: o que da tinta cai daí em diante é letra do enunciado, não do número.
+  const textStart = (group: Box): number => {
+    const mid = (group.y0 + group.y1) / 2;
+    const starts = spans.filter(({ span, box }) => !JUNK(span) && box.x0 > group.x0 + 10 && Math.abs((box.y0 + box.y1) / 2 - mid) <= ROW).map(({ box }) => box.x0);
+    return starts.length > 0 ? Math.min(...starts) : Number.POSITIVE_INFINITY;
+  };
   const groups: Box[] = [];
-  for (const group of joinParts(parts, JOIN)) {
+  for (const joined of joinParts(parts, JOIN)) {
+    let group = joined;
+    const start = textStart(group);
+    if (group.x1 > start - 0.5) {
+      const rest = parts.filter((part) => part.x0 >= group.x0 - 0.01 && part.x1 <= group.x1 + 0.01 && (part.y0 + part.y1) / 2 >= group.y0 - 1.5 && (part.y0 + part.y1) / 2 <= group.y1 + 1.5 && part.x0 < start - 0.5);
+      const again = joinParts(rest, JOIN);
+      if (again.length === 0) continue;
+      group = again.reduce((a, b) => (b.x1 - b.x0 > a.x1 - a.x0 ? b : a));
+    }
     if (group.x1 - group.x0 <= MAX_W || JOIN <= TIGHT_JOIN) groups.push(group);
     else {
-      const inside = parts.filter((part) => part.x0 >= group.x0 - 0.01 && part.x1 <= group.x1 + 0.01 && (part.y0 + part.y1) / 2 >= group.y0 - 1.5 && (part.y0 + part.y1) / 2 <= group.y1 + 1.5);
-      groups.push(...joinParts(inside, TIGHT_JOIN));
+      // Largo demais: a primeira letra do enunciado entrou no grupo. Tira os pedaços da direita, um a um, até caber.
+      const inside = parts
+        .filter((part) => part.x0 >= group.x0 - 0.01 && part.x1 <= group.x1 + 0.01 && (part.y0 + part.y1) / 2 >= group.y0 - 1.5 && (part.y0 + part.y1) / 2 <= group.y1 + 1.5)
+        .sort((a, b) => a.x0 - b.x0);
+      while (inside.length > 1 && Math.max(...inside.map((part) => part.x1)) - inside[0]!.x0 > MAX_W) inside.pop();
+      groups.push(...joinParts(inside, JOIN));
     }
   }
 
-  const spans = page.spans.map((span) => ({ span, box: spanBox(span) }));
   const marks: Box[] = [];
   for (const group of groups) {
     const w = group.x1 - group.x0;

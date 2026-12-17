@@ -154,6 +154,14 @@ describe("o número do exercício na margem, pela tinta da página", () => {
     expect(marks[0]!.x1).toBeLessThan(96);
   });
 
+  it("a letra que começa o texto não estica a marca para dentro da linha (3.6* seguido de \"Consider\")", () => {
+    // Número em x = 79 a 101 e o "C" em x = 108 a 112; a camada de texto da linha começa em x = 107,5.
+    const pixels = page([[79, 124, 85, 134], [89, 124, 95, 134], [96, 124, 101, 131], [108, 124, 112, 134]]);
+    const marks = marginMarkGraphics(pixels, raw([span("Consider the learning curve example", 107.5, 133, 90)]));
+    expect(marks).toHaveLength(1);
+    expect(marks[0]!.x1).toBeLessThan(104);
+  });
+
   it("o número que o OCR leu sozinho também é marca", () => {
     const marks = marginMarkGraphics(page([]), raw([span("5.8", 55, 106, 14), span("The file cocaine.dat contains", 95, 106)]));
     expect(marks).toHaveLength(1);

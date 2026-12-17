@@ -240,7 +240,7 @@ const LEFT = 36;
 
 export const bookHillEconometricsV1: CaptureProfile = {
   id: "book-hill-econometrics-v1",
-  version: 3,
+  version: 4,
   label: "Hill, Griffiths e Lim — Principles of Econometrics",
   documentKind: "BOOK",
   description:
