@@ -233,7 +233,8 @@ function cachedRecognizer(inner: MathRecognitionProvider | null): MathRecognitio
       }
       if (!ALLOW_AI && EXPORT_DIR) {
         exportMissing(key, request);
-        throw new MathRecognitionError("leitura fora do cache (exportada)", "cache");
+        // O texto da camada no lugar da leitura (ela "concorda" com a camada): a varredura segue e exporta de uma vez os demais pedaços.
+        return { latex: request.layerText ?? "", confidence: null, alternatives: [], providerId: "cache", model: "exportar", durationMs: 0 };
       }
       if (!ALLOW_AI && TOLERATE_MISSING) {
         log(`leitura fora do cache (${key.slice(0, 12)}): o item fica sem leitura (--tolerar-faltas)`);
