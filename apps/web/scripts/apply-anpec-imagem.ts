@@ -29,7 +29,7 @@ import { asStorageKey } from "../src/shared/ports/storage-provider.ts";
  * perfil do livro acha a estrutura nela, a visão lê cada exercício inteiro, e a página de respostas é uma varredura própria que grava a Resposta.
  *
  *   ocr         `ocr-publication.ts <id> <lingua>` antes de tudo (uma vez por livro)
- *   rodar       varre (sem visão; com --visao, lê pela IA; com --aprovar, aprova na cópia)  [--etapa x] [--ate <página>]
+ *   rodar       varre (sem visão; com --visao, lê pela IA; com --aprovar, aprova na cópia)  [--etapa x] [--ate <página>] [--nova: não reaproveita a execução anterior]
  *   exportar    junta a leitura da visão da última execução ao cache.json (lotes de páginas: --de/--ate) <livro> <etapa> <cache.json>
  *   religar     leituras já feitas (<hash>.png + <hash>.txt, a pasta do leitor) religadas ao recorte de mesmos bytes: grava o cache <livro>-<etapa>.json e, em
  *               <pasta-faltas>, os recortes que ainda faltam ler.  religar <livro> principal <cache.json> <pasta-faltas> [<pasta-de-leituras>…]
@@ -161,7 +161,7 @@ async function runStage(stage: Stage, vision: boolean, cached: readonly ScanItem
     pageFrom: fromPage !== null ? Math.max(stage.from, fromPage) : stage.from,
     pageTo: upTo !== null ? Math.min(stage.to, upTo) : stage.to,
     recognizeMath: vision ? "auto" : "never",
-    forceNew: mode === "aplicar",
+    forceNew: mode === "aplicar" || flag("nova"),
   });
   log(`${stage.id}: execução ${run.id.slice(0, 8)}${reused ? " (reaproveitada)" : ""}`);
   await waitFor(run.id);

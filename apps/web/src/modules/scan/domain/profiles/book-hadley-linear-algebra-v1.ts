@@ -208,7 +208,7 @@ export const bookHadleyLinearAlgebraV1: CaptureProfile = {
     });
     const { drafts: filled, gapped } = fillGaps(trimHeadRegions(mergeDangling(restoreRegions(keyed, context.pages))), context.pages);
     // O OCR perde a última linha de uma página ("7-34. … semidefinite," sem o "then |A| = 0…"): o último problema da página desce até a folga do rodapé.
-    const stretched = stretchRegions(filled, context.pages, new Set(["EXERCISE"]), true);
+    const stretched = stretchRegions(filled, context.pages, new Set(["EXERCISE"]), true, 0.975);
     return stretched.map((draft) => withVisionCriterionEn(draft, draft.kind === "EXERCISE" ? "hadley-item" : null, gapped.has(draft.key) ? ["display formula (gap)"] : [], { allToVision: true }));
   },
 
