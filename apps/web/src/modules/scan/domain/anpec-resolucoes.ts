@@ -60,6 +60,13 @@ export interface EntradaResolucao {
   readonly latex: string;
   /** O "Verdadeiro."/"Falso." do começo do texto, quando há. Nunca é Resposta sozinho. */
   readonly veredito: "V" | "F" | null;
+  /**
+   * O veredito que o texto tem, quando o gerador o anulou (`veredito` null) porque o anexo de respostas dos autores do livro
+   * (conferência dos exames sem gabarito, 1990–1992) diverge dele ou não o confirma: a Resolução entra, a Resposta não.
+   */
+  readonly vereditoTexto?: "V" | "F";
+  /** A resposta do anexo dos autores para o item ("V", "F" ou vazio), só nos exames sem gabarito. */
+  readonly anexo?: string;
   readonly ancoras: readonly AncoraResolucao[];
   readonly origem: string;
   /** Outros livros que trazem o mesmo texto (entra uma vez só, com a outra fonte registrada). */
