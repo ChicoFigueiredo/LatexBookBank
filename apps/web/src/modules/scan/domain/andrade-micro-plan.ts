@@ -50,16 +50,19 @@ const textBox = (pageNumber: number): PageBox => ({ pageNumber, x: 0.1, y: 0.07,
 
 /** A parte da largura da página que o texto ocupa. */
 const TEXT_WIDTH_SHARE = 0.8;
+/** Folga das caixas de figura, em milésimos da página. */
+const MARGEM = 20;
 
 function toFigures(list: readonly FiguraLida[], tight?: (figura: FiguraLida) => FiguraLida): PlannedFigure[] {
   return list.map((raw, at) => {
     const figure = tight ? tight(raw) : raw;
     const [a, b, c, d] = figure.caixa;
     const clamp = (v: number) => Math.min(1, Math.max(0, v / 1000));
-    const x = clamp(Math.min(a, c));
-    const y = clamp(Math.min(b, d));
-    const width = clamp(Math.max(a, c)) - x;
-    const height = clamp(Math.max(b, d)) - y;
+    // A caixa lida a olho costuma cortar rótulos nas bordas: uma folga de 2% da página de cada lado.
+    const x = clamp(Math.min(a, c) - MARGEM);
+    const y = clamp(Math.min(b, d) - MARGEM);
+    const width = clamp(Math.max(a, c) + MARGEM) - x;
+    const height = clamp(Math.max(b, d) + MARGEM) - y;
     return {
       marker: `[[figura:${at + 1}]]`,
       pageNumber: figure.pagina,

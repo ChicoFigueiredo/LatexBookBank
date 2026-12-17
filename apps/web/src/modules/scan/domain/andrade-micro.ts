@@ -160,7 +160,9 @@ const HEAD_CAP = /^#{1,4}\s*CAPITULO\s*:/i;
 /** O fim do texto das questões: as Referências e o Anexo (as tabelas de respostas dos autores) não são parte de questão alguma. */
 const HEAD_END = /^#{1,4}\s*(?:Refer[êe]ncias|Anexo)\b/i;
 const ITEM = /^\(([0-4])\)\s*(.*)$/;
-const VEREDITO = /^\(([0-4])\)\s*(?:[*_]*)\s*(Verdadeir[oa]|Fals[oa]|Anulad[oa]|Certo|Errado)\b/i;
+/** Veredito de vários itens de uma vez: "(0)-(3) Falso.". */
+const VEREDITO_FAIXA = /^\(([0-4])\)\s*[-–—]\s*\(([0-4])\)\s*(?:[*_]*)\s*(Verdadeir[oa]s?|Fals[oa]s?|Anulad[oa]s?|Certo|Errado)\b/i;
+const VEREDITO = /^\(([0-4])\)\s*(?:[*_]*)\s*(Verdadeir[oa]|Fals[oa]|Anulad[oa]|Certo|Errado|N[aã]o\s+foi\s+respondida)\b/i;
 
 const LETTERS = ["a", "b", "c", "d", "e"] as const;
 
@@ -358,9 +360,16 @@ export function montarLivro(paginas: readonly PaginaLida[], sumario: readonly En
       } else if (b.items.length > 0) push(b.items[b.items.length - 1]!, line);
       else push(b.stmt, line);
     } else {
+      const faixa = !line.figura ? VEREDITO_FAIXA.exec(t) : null;
       const m = !line.figura ? VEREDITO.exec(t) : null;
       const lastSol = b.currentSol ?? -1;
-      if (m && Number(m[1]) > lastSol) {
+      if (faixa && Number(faixa[1]) <= Number(faixa[2]) && Number(faixa[1]) > lastSol) {
+        // Um veredito só para vários itens: o mesmo texto de resolução vale para cada um deles.
+        const a = acc();
+        push(a, line);
+        for (let k = Number(faixa[1]); k <= Number(faixa[2]); k++) b.sols.set(k, a);
+        b.currentSol = Number(faixa[2]);
+      } else if (m && Number(m[1]) > lastSol) {
         const k = Number(m[1]);
         const a = acc();
         // O "Falso." / "Verdadeiro." fica no texto da Resolução (não vira Resposta).
