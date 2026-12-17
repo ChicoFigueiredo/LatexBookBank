@@ -3,7 +3,7 @@
  *
  *   DATABASE_URL=file:<banco> STORAGE_ROOT=<pasta> AI_BASE_URL=… AI_VISION_MODEL=… \
  *   bun --conditions=react-server run scripts/apply-estat-morettin-salsa-anpec.ts --livro morettin|salsa|anpec|anpec5 [--respostas]
- *     [--etapa capturar|aprovar|tudo] [--paginas A-B] [--sem-visao | --ia | --contar] [--nova] [--aplicar] [--cache <pasta>] [--saida <json>]
+ *     [--etapa capturar|aprovar|tudo] [--paginas A-B] [--sem-visao | --ia | --contar] [--nova] [--substituir] [--aplicar] [--cache <pasta>] [--saida <json>]
  *
  * As publicações (PDF digital já importado do Calibre) existem no banco; o script não importa nada:
  *
@@ -109,6 +109,9 @@ const APPLY = flag("aplicar");
 const CACHE_DIR = option("cache") ?? (BOOK === "anpec5" ? "/mnt/bak/LatexBookBank/ensaios/anpec-estatistica5-cache" : BOOK === "anpecmacro" ? "/mnt/bak/LatexBookBank/ensaios/anpec-macro-cache" : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
 const OUT = option("saida");
 const ANSWERS = flag("respostas");
+/** `--substituir`: a carga nova do livro entra no lugar da antiga (os nós vivos vão para a lixeira na mesma transação da aprovação). Só sem `--respostas`. */
+const REPLACE = flag("substituir");
+if (REPLACE && ANSWERS) throw new Error("--substituir vale só para a captura do livro (sem --respostas): as respostas se juntam ao livro já aprovado.");
 const NO_VISION = flag("sem-visao");
 const PAGES = option("paginas")?.split("-").map(Number);
 
@@ -295,7 +298,7 @@ async function approve(runId: string, label: string) {
       itemIds: pending.slice(start, start + 1000).map((item) => item.id),
     });
   }
-  const approval = await approveScan({ store, writer: new PrismaScanApproval() }, { runId, destinationId: null, includeSuggested: true });
+  const approval = await approveScan({ store, writer: new PrismaScanApproval({ replaceExisting: REPLACE }) }, { runId, destinationId: null, includeSuggested: true });
   const skippedByReason: Record<string, number> = {};
   for (const skipped of approval.skipped) skippedByReason[skipped.reason] = (skippedByReason[skipped.reason] ?? 0) + 1;
   log(`${label}: aprovação`, JSON.stringify(approval.summary), "de fora:", approval.skipped.length, JSON.stringify(skippedByReason).slice(0, 400), "marcadas:", approval.flagged.length);
