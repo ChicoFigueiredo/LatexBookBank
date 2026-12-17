@@ -87,6 +87,13 @@ const BOOKS: Readonly<Record<string, Book>> = {
     answers: { profile: "book-anpec-macro-respostas-v1", pages: [1, 440] },
     label: "Questões ANPEC: MacroEconomia",
   },
+  // Teoria dos Jogos (Fiani, 3ª ed., livro-texto escaneado com camada de OCR, 398 páginas; respostas do fim nas pp. 369–389 do PDF).
+  fiani: {
+    publicationId: "1872120a-8d26-4554-8bcf-15da9f0055d9",
+    profile: "book-fiani-teoria-jogos-v1",
+    answers: { profile: "book-fiani-respostas-v1", pages: [369, 389] },
+    label: "Fiani, Teoria dos Jogos",
+  },
 };
 
 // ─── Argumentos ─────────────────────────────────────────────────────────────
@@ -106,7 +113,7 @@ const COUNT_ONLY = flag("contar");
 /** `--tolerar-faltas`: sem `--ia`, a leitura que o cache não tem deixa o item sem leitura (como o erro da IA deixa), em vez de parar a varredura. */
 const TOLERATE_MISSING = flag("tolerar-faltas");
 const APPLY = flag("aplicar");
-const CACHE_DIR = option("cache") ?? (BOOK === "anpec5" ? "/mnt/bak/LatexBookBank/ensaios/anpec-estatistica5-cache" : BOOK === "anpecmacro" ? "/mnt/bak/LatexBookBank/ensaios/anpec-macro-cache" : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
+const CACHE_DIR = option("cache") ?? (BOOK === "anpec5" ? "/mnt/bak/LatexBookBank/ensaios/anpec-estatistica5-cache" : BOOK === "anpecmacro" ? "/mnt/bak/LatexBookBank/ensaios/anpec-macro-cache" : BOOK === "fiani" ? "/mnt/bak/LatexBookBank/ensaios/fiani-cache" : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
 const OUT = option("saida");
 const ANSWERS = flag("respostas");
 const NO_VISION = flag("sem-visao");
