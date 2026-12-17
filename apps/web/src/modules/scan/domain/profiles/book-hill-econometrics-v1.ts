@@ -63,7 +63,7 @@ const squash = (text: string) => text.replace(/\s+/g, " ").trim();
 /** "5.7 Exercises", e o que o OCR faz dele: "11.8" vira "‘1.8", "Exercises’®". */
 /** "5.7 Exercises"; no capítulo 8 o OCR perdeu o número e a camada só tem "Exercises" (11 pt ou mais). */
 const GROUP_TITLE = /^\W{0,2}(?:([A-C]|\d{0,2})\s?[.:]\s?(\d{1,2})\s+)?Exercises\W{0,4}$/i;
-const SUBHEAD = /^(?:\W?\d{1,2}[.:]\d{1,2}[.:]\d\W?\s*)?(?:PROBLEMS|Problems|COMPUTER\s+EXERCISES|Computer\s+Exercises)\W*$/i;
+const SUBHEAD = /^(?:\W?\d{1,2}[.:]\d{1,2}[.:]\d\W?\s*)?(?:PROBLEMS|Problems|COMPUTER\s+EXERCISES|Computer\s+Exercises)\W*$|^\W?\d{1,2}[.:]\d{1,2}[.:]\d\W?\s+\S+\s+EXERCISES\W*$/i;
 /** "Chapter", "Chapter 2", "Chapter 1 0" (o OCR parte o número) e "apter 14" (o C se perde): a abertura em corpo de título. */
 const CHAPTER_OPENER = /^C?hapter\b|^apter\b/i;
 const CHAPTER_APPENDIX = /^Appendix\s+(\d{1,2}[A-F])\s+(\S.*)$/;
@@ -78,18 +78,28 @@ const CONTAINS: Readonly<Record<string, readonly ScanKind[]>> = {
 
 const chapterOf = (context: WalkContext): string => [...context.open].reverse().find((element) => element.kind === "CHAPTER")?.number ?? "0";
 
+/** A nota de rodapé: corpo abaixo de 95% do mediano da página, no pé dela (y > 790 pt de 842; o 8.8 abre em y = 784): um exercício que abre ali (o 8.4) tem corpo normal. */
+const FOOTNOTE_RATIO = 0.95;
+const FOOTNOTE_Y = 790;
+
+/** Onde o corpo do texto começa nesta página (o quartil de baixo dos começos de linha): o número do exercício fica à esquerda dele ou no começo dele. */
+function pageLeftOf(context: WalkContext, quantile = 0.25): number {
+  const { line } = context;
+  const lefts = context.doc.lines.filter((other) => other.pageNumber === line.pageNumber && other.text.trim().length >= 20).map((other) => other.x0).sort((a, b) => a - b);
+  return lefts.length > 0 ? lefts[Math.floor(lefts.length * quantile)]! : line.x0;
+}
+
 /** A marca de número na margem desta linha: a que está à esquerda dela, na mesma altura. */
 function markOf(context: WalkContext) {
   const { line } = context;
   const mid = (line.y0 + line.y1) / 2;
   // O número pode ser o começo da própria linha ("12.1 (a) Consider…": na página ímpar ele fica na altura do corpo do texto, e o OCR
   // o junta ao enunciado): a marca então começa onde a linha começa, e só vale se a linha abre por um número.
-  const own = /^\W{0,2}(?:\d{1,2}|[A-C])\s?[.:]\s?\d{1,2}/.test(line.text.trim());
+  const pageLeft = pageLeftOf(context);
+  const own = /^\W{0,2}(?:\d{1,2}|[A-C])\s?[.:]\s?\d{1,2}/.test(line.text.trim()) || leadsWithJunkNumber(line.text.trim(), line.x0, line.y0, pageLeftOf(context, 0.5));
   // O número do exercício fica na margem ou no começo do corpo do texto, nunca no meio dele: o sinal de soma de uma equação que o
   // OCR leu como "A" tem a tinta de um número, mas está dentro do corpo (à direita da linha mais à esquerda da página).
-  const lefts = context.doc.lines.filter((other) => other.pageNumber === line.pageNumber && other.text.trim().length >= 20).map((other) => other.x0).sort((a, b) => a - b);
-  const pageLeft = lefts.length > 0 ? lefts[Math.floor(lefts.length * 0.25)]! : line.x0;
-  return context.doc.graphics.find((graphic) => graphic.kind === "color-tab" && graphic.pageNumber === line.pageNumber && graphic.x0 <= pageLeft + 10 && graphic.x0 <= line.x0 + (own ? 4 : -4) && graphic.x1 <= line.x0 + 24 && Math.abs((graphic.y0 + graphic.y1) / 2 - mid) <= 8) ?? null;
+  return context.doc.graphics.find((graphic) => graphic.kind === "color-tab" && graphic.pageNumber === line.pageNumber && graphic.x0 <= pageLeft + 10 && graphic.x0 <= line.x0 + (own ? 4 : -4) && graphic.x1 <= line.x0 + (own ? 34 : 24) && Math.abs((graphic.y0 + graphic.y1) / 2 - mid) <= 8) ?? null;
 }
 
 /**
@@ -97,14 +107,22 @@ function markOf(context: WalkContext) {
  * começa na margem (x até 62; o corpo do exercício fica em 78 ou mais) e o primeiro trecho tem sinal que não é de letra.
  * A tinta não marca esse caso, porque o texto da camada "cobre" o número.
  */
-export function leadsWithJunkNumber(text: string, x0: number, y0 = 100): boolean {
-  if (x0 > 62) return false;
+export function leadsWithJunkNumber(text: string, x0: number, y0 = 100, bodyLeft = 78): boolean {
+  // O corpo do exercício começa em `bodyLeft` (a mediana dos começos de linha: 78 nas páginas comuns, 100 ou mais nas de margem larga,
+  // onde o número impresso fica uns 30 pontos antes dele): na página larga a linha que começa no número ("~ 18* Reconsider") vale até 76.
+  if (x0 > Math.max(62, Math.min(bodyLeft - 20, 76))) return false;
   // A cabeça corrente ("42 THE SIMPLE LINEAR REGRESSION MODEL"): o número de página não é número de exercício.
   if (y0 < RUNNING_HEAD_Y) return false;
+  // A nota de rodapé ("* One reference you might consider…") começa com o sinal da nota, no pé da página.
+  if (y0 > FOOTNOTE_Y) return false;
   const [token = "", ...rest] = text.split(/\s+/);
   if (token.length === 0 || token.length > 6) return false;
   if (/[A-Za-z]{3}/.test(token) || !/[^A-Za-z]/.test(token)) return false;
-  if (/^\(?[a-z]\)$/.test(token)) return false;
+  if (/^\(?[a-z]\)/.test(token)) return false;
+  // Só dígitos ("0 otherwise." do enunciado do 7.2) é número lido certo, não lixo: o que o OCR lê certo vale pelo READ_NUMBER ("N.k").
+  if (/^\d+$/.test(token)) return false;
+  // O lixo é o número da margem mal lido: sem letra ("x," do fim de uma fórmula não é) e sem ano ("2005." que abre uma linha de continuação).
+  if (/\p{L}/u.test(token) || /\d{3}/.test(token)) return false;
   return rest.join(" ").length >= 8 || /^\d{1,2}\.\d{1,2}\*?$/.test(token);
 }
 
@@ -193,14 +211,17 @@ function classify(context: WalkContext): AnchorMatch | null {
   if (open && !SUBHEAD.test(text) && !GROUP_TITLE.test(text)) {
     // O enunciado e as partes são prosa; as linhas de tabela e de fórmula que o OCR leu mal (colunas de números) não abrem exercício.
     const prose = (text.match(/\b[A-Za-z]{3,}\b/g) ?? []).length >= 2 && (text.match(/[A-Za-z]/g) ?? []).length >= text.replace(/\s/g, "").length * 0.5;
-    const mark = prose ? markOf(context) : null;
-    const junk = prose && leadsWithJunkNumber(text, line.x0, line.y0);
+    // A nota de rodapé (corpo menor que o da página, no pé) começa com o sinal da nota ("° Mroz, T.A."), que tem a cara de um número mal lido.
+    const sizes = context.doc.lines.filter((other) => other.pageNumber === line.pageNumber && other.text.trim().length >= 20).map((other) => other.size).sort((a, b) => a - b);
+    const footnote = sizes.length > 0 && line.size < sizes[Math.floor(sizes.length / 2)]! * FOOTNOTE_RATIO && line.y0 > FOOTNOTE_Y;
+    const mark = prose && !footnote ? markOf(context) : null;
+    const junk = prose && !footnote && leadsWithJunkNumber(text, line.x0, line.y0, pageLeftOf(context, 0.5));
     // O OCR leu o número impresso ("2.1 Consider …"): vale quando é deste capítulo e segue o anterior (pular até 2 é o exercício que a tinta perdeu).
     const read = prose ? READ_NUMBER.exec(text) : null;
     const lastNumber = context.lastSibling("EXERCISE")?.number;
     const before = lastNumber ? Number.parseInt(lastNumber, 10) : 0;
     const readK = read !== null && read[1] === chapterOf(context) ? Number.parseInt(read[2]!, 10) : null;
-    const readFits = readK !== null && readK > before && readK <= before + 3 && line.x0 <= 70;
+    const readFits = readK !== null && readK > before && readK <= before + 3 && line.x0 <= Math.max(70, pageLeftOf(context) + 40);
     if (mark !== null || junk || readFits) {
       const previous = context.lastSibling("EXERCISE");
       // Duas linhas na mesma altura (o OCR parte a linha em dois trechos) não abrem dois exercícios.
@@ -240,7 +261,7 @@ const LEFT = 36;
 
 export const bookHillEconometricsV1: CaptureProfile = {
   id: "book-hill-econometrics-v1",
-  version: 4,
+  version: 5,
   label: "Hill, Griffiths e Lim — Principles of Econometrics",
   documentKind: "BOOK",
   description:

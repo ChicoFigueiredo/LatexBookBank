@@ -92,7 +92,22 @@ describe("Hill, Griffiths e Lim, Principles of Econometrics", () => {
     expect(leadsWithJunkNumber("*.9* Reconsider the presidential voting data", 80)).toBe(false);
     // O número da página na cabeça corrente não abre exercício.
     expect(leadsWithJunkNumber("42 THE SIMPLE LINEAR REGRESSION MODEL", 54, 8)).toBe(false);
-    expect(leadsWithJunkNumber("42 THE SIMPLE LINEAR REGRESSION MODEL", 54, 120)).toBe(true);
+    expect(leadsWithJunkNumber("~42 THE SIMPLE LINEAR REGRESSION MODEL", 54, 120)).toBe(true);
+  });
+
+  it("o que não é número mal lido não abre exercício: dígito solto, fórmula, ano, rodapé; a página de margem larga aceita o começo em 68", () => {
+    // "0 otherwise." fecha uma lista no enunciado do 7.2; "x, as the monthly…" e "2005. Let these…" continuam o 9.13.
+    expect(leadsWithJunkNumber("0 otherwise. SATURDAY = 1 if the day is a Saturday", 44, 461)).toBe(false);
+    expect(leadsWithJunkNumber("x, as the monthly changes in HOUSE and IR. That is", 74, 349, 95)).toBe(false);
+    expect(leadsWithJunkNumber("2005. Let these variables be denoted by HOUSE, and", 74, 334, 95)).toBe(false);
+    // O rótulo da parte com o losango que o OCR cola ("(e)#In the Tobit…") e a nota de rodapé no pé da página.
+    expect(leadsWithJunkNumber("(e)#In the Tobit model the expected value of the dependent", 60, 449)).toBe(false);
+    expect(leadsWithJunkNumber("* One reference you might consider is Lütkepohl, H. (2005)", 36, 800)).toBe(false);
+    // O 6.18 da página larga (o corpo começa em 101): o número mal lido abre a linha em x = 68.
+    expect(leadsWithJunkNumber("~ 18* Reconsider the production function for rice", 68, 263, 101)).toBe(true);
+    expect(leadsWithJunkNumber("~ 18* Reconsider the production function for rice", 68, 263, 78)).toBe(false);
+    // O 8.8 abre perto do pé (y = 784) e vale.
+    expect(leadsWithJunkNumber("‘8 The file stockton96.dat contains 940 observations", 38, 784)).toBe(true);
   });
 
   it("os dois perfis estão registrados, e o de exercícios pede o número da margem à visão", () => {
@@ -160,6 +175,29 @@ describe("o número do exercício na margem, pela tinta da página", () => {
     const marks = marginMarkGraphics(pixels, raw([span("Consider the learning curve example", 107.5, 133, 90)]));
     expect(marks).toHaveLength(1);
     expect(marks[0]!.x1).toBeLessThan(104);
+  });
+
+  it("um trecho vazio da camada não cobre o número nem diz onde o texto começa (o 6.12*, em cinza claro)", () => {
+    // "6.12*" em x = 59 a 85 e o "U" de "Using data" em x = 92 a 101: o OCR deixou trechos vazios em x = 69 e 84, que antes faziam o texto
+    // "começar" em 69 e cortavam a marca em "6".
+    const pixels = page([[59, 114, 63, 117], [69, 112, 71, 120], [74, 112, 79, 120], [80, 112, 85, 117], [92, 112, 101, 121]]);
+    const marks = marginMarkGraphics(pixels, raw([span("", 69, 120, 0), span("'2*", 69, 120, 15), span(" ", 84, 120, 32), span("Using data in the file beer.dat", 92, 120, 120)]));
+    expect(marks).toHaveLength(1);
+    expect(marks[0]!.x0).toBeLessThan(61);
+    expect(marks[0]!.x1).toBeGreaterThan(84);
+  });
+
+  it("os pedaços de um número em cinza claro, de alturas diferentes, ainda se juntam (o 9.7)", () => {
+    // Um pedaço baixo (y 175,6 a 178,5) e outro 3,5 pontos acima do primeiro, a 5 pontos dele.
+    const pixels = page([[39, 176, 41, 179], [45, 173, 50, 175]]);
+    const marks = marginMarkGraphics(pixels, raw([span("Using monthly observations on changes", 69, 181, 200)]));
+    expect(marks).toHaveLength(1);
+  });
+
+  it("o número que o OCR leu como um trecho curto de letras (\"ay\" no lugar de 7.7) não cobre a marca", () => {
+    const pixels = page([[97, 120, 103, 130], [104, 128, 106, 130], [107, 121, 112, 130]]);
+    const marks = marginMarkGraphics(pixels, raw([span("ay", 97, 129, 15), span("Data on the weekly sales of a major brand", 126, 129, 60)]));
+    expect(marks).toHaveLength(1);
   });
 
   it("o número que o OCR leu sozinho também é marca", () => {

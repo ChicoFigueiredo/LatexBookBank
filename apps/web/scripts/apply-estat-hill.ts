@@ -174,7 +174,7 @@ async function runStage(stage: Stage, vision: boolean, cached: readonly ScanItem
     pageFrom: downFrom !== null ? Math.max(stage.from, downFrom) : stage.from,
     pageTo: upTo !== null ? Math.min(stage.to, upTo) : stage.to,
     recognizeMath: vision ? "auto" : "never",
-    forceNew: mode === "aplicar",
+    forceNew: mode === "aplicar" || flag("nova"),
   });
   log(`${stage.id}: execução ${run.id.slice(0, 8)}${reused ? " (reaproveitada)" : ""}`);
   await waitFor(run.id);

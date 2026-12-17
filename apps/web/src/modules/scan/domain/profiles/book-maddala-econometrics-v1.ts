@@ -120,7 +120,7 @@ function classify(context: WalkContext): AnchorMatch | null {
 
   const group = context.open.find((element) => element.kind === "EXERCISE_GROUP");
   // Só linha de prosa abre exercício: as tabelas de dados do fim do capítulo (páginas giradas) saem do OCR como dígitos soltos.
-  const prose = /\b(?:the|of|and|is|are|to|in|for|that|with|on|by|this|if|from|what|how|when|which|given|let|suppose|consider|find|show|estimate|test|compute|explain|data|exercise|use|using|state|derive|prove|examine)\b/i.test(text) && /\b[a-z]{3,}\b/.test(text) && (text.match(/[A-Za-z]/g) ?? []).length >= text.replace(/\s/g, "").length * 0.35;
+  const prose = /\b(?:the|of|and|is|are|to|in|for|that|with|on|by|this|if|from|what|how|when|which|given|let|suppose|consider|find|show|estimate|test|compute|explain|data|exercise|use|using|state|derive|prove|examine|model|regression|equation)\b/i.test(text) && /\b[a-z]{3,}\b/.test(text) && (text.match(/[A-Za-z]/g) ?? []).length >= text.replace(/\s/g, "").length * 0.35;
   if (group && !/^\(\w{1,2}\)/.test(text) && !/^More difficult exercises/i.test(text)) {
     // O número ("3.", "12.") nem sempre sai na camada: a tinta o acha na margem, à esquerda do começo do enunciado.
     const mid = (line.y0 + line.y1) / 2;
@@ -144,10 +144,13 @@ function classify(context: WalkContext): AnchorMatch | null {
     // Duas linhas na mesma altura (o OCR parte a linha em dois trechos) não abrem dois exercícios.
     if (previous && previous.anchor.pageNumber === line.pageNumber && Math.abs((previous.anchor.y0 + previous.anchor.y1) / 2 - mid) <= 6) return null;
     const read = numbered ? Number.parseInt(numbered[1]!, 10) : null;
+    // O número lido que não passa do anterior é a lista dentro do enunciado ("1. Annual data … 2. Moving average data" do 19), não exercício novo.
+    if (previous && read !== null && read <= before) return null;
     // O número lido que segue o anterior vale; pular até 3 é o exercício que a tinta e o OCR perderam (a numeração volta ao impresso,
     // em vez de herdar o atraso de um exercício perdido para todos os seguintes).
     const readFits = read !== null && read > before && read <= before + 3;
-    if ((mark && prose) || (numbered && line.x0 <= context.columnLeft + 40 && readFits && /[a-z]{3,}/.test(text))) {
+    // O número fica na coluna dos exercícios: a tinta de um "Y =" ou "x =" da lista de variáveis, bem à direita dela, não é número.
+    if ((mark && prose && line.x0 <= context.columnLeft + 40) || (numbered && line.x0 <= context.columnLeft + 40 && readFits && /[a-z]{3,}/.test(text))) {
       const number = readFits ? read! : before + 1;
       return {
         kind: "EXERCISE",
@@ -178,7 +181,7 @@ export function zonesOf(pages: readonly PageModel[]): DocumentZone[] {
 
 export const bookMaddalaEconometricsV1: CaptureProfile = {
   id: "book-maddala-econometrics-v1",
-  version: 3,
+  version: 4,
   label: "Maddala — Introduction to Econometrics",
   documentKind: "BOOK",
   description:

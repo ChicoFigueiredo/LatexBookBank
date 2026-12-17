@@ -68,3 +68,100 @@ describe("Maddala: a numeração volta ao número que o OCR leu quando um exerc�
     expect(new Set(numbers).size).toBe(numbers.length);
   });
 });
+
+/**
+ * A revisão da numeração (fixtures `hill-numeracao-2.json`: páginas reais da camada do OCR, com as marcas da tinta): cada caso era um
+ * exercício perdido (o 6.12, o 7.7, o 9.7, o 11.5 e o 11.6) ou um que não é exercício (a nota de rodapé, a lista dentro do enunciado),
+ * e todos os seguintes saíam com o número deslocado de um.
+ */
+const fx2 = JSON.parse(readFileSync(resolve(__dirname, "fixtures/scan/hill-numeracao-2.json"), "utf8")) as Record<string, RawPage[]>;
+
+const heading = (pageNumber: number, text: string): RawPage => ({
+  pageNumber,
+  width: 595,
+  height: 842,
+  graphics: [],
+  spans: [{ text, x0: 100, x1: 220, baseline: 60, size: 13, fontName: "F", endsLine: true }],
+});
+
+/** O começo do texto de cada exercício que as páginas do fixture abrem, em ordem. `section` põe o "N.k Exercises" antes, quando a página não o traz. */
+const starts = (set: string, chapter: number, section: string | null): string[] => {
+  const pages = [...Array.from({ length: chapter }, (_, at) => opener(at + 1)), ...(section === null ? [] : [heading(chapter + 1, `${section} Exercises`)]), ...fx2[set]!];
+  return buildProposal(pages.map((raw) => buildLines(raw)), captureProfile("book-hill-econometrics-v1")!)
+    .items.filter((item) => item.kind === "EXERCISE")
+    .map((item) => item.text.replace(/\s+/g, " "));
+};
+
+describe("Hill: nenhum exercício perdido nem inventado (6.12, 7.7, 9.7, 9.11, 11.5, 11.6, 14.5.2, rodapés)", () => {
+  it("capítulo 6: o 6.12 em cinza claro, o 6.18 da página larga e o 6.19 não somem", () => {
+    const found = starts("hillCap6", 6, "6.9");
+    expect(found).toHaveLength(9);
+    expect(found[1]).toMatch(/Using data in the file beer\.dat/);
+    expect(found[2]).toMatch(/^The file toodyay\.dat/);
+    expect(found[7]).toMatch(/18\*? Reconsider the production function/);
+    expect(found[8]).toMatch(/Reestimate the model in Exercise 6\.18/);
+  });
+
+  it("capítulo 7: o 7.7, que a camada leu como \"ay\", abre exercício", () => {
+    const found = starts("hillCap7", 7, "7.6");
+    expect(found).toHaveLength(4);
+    expect(found[1]).toMatch(/^Data on the weekly sales of a major brand/);
+    expect(found[2]).toMatch(/Mixon and R\.W\. Ressler/);
+  });
+
+  it("capítulo 9: o 9.7 de marca em pedaços e o 9.11 lido pelo OCR na página larga", () => {
+    const found = starts("hillCap9", 9, null);
+    expect(found).toHaveLength(12);
+    expect(found[6]).toMatch(/^Using monthly observations on changes/);
+    expect(found[10]).toMatch(/^9\.11\W* Data for a monopolist/);
+  });
+
+  it("capítulo 11: o 11.5 e o 11.6 abrem exercício, e a nota de rodapé (Mroz) não", () => {
+    const found = starts("hillCap11", 11, null);
+    expect(found).toHaveLength(8);
+    expect(found[4]).toMatch(/Use your computer software/);
+    expect(found[5]).toMatch(/^Estimate equations \(11\.11\)/);
+    expect(found.some((text) => /^\W?\W?Mroz/.test(text))).toBe(false);
+  });
+
+  it("a nota de rodapé do fim da página (capítulos 10 e 13) e o 14.5.2 \"ComputTerR EXERCISES\" não abrem exercício", () => {
+    expect(starts("hillCap10", 10, "10.5")).toHaveLength(2);
+    expect(starts("hillCap13", 13, null)).toHaveLength(1);
+    const found = starts("hillCap14", 14, null);
+    expect(found).toHaveLength(6);
+    expect(found.some((text) => /^\W?14\.5\.2/.test(text))).toBe(false);
+  });
+
+  it("o 8.4 abre no pé da página com corpo normal e não é nota de rodapé", () => {
+    expect(starts("hillCap8", 8, null).some((text) => /^A sample of 200 Chicago households/.test(text))).toBe(true);
+  });
+
+  it("apêndice A: o A.1 lido pelo OCR abre o bloco", () => {
+    const pages = [opener(1), opener(2), opener(3), ...fx2["hillAp"]!];
+    const found = buildProposal(pages.map((raw) => buildLines(raw)), captureProfile("book-hill-econometrics-v1")!).items.filter((item) => item.kind === "EXERCISE");
+    expect(found.length).toBeGreaterThanOrEqual(5);
+    expect(found[0]!.text).toMatch(/Express each of the following sums/);
+  });
+});
+
+describe("Maddala: a lista dentro do enunciado e a lista de variáveis não são exercícios", () => {
+  const maddala = (set: string) =>
+    buildProposal(fx2[set]!.map((raw) => buildLines(raw)), captureProfile("book-maddala-econometrics-v1")!)
+      .items.filter((item) => item.kind === "EXERCISE")
+      .map((item) => item.text.replace(/\s+/g, " "));
+
+  it("capítulo 3: \"1. Annual data\" e \"2. Moving average data\" ficam dentro do 19, e o *20 abre exercício", () => {
+    const found = maddala("maddalaCap3");
+    expect(found).toHaveLength(20);
+    expect(found.some((text) => /^[12]?\.? ?(Annual data|Moving average data)/.test(text))).toBe(false);
+    expect(found[19]).toMatch(/^\*20\. Given data on y and x/);
+  });
+
+  it("capítulo 8: o 4 (\"Inthe model\") e o 7 (a marca é \"he\") abrem exercício, e o \"Y =\" da lista de variáveis não", () => {
+    const found = maddala("maddalaCap8");
+    expect(found).toHaveLength(10);
+    expect(found[3]).toMatch(/model Y, = Bix/);
+    expect(found[6]).toMatch(/^You are asked to estimate/);
+    expect(found.some((text) => /^interest rate on/.test(text))).toBe(false);
+  });
+});

@@ -43,6 +43,8 @@ export const MADDALA_MARKS: MarginMarkTuning = { from: 30, to: 125, join: 3, min
 const ROW = 8;
 /** A junção curta, para refazer o grupo que ficou largo demais para ser um número. */
 const TIGHT_JOIN = 3.5;
+/** O número impresso em cinza claro sai da tinta em pedaços de alturas diferentes (o ponto e o 1 de "7.1"): a tolerância vertical para juntá-los. */
+const JOIN_Y = 4;
 const INK = 234;
 /** O alto e o pé da página (cabeça corrente, número da página) não têm exercício. */
 const HEAD = 0.045;
@@ -53,6 +55,7 @@ const NUMBER_ONLY = /^[\W_]{0,2}(?:(?:\d{1,2}|[A-C])\s?[.:]\s?\d{1,2}|\d{1,2}\s?
 /** Um trecho curto com sinal que não é letra ("~", "8", "5A", "-.11*") é o OCR lendo mal o próprio número, não texto que o cubra. */
 const JUNK = (span: RawPage["spans"][number]): boolean => {
   const text = span.text.trim();
+  if (text === "") return true; // um trecho vazio (a camada de OCR tem vários) não é texto: não cobre a marca nem diz onde o texto começa
   if (/^\(\s?\w{1,2}\s?\)$/u.test(text)) return false; // o rótulo "(a)" da parte é texto de verdade
   return span.size < 5 || (text.length <= 5 && /\P{L}/u.test(text));
 };
@@ -95,7 +98,7 @@ export function marginMarkGraphics(pixels: PagePixels, page: Pick<RawPage, "widt
     const out: Box[] = [];
     for (const part of [...list].sort((a, b) => a.x0 - b.x0)) {
       const mid = (part.y0 + part.y1) / 2;
-      const into = out.find((group) => mid >= group.y0 - 1.5 && mid <= group.y1 + 1.5 && part.x0 - group.x1 <= gap);
+      const into = out.find((group) => mid >= group.y0 - JOIN_Y && mid <= group.y1 + JOIN_Y && part.x0 - group.x1 <= gap);
       if (into) {
         into.x0 = Math.min(into.x0, part.x0);
         into.x1 = Math.max(into.x1, part.x1);
@@ -105,11 +108,18 @@ export function marginMarkGraphics(pixels: PagePixels, page: Pick<RawPage, "widt
     }
     return out;
   };
+  // Um trecho de até 3 letras solto, com uma linha de texto à direita na mesma altura ("ay" no lugar de "7.7"), é o OCR lendo mal o próprio número.
+  const junk = (span: RawPage["spans"][number]): boolean => {
+    if (JUNK(span)) return true;
+    const text = span.text.trim();
+    if (text.length > 3 || /^\(\s?\w{1,2}\s?\)$/u.test(text)) return false;
+    return page.spans.some((other) => other !== span && other.text.trim().length > 3 && Math.abs(other.baseline - span.baseline) <= 3 && other.x0 >= span.x1 + 4 && other.x0 - span.x1 <= 60);
+  };
   const spans = page.spans.map((span) => ({ span, box: spanBox(span) }));
   // Onde o texto da linha começa: o que da tinta cai daí em diante é letra do enunciado, não do número.
   const textStart = (group: Box): number => {
     const mid = (group.y0 + group.y1) / 2;
-    const starts = spans.filter(({ span, box }) => !JUNK(span) && box.x0 > group.x0 + 10 && Math.abs((box.y0 + box.y1) / 2 - mid) <= ROW).map(({ box }) => box.x0);
+    const starts = spans.filter(({ span, box }) => !junk(span) && box.x0 > group.x0 + 10 && Math.abs((box.y0 + box.y1) / 2 - mid) <= ROW).map(({ box }) => box.x0);
     return starts.length > 0 ? Math.min(...starts) : Number.POSITIVE_INFINITY;
   };
   const groups: Box[] = [];
@@ -143,7 +153,7 @@ export function marginMarkGraphics(pixels: PagePixels, page: Pick<RawPage, "widt
     // O que o OCR leu do próprio número ("~", "8", "-.11*") não o cobre: é a marca mal lida.
     const covering = spans.filter(
       (s) =>
-        !JUNK(s.span) &&
+        !junk(s.span) &&
         (overlapArea(group, s.box) / areaOf(group) >= 0.4 || (Math.abs((s.box.y0 + s.box.y1) / 2 - mid) <= 5 && Math.min(group.x1, s.box.x1) - Math.max(group.x0, s.box.x0) >= (group.x1 - group.x0) * 0.4)),
     );
     if (covering.length > 0 && !covering.every((s) => NUMBER_ONLY.test(s.span.text.trim()))) continue;
