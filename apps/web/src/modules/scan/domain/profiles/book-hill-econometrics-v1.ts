@@ -82,7 +82,7 @@ const chapterOf = (context: WalkContext): string => [...context.open].reverse().
 function markOf(context: WalkContext) {
   const { line } = context;
   const mid = (line.y0 + line.y1) / 2;
-  return context.doc.graphics.find((graphic) => graphic.kind === "color-tab" && graphic.pageNumber === line.pageNumber && graphic.x1 <= line.x0 + 4 && Math.abs((graphic.y0 + graphic.y1) / 2 - mid) <= 8) ?? null;
+  return context.doc.graphics.find((graphic) => graphic.kind === "color-tab" && graphic.pageNumber === line.pageNumber && graphic.x0 <= line.x0 - 4 && graphic.x1 <= line.x0 + 16 && Math.abs((graphic.y0 + graphic.y1) / 2 - mid) <= 8) ?? null;
 }
 
 /**
@@ -98,6 +98,9 @@ export function leadsWithJunkNumber(text: string, x0: number): boolean {
   if (/^\(?[a-z]\)$/.test(token)) return false;
   return rest.join(" ").length >= 8 || /^\d{1,2}\.\d{1,2}\*?$/.test(token);
 }
+
+/** "2.1 Consider", "4.11* The": o número impresso que o OCR leu certo no começo da linha. */
+const READ_NUMBER = /^\W{0,2}(\d{1,2}|[A-C])\s?[.:]\s?(\d{1,2})\s?\*?\W{0,2}\s+\S/;
 
 function classify(context: WalkContext): AnchorMatch | null {
   const { line } = context;
@@ -176,13 +179,21 @@ function classify(context: WalkContext): AnchorMatch | null {
 
   const open = context.open.find((element) => element.kind === "EXERCISE_GROUP");
   if (open && !SUBHEAD.test(text) && !GROUP_TITLE.test(text)) {
-    const mark = markOf(context);
-    const junk = leadsWithJunkNumber(text, line.x0);
-    if (mark !== null || junk) {
+    // O enunciado e as partes são prosa; as linhas de tabela e de fórmula que o OCR leu mal (colunas de números) não abrem exercício.
+    const prose = (text.match(/\b[a-z]{3,}\b/g) ?? []).length >= 2 && (text.match(/[A-Za-z]/g) ?? []).length >= text.replace(/\s/g, "").length * 0.5;
+    const mark = prose ? markOf(context) : null;
+    const junk = prose && leadsWithJunkNumber(text, line.x0);
+    // O OCR leu o número impresso ("2.1 Consider …"): vale quando é deste capítulo e segue o anterior (pular até 2 é o exercício que a tinta perdeu).
+    const read = prose ? READ_NUMBER.exec(text) : null;
+    const lastNumber = context.lastSibling("EXERCISE")?.number;
+    const before = lastNumber ? Number.parseInt(lastNumber, 10) : 0;
+    const readK = read !== null && read[1] === chapterOf(context) ? Number.parseInt(read[2]!, 10) : null;
+    const readFits = readK !== null && readK > before && readK <= before + 3 && line.x0 <= 70;
+    if (mark !== null || junk || readFits) {
       const previous = context.lastSibling("EXERCISE");
       // Duas linhas na mesma altura (o OCR parte a linha em dois trechos) não abrem dois exercícios.
       if (previous && previous.anchor.pageNumber === line.pageNumber && Math.abs((previous.anchor.y0 + previous.anchor.y1) / 2 - (line.y0 + line.y1) / 2) <= 6) return null;
-      const number = (previous?.number ? Number.parseInt(previous.number, 10) : 0) + 1;
+      const number = readFits ? readK! : before + 1;
       const chapter = chapterOf(context);
       return {
         kind: "EXERCISE",
@@ -192,7 +203,7 @@ function classify(context: WalkContext): AnchorMatch | null {
         extent: "until-boundary",
         lines: 1,
         confidence: { pattern: 0.85, layout: 0.9, continuity: 0.85 },
-        evidence: [mark !== null ? "número do exercício na margem (tinta da página)" : "número do exercício lido como lixo no começo da linha", previous ? `segue o ${previous.number}` : "primeiro do bloco"],
+        evidence: [mark !== null ? "número do exercício na margem (tinta da página)" : readFits ? "número do exercício lido pelo OCR" : "número do exercício lido como lixo no começo da linha", previous ? `segue o ${previous.number}` : "primeiro do bloco"],
         metadata: { printed: `${chapter}.${number}` },
       };
     }
