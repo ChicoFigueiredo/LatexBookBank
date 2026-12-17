@@ -34,7 +34,13 @@ const TITLE_SIZE = 19;
 const FIRST_SECTION = /^(\d{1,2})\s*[.,]\s*1\b/;
 
 /** A abertura de capítulo que começa nesta linha: o título (uma ou mais linhas de 19 pt ou mais) e o "N.1" do sumário abaixo. */
-function openingOf(context: Pick<WalkContext, "line" | "peek">): { number: string; title: string; lines: number } | null {
+interface TitleLine {
+  readonly text: string;
+  readonly size: number;
+  readonly pageNumber: number;
+}
+
+function openingOf(context: { readonly line: TitleLine; peek(offset: number): TitleLine | undefined }): { number: string; title: string; lines: number } | null {
   const title = [squash(context.line.text)];
   let lines = 1;
   for (let offset = 1; offset <= 10; offset++) {
