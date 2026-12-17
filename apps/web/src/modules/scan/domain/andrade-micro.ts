@@ -109,6 +109,10 @@ interface Linha {
   readonly pagina: number;
   readonly texto: string;
   readonly figura?: FiguraLida;
+  /** Marca de lacuna: faltam páginas impressas entre a página anterior e esta (o scan do livro as perdeu). */
+  readonly lacuna?: boolean;
+  /** Páginas impressas que faltam (de, até), quando `lacuna`. */
+  readonly faltam?: readonly [number, number];
 }
 
 const clean = (s: string): string => s.replace(/[*_`]/g, "").replace(/\s+/g, " ").trim();
@@ -153,6 +157,8 @@ const HEAD_Q = /^#{1,4}\s*Quest[ãa]o\s+(\d{1,2})\b/i;
 const HEAD_SOL = /^(?:#{1,4}\s*)?(?:\*\*)?Solu[çc][ãa]o\s*:?(?:\*\*)?\s*:?\s*$/i;
 const HEAD_ANO = /^#{1,4}\s*ANPEC\s*\/\s*\d{4}/i;
 const HEAD_CAP = /^#{1,4}\s*CAPITULO\s*:/i;
+/** O fim do texto das questões: as Referências e o Anexo (as tabelas de respostas dos autores) não são parte de questão alguma. */
+const HEAD_END = /^#{1,4}\s*(?:Refer[êe]ncias|Anexo)\b/i;
 const ITEM = /^\(([0-4])\)\s*(.*)$/;
 const VEREDITO = /^\(([0-4])\)\s*(?:[*_]*)\s*(Verdadeir[oa]|Fals[oa]|Anulad[oa]|Certo|Errado)\b/i;
 
@@ -193,16 +199,55 @@ export interface AssembleResult {
   readonly avisos: readonly string[];
 }
 
+const printedNumber = (md: string): number | null => {
+  const m = /\[\[\s*PAGINA\s+(\d+)\s*\]\]/i.exec(md);
+  return m ? Number(m[1]) : null;
+};
+
+const lineSet = (md: string): Set<string> => new Set(md.split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter((l) => l !== ""));
+
+/**
+ * O scan do livro repete e perde páginas (as páginas 251 e 252 do PDF são a mesma imagem; a impressa 255 não existe): a página
+ * de mesmo número impresso e texto quase igual ao da anterior é descartada, e o salto de número impresso vira lacuna.
+ */
+function ordenarPaginas(paginas: readonly PaginaLida[], warnings: string[]): (PaginaLida & { lacuna?: readonly [number, number] })[] {
+  const sorted = [...paginas].sort((a, b) => a.pagina - b.pagina);
+  const out: (PaginaLida & { lacuna?: readonly [number, number] })[] = [];
+  let previous: { printed: number | null; md: string; pagina: number } | null = null;
+  let lastPrinted: { printed: number; pagina: number } | null = null;
+  for (const page of sorted) {
+    const printed = printedNumber(page.md);
+    if (previous && printed !== null && previous.printed === printed) {
+      const a = lineSet(previous.md);
+      const b = lineSet(page.md);
+      const common = [...a].filter((l) => b.has(l)).length;
+      if (common / Math.max(1, Math.min(a.size, b.size)) >= 0.7) {
+        warnings.push(`Página ${page.pagina} do PDF repete a ${previous.pagina} (impressa ${printed}); descartada.`);
+        // A página repetida gastou uma página do PDF sem avançar o número impresso: o salto que vier depois é lacuna.
+        lastPrinted = { printed, pagina: page.pagina };
+        continue;
+      }
+    }
+    const gap = lastPrinted !== null && printed !== null && printed - lastPrinted.printed > page.pagina - lastPrinted.pagina;
+    if (gap) warnings.push(`Faltam as páginas impressas ${lastPrinted!.printed + 1} a ${printed! - 1} entre as páginas ${lastPrinted!.pagina} e ${page.pagina} do PDF.`);
+    out.push(gap ? { ...page, lacuna: [lastPrinted!.printed + 1, printed! - 1] as const } : page);
+    previous = { printed, md: page.md, pagina: page.pagina };
+    if (printed !== null) lastPrinted = { printed, pagina: page.pagina };
+  }
+  return out;
+}
+
 /** Monta as questões a partir das páginas lidas (na ordem do PDF) e do sumário. */
 export function montarLivro(paginas: readonly PaginaLida[], sumario: readonly EntradaSumario[]): AssembleResult {
   const warnings: string[] = [];
-  const sorted = [...paginas].sort((a, b) => a.pagina - b.pagina);
-  const lines = sorted.flatMap(linhasDaPagina);
+  const lines = ordenarPaginas(paginas, warnings).flatMap((page) => [...(page.lacuna ? [{ pagina: page.pagina, texto: "", lacuna: true, faltam: page.lacuna } as Linha] : []), ...linhasDaPagina(page)]);
 
   const done: { entry: EntradaSumario | null; b: Building }[] = [];
   let pointer = 0;
   let cur: Building | null = null;
   let lastEntry: EntradaSumario | null = null;
+  let ended = false;
+  let orphan = false;
 
   const close = () => {
     if (cur) done.push({ entry: cur.entry, b: cur });
@@ -256,6 +301,25 @@ export function montarLivro(paginas: readonly PaginaLida[], sumario: readonly En
   for (const line of lines) {
     const t = clean(line.texto);
     const head = line.texto.trim();
+    if (line.lacuna) {
+      if (cur && !cur.avisos.includes("pagina-ausente-no-livro")) cur.avisos.push("pagina-ausente-no-livro");
+      // A questão que abre numa página perdida não existe no scan: o que vem até a próxima "Questão N" é só a cauda dela.
+      const next = sumario[pointer];
+      if (next && line.faltam && next.paginaImpressa >= line.faltam[0] && next.paginaImpressa <= line.faltam[1]) {
+        warnings.push(`A Questão ${next.questao} de ${next.ano} (capítulo "${next.capitulo}", impressa ${next.paginaImpressa}) abre numa página que o scan do livro perdeu; a cauda dela não é importada.`);
+        pointer++;
+        orphan = true;
+      }
+      continue;
+    }
+    if (orphan && !(HEAD_Q.test(head) && !line.figura)) continue;
+    orphan = false;
+    if (ended) continue;
+    if (!line.figura && HEAD_END.test(head)) {
+      close();
+      ended = true;
+      continue;
+    }
     if (!line.figura) {
       if (HEAD_ANO.test(head) || HEAD_CAP.test(head)) continue;
       const hq = HEAD_Q.exec(head);
