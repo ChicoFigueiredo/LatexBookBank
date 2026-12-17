@@ -109,7 +109,7 @@ describe("registro de perfis", () => {
       "book-guidorizzi-respostas-v1@1",
       "book-guidorizzi-v1@1",
       "book-gujarati-econometria-v1@1",
-      "book-hadley-linear-algebra-v1@1",
+      "book-hadley-linear-algebra-v1@2",
       "book-halliday-fundamentos-en-respostas-v1@1",
       "book-halliday-fundamentos-en-v1@1",
       "book-halliday-fundamentos-respostas-v1@1",

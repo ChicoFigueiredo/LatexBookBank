@@ -168,7 +168,7 @@ function withGroups(drafts: readonly DraftItem[]): DraftItem[] {
 
 export const bookHadleyLinearAlgebraV1: CaptureProfile = {
   id: "book-hadley-linear-algebra-v1",
-  version: 1,
+  version: 2,
   label: "Hadley — Linear Algebra",
   documentKind: "BOOK",
   description:
