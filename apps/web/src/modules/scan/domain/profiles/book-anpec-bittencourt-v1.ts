@@ -257,7 +257,8 @@ function refineWith(keepNotes: boolean) {
     // E o sublinhado a lápis do dono do exemplar (um traço de 17 a 28 pt de altura) que a tinta toma por desenho: o gráfico mede mais de 70 pt.
     const sketch = (draft: DraftItem): boolean => draft.regions.every((region) => region.box.height * tools.size(region.pageNumber).height < MIN_FIGURE_HEIGHT);
     const real = drafts.filter((draft) => !(draft.kind === "FIGURE" && ((draft.parentKey !== null && openers.has(draft.parentKey)) || sketch(draft))));
-    const kept = keepNotes ? real : real.filter((draft) => draft.kind !== "NOTE" && !(draft.parentKey !== null && noteKeys.has(draft.parentKey)));
+    // Gráfico só existe no comentário (IS-LM, oferta e demanda): a varredura das questões não o leva, a dos comentários sim.
+    const kept = keepNotes ? real : real.filter((draft) => draft.kind !== "NOTE" && draft.kind !== "FIGURE" && !(draft.parentKey !== null && noteKeys.has(draft.parentKey)));
 
     const itemStarts = new Map<number, string>();
     for (const draft of drafts) if (draft.kind === "ITEM" && draft.number !== null && draft.lines[0] !== undefined) itemStarts.set(draft.lines[0].order, draft.number);
