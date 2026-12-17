@@ -216,12 +216,15 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
     readonly number: string | null;
     /** O texto da peça do bloco; `null` na resposta de item só, cujo texto vem do próprio item. */
     readonly text: string | null;
+    /** A resposta que o livro dá item por item (`metadata.answerLetter`, o comentário de cada item da ANPEC): a letra da subquestão que a recebe. */
+    readonly letter: string | null;
   }
   const pieces: Piece[] = [];
   let carried: string | null = null;
   for (const item of answers) {
     if (!isAnswerBlock(item)) {
-      pieces.push({ item, group: groupKeyOf(String(item.metadata["answerGroup"])), number: integerOf(item.number ?? item.originalLabel), text: null });
+      const own = item.metadata["answerLetter"];
+      pieces.push({ item, group: groupKeyOf(String(item.metadata["answerGroup"])), number: integerOf(item.number ?? item.originalLabel), text: null, letter: typeof own === "string" && /^[a-z]$/.test(own) ? own : null });
       continue;
     }
     const body = bodyOf(item);
@@ -232,13 +235,13 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
     const split = splitAnswerBlock(body.latex, carried);
     carried = split.section;
     if (split.answers.length === 0) skipped.push({ itemId: item.id, reason: "a leitura do bloco não tem nenhum exercício numerado" });
-    for (const answer of split.answers) pieces.push({ item, group: answer.group, number: answer.number, text: answer.text });
+    for (const answer of split.answers) pieces.push({ item, group: answer.group, number: answer.number, text: answer.text, letter: null });
   }
 
   // A mesma resposta duas vezes na varredura (um número lido em dobro): nenhuma das duas vale.
   const perKey = new Map<string, Piece[]>();
   for (const piece of pieces) {
-    const key = `${piece.group}|${piece.number}`;
+    const key = `${piece.group}|${piece.number}|${piece.letter ?? ""}`;
     perKey.set(key, [...(perKey.get(key) ?? []), piece]);
   }
   const repeated = new Set<Piece>();
@@ -249,12 +252,12 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
   const marked = new Set<string>();
 
   for (const piece of pieces) {
-    const { item, group, number } = piece;
+    const { item, group, number, letter: itemLetter } = piece;
     if (group === null || number === null) {
       skipped.push({ itemId: item.id, reason: "a resposta não tem o número do exercício e do item" });
       continue;
     }
-    const shown = `${group}-${number}`;
+    const shown = itemLetter === null ? `${group}-${number}` : `${group}-${number}${itemLetter}`;
     const where = `item ${number} do exercício ${group}`;
     if (repeated.has(piece)) {
       skipped.push({ itemId: item.id, reason: `há mais de uma resposta ${shown} nesta varredura` });
@@ -275,7 +278,7 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
       continue;
     }
     const question = candidates[0]!;
-    if (written.has(question.nodeId)) {
+    if (written.has(itemLetter === null ? question.nodeId : `${question.nodeId}|${itemLetter}`)) {
       skipped.push({ itemId: item.id, reason: `outra resposta já vai para o ${where}` });
       continue;
     }
@@ -299,7 +302,16 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
     const notes: string[] = [];
     let forParent = text;
     const forChildren = new Map<string, string>();
-    if (question.children.length > 0) {
+    if (itemLetter !== null) {
+      // Resposta item por item (o comentário de cada item da ANPEC): vai só à subquestão da letra, sem repartir nada.
+      const target = letterChildren.find((entry) => entry.letter === itemLetter);
+      if (target === undefined) {
+        skipped.push({ itemId: item.id, reason: `a questão ${group}-${number} de "${book.title}" não tem a subquestão ${itemLetter})` });
+        continue;
+      }
+      forParent = "";
+      forChildren.set(itemLetter, text);
+    } else if (question.children.length > 0) {
       const names = question.children.map((child) => child.label ?? "?").join(" ");
       if (letterChildren.length !== question.children.length) {
         notes.push(`a questão tem subquestões que não são por letra (${names}): a resposta ficou inteira nela`);
@@ -333,7 +345,7 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
       continue;
     }
 
-    written.add(question.nodeId);
+    written.add(itemLetter === null ? question.nodeId : `${question.nodeId}|${itemLetter}`);
     const first = !marked.has(item.id);
     marked.add(item.id);
     steps.push({

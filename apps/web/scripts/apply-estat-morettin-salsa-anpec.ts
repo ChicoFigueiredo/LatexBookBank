@@ -87,6 +87,14 @@ const BOOKS: Readonly<Record<string, Book>> = {
     answers: { profile: "book-anpec-macro-respostas-v1", pages: [1, 440] },
     label: "Questões ANPEC: MacroEconomia",
   },
+  // MacroEconomia: Provas da ANPEC resolvidas e comentadas, 1997 a 2006 (Bittencourt, Ataliba e Suliano, 2006): PDF escaneado (326 páginas, camada de OCR do ABBYY),
+  // organizado por assunto. O veredito e o comentário de cada item vêm na varredura de respostas (um `ANSWER` por item, que vira a Resolução da subquestão).
+  anpecbitt: {
+    publicationId: "ddb1545b-23e2-4976-91e1-356024d1a435",
+    profile: "book-anpec-bittencourt-v1",
+    answers: { profile: "book-anpec-bittencourt-respostas-v1", pages: [1, 326] },
+    label: "ANPEC Macroeconomia (Bittencourt)",
+  },
 };
 
 // ─── Argumentos ─────────────────────────────────────────────────────────────
@@ -106,7 +114,7 @@ const COUNT_ONLY = flag("contar");
 /** `--tolerar-faltas`: sem `--ia`, a leitura que o cache não tem deixa o item sem leitura (como o erro da IA deixa), em vez de parar a varredura. */
 const TOLERATE_MISSING = flag("tolerar-faltas");
 const APPLY = flag("aplicar");
-const CACHE_DIR = option("cache") ?? (BOOK === "anpec5" ? "/mnt/bak/LatexBookBank/ensaios/anpec-estatistica5-cache" : BOOK === "anpecmacro" ? "/mnt/bak/LatexBookBank/ensaios/anpec-macro-cache" : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
+const CACHE_DIR = option("cache") ?? (BOOK === "anpec5" ? "/mnt/bak/LatexBookBank/ensaios/anpec-estatistica5-cache" : BOOK === "anpecmacro" ? "/mnt/bak/LatexBookBank/ensaios/anpec-macro-cache" : BOOK === "anpecbitt" ? "/mnt/bak/LatexBookBank/ensaios/anpec-bittencourt-cache" : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
 const OUT = option("saida");
 const ANSWERS = flag("respostas");
 const NO_VISION = flag("sem-visao");
@@ -233,7 +241,7 @@ const recognizer: MathRecognitionProvider =
         id: cached.id,
         recognize: async (request) => {
           const result = await cached.recognize(request);
-          return { ...result, latex: ANSWERS ? lettersOfResolution(BOOK === "anpec5" ? anpecAnswerMath(result.latex) : result.latex) : lettersOfMarks(result.latex, false) };
+          return { ...result, latex: ANSWERS ? (BOOK === "anpecbitt" ? result.latex : lettersOfResolution(BOOK === "anpec5" ? anpecAnswerMath(result.latex) : result.latex)) : lettersOfMarks(result.latex, false) };
         },
       }
     : cached;
