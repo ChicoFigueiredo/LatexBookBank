@@ -204,6 +204,7 @@ function blocksOf(lines: readonly DocLine[], tools: ReturnType<typeof pageTools>
 /** O texto da camada sem a quebra da diagramação. */
 const flowOf = (lines: readonly DocLine[]): string => flowText(dehyphenate(lines.map((line) => line.text).join("\n")));
 
+const MIN_FIGURE_HEIGHT = 50;
 const STRONG: ReadonlySet<string> = new Set(["símbolo", "relação", "conta", "função", "lacuna"]);
 
 /**
@@ -236,7 +237,9 @@ function refineWith(keepNotes: boolean) {
     // O veredito e o comentário (e as figuras dele) não entram na varredura das questões.
     // A página de abertura do capítulo tem o fundo pontilhado: a tinta o lê como desenho, mas não é figura.
     const openers = new Set(drafts.filter((draft) => draft.kind === "CHAPTER").map((draft) => draft.key));
-    const real = drafts.filter((draft) => !(draft.kind === "FIGURE" && draft.parentKey !== null && openers.has(draft.parentKey)));
+    // E o sublinhado a lápis do dono do exemplar (um traço de 17 a 28 pt de altura) que a tinta toma por desenho: o gráfico mede mais de 70 pt.
+    const sketch = (draft: DraftItem): boolean => draft.regions.every((region) => region.box.height * tools.size(region.pageNumber).height < MIN_FIGURE_HEIGHT);
+    const real = drafts.filter((draft) => !(draft.kind === "FIGURE" && ((draft.parentKey !== null && openers.has(draft.parentKey)) || sketch(draft))));
     const kept = keepNotes ? real : real.filter((draft) => draft.kind !== "NOTE" && !(draft.parentKey !== null && noteKeys.has(draft.parentKey)));
 
     const itemStarts = new Map<number, string>();
