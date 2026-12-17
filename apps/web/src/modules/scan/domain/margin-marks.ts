@@ -41,6 +41,8 @@ export const HILL_MARKS: MarginMarkTuning = { from: 26, to: 112, join: 8, minW: 
 export const MADDALA_MARKS: MarginMarkTuning = { from: 30, to: 125, join: 3, minW: 3, maxW: 16, minH: 4, maxH: 10, reach: 22 };
 
 const ROW = 8;
+/** A junção curta, para refazer o grupo que ficou largo demais para ser um número. */
+const TIGHT_JOIN = 3.5;
 const INK = 234;
 /** O alto e o pé da página (cabeça corrente, número da página) não têm exercício. */
 const HEAD = 0.045;
@@ -86,17 +88,30 @@ export function marginMarkGraphics(pixels: PagePixels, page: Pick<RawPage, "widt
     .map(toBox)
     .filter((box) => box.x1 - box.x0 <= 14 && box.y1 - box.y0 <= MAX_H && box.y1 - box.y0 >= 1.2 && box.y0 >= page.height * HEAD && box.y1 <= page.height * FOOT);
 
-  // Junta os componentes da mesma altura que estão perto uns dos outros.
+  // Junta os componentes da mesma altura que estão perto uns dos outros. O grupo que sai largo demais (a primeira letra do
+  // enunciado, que cai dentro da faixa quando a página tem o texto mais à esquerda, colou no número) é refeito com a junção
+  // curta: entre os pedaços do mesmo número há 1 a 3 pontos; entre o número e a letra, mais.
+  const joinParts = (list: readonly Box[], gap: number): Box[] => {
+    const out: Box[] = [];
+    for (const part of [...list].sort((a, b) => a.x0 - b.x0)) {
+      const mid = (part.y0 + part.y1) / 2;
+      const into = out.find((group) => mid >= group.y0 - 1.5 && mid <= group.y1 + 1.5 && part.x0 - group.x1 <= gap);
+      if (into) {
+        into.x0 = Math.min(into.x0, part.x0);
+        into.x1 = Math.max(into.x1, part.x1);
+        into.y0 = Math.min(into.y0, part.y0);
+        into.y1 = Math.max(into.y1, part.y1);
+      } else out.push({ ...part });
+    }
+    return out;
+  };
   const groups: Box[] = [];
-  for (const part of [...parts].sort((a, b) => a.x0 - b.x0)) {
-    const mid = (part.y0 + part.y1) / 2;
-    const into = groups.find((group) => mid >= group.y0 - 1.5 && mid <= group.y1 + 1.5 && part.x0 - group.x1 <= JOIN);
-    if (into) {
-      into.x0 = Math.min(into.x0, part.x0);
-      into.x1 = Math.max(into.x1, part.x1);
-      into.y0 = Math.min(into.y0, part.y0);
-      into.y1 = Math.max(into.y1, part.y1);
-    } else groups.push({ ...part });
+  for (const group of joinParts(parts, JOIN)) {
+    if (group.x1 - group.x0 <= MAX_W || JOIN <= TIGHT_JOIN) groups.push(group);
+    else {
+      const inside = parts.filter((part) => part.x0 >= group.x0 - 0.01 && part.x1 <= group.x1 + 0.01 && (part.y0 + part.y1) / 2 >= group.y0 - 1.5 && (part.y0 + part.y1) / 2 <= group.y1 + 1.5);
+      groups.push(...joinParts(inside, TIGHT_JOIN));
+    }
   }
 
   const spans = page.spans.map((span) => ({ span, box: spanBox(span) }));

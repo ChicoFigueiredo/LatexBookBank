@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { prisma } from "../src/infrastructure/database/sqlite/client.ts";
@@ -9,6 +9,7 @@ import { carryRecognition } from "../src/modules/scan/domain/carry-recognition.t
 import { isInProgress } from "../src/modules/scan/domain/scan-run.ts";
 import type { ScanItem } from "../src/modules/scan/domain/scan-item.ts";
 import { cleanReading, normalizeLead } from "../src/modules/scan/domain/profiles/alglin-en-kit.ts";
+import { fitsText, printedLead, trimToOwn } from "../src/modules/scan/domain/reading-pool.ts";
 import { hillAnswersToBlocks } from "../src/modules/scan/domain/profiles/book-hill-respostas-v1.ts";
 import { PrismaScanApproval } from "../src/modules/scan/infrastructure/prisma-scan-approval.ts";
 import { scanDeps } from "../src/modules/scan/infrastructure/scan-deps.ts";
@@ -35,6 +36,9 @@ import { ocrFilename, withOcrMetadata } from "../src/modules/ocr/domain/ocr-sour
  *   … scripts/apply-estat-hill.ts rodar <livro> [--etapa x] [--visao] [--aprovar] [--de <página>] [--ate <página>]
  *   … scripts/apply-estat-hill.ts exportar <livro> <etapa> <cache.json>
  *   … scripts/apply-estat-hill.ts aprovar <livro> [--etapa x]
+ *   # leituras já feitas (<hash>.json + <hash>.txt, a pasta do leitor) religadas ao item pelo NÚMERO IMPRESSO que trazem, com o
+ *   # enunciado da camada conferindo; grava o cache `<livro>-<etapa>.json` e diz o que ficou sem leitura (Hill):
+ *   … scripts/apply-estat-hill.ts religar hill principal <cache.json> <pasta-de-leituras>…
  *
  *   # NO BANCO REAL, SEM IA (quem roda é o supervisor; app parado, com backup): instala o PDF reconhecido (`<cache>/<livro>-ocr.pdf`),
  *   # varre sem visão, devolve a leitura do cache onde chave, tipo, texto e recortes batem, e — só com CONFIRM=yes — aprova.
@@ -91,7 +95,7 @@ const option = (name: string): string | undefined => {
 const log = (...parts: unknown[]) => console.log(new Date().toISOString().slice(11, 19), ...parts);
 
 const book = bookName ? BOOKS[bookName] : undefined;
-if (!mode || !book) throw new Error("uso: rodar|exportar|aprovar|aplicar <hill|maddala|pindyck> …");
+if (!mode || !book) throw new Error("uso: rodar|exportar|aprovar|religar|aplicar <hill|maddala|pindyck> …");
 const databaseUrl = process.env["DATABASE_URL"] ?? "";
 if (mode !== "aplicar" && !databaseUrl.includes("copia")) throw new Error('Fora do `aplicar`, o script só roda numa cópia do banco (o nome precisa ter "copia").');
 if (mode === "aplicar" && process.env["CONFIRM"] === "yes" && databaseUrl.includes("copia")) log("aviso: CONFIRM=yes numa cópia — tudo bem, é ensaio");
@@ -248,6 +252,70 @@ if (mode === "rodar") {
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, JSON.stringify(items));
   log(`${items.length} leituras guardadas em ${file}`);
+} else if (mode === "religar") {
+  const [stageId, file, ...dirs] = rest;
+  const stage = book.stages.find((entry) => entry.id === stageId);
+  if (!stage || !file || dirs.length === 0 || stage.profile !== "book-hill-econometrics-v1") throw new Error("uso: religar hill principal <cache.json> <pasta-de-leituras>…");
+  const runs = (await deps.store.listRuns(book.publicationId)).filter((run) => run.profileId === stage.profile && run.state === "READY_FOR_REVIEW");
+  const run = runs.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+  if (!run) throw new Error(`nenhuma execução pronta de ${stage.profile}`);
+  const readings: { number: string; star: boolean; body: string; at: string }[] = [];
+  for (const dir of dirs) {
+    for (const name of readdirSync(dir).filter((entry) => entry.endsWith(".txt"))) {
+      const lead = printedLead(readFileSync(path.join(dir, name), "utf8").trim());
+      if (lead !== null) readings.push({ ...lead, at: `${path.basename(dir)}/${name}` });
+    }
+  }
+  const all = await deps.store.listItems(run.id);
+  const exercises = all.filter((item) => item.kind === "EXERCISE");
+  const used = new Set<string>();
+  const linked = new Map<string, { body: string; at: string }>();
+  // Primeiro os de número igual; depois as leituras sem número legível ("?"), que só valem quando o enunciado confere e ninguém mais as quer.
+  for (const item of exercises) {
+    const printed = String(item.metadata["printed"] ?? "");
+    let best: { score: number; reading: (typeof readings)[number]; body: string } | null = null;
+    for (const reading of readings) {
+      if (reading.number !== printed || used.has(reading.at)) continue;
+      const body = trimToOwn(reading.body, printed);
+      if (!fitsText(body, item.text)) continue;
+      const score = body.length;
+      if (best === null || score > best.score) best = { score, reading, body };
+    }
+    if (best !== null) {
+      used.add(best.reading.at);
+      linked.set(item.key, { body: best.body, at: best.reading.at });
+    }
+  }
+  const unnamed = readings.filter((reading) => reading.number === "?" && !used.has(reading.at));
+  for (const item of exercises) {
+    if (linked.has(item.key)) continue;
+    const fits = unnamed.filter((reading) => !used.has(reading.at) && fitsText(reading.body, item.text));
+    if (fits.length === 1) {
+      used.add(fits[0]!.at);
+      linked.set(item.key, { body: fits[0]!.body, at: fits[0]!.at });
+    }
+  }
+  const out: ScanItem[] = [];
+  const missing: string[] = [];
+  for (const item of exercises) {
+    const hit = linked.get(item.key);
+    const clean = hit ? cleanReading(hit.body) : null;
+    if (!hit || clean === null || clean === "") {
+      missing.push(item.key);
+      continue;
+    }
+    out.push({
+      ...item,
+      mathResult: { latex: `${item.number}. ${clean}`, confidence: null, alternatives: [], providerId: "leitor-claude", model: "claude", durationMs: 0, recognizedAt: new Date().toISOString() },
+    });
+  }
+  // Os itens que não são exercício (capítulo, bloco) vão como estão: o `carryRecognition` só devolve leitura, mas a estrutura tem de casar.
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(out));
+  log(`${exercises.length} exercícios na execução ${run.id.slice(0, 8)}: ${out.length} religados por número impresso, ${missing.length} sem leitura`);
+  log("sem leitura:", missing.join(" "));
+  const report = path.join(path.dirname(file), `${bookName}-religar.json`);
+  writeFileSync(report, JSON.stringify({ religados: Object.fromEntries([...linked].map(([key, hit]) => [key, hit.at])), semLeitura: missing }, null, 1));
 } else if (mode === "aplicar") {
   const [dir] = rest;
   if (!dir) throw new Error("uso: aplicar <livro> <cache-dir>");
@@ -261,6 +329,6 @@ if (mode === "rodar") {
     if (!confirm) log("ensaio: nada aprovado. Para aprovar, rode de novo com CONFIRM=yes.");
   }
 } else {
-  throw new Error("modo: rodar | aprovar | exportar | aplicar");
+  throw new Error("modo: rodar | aprovar | exportar | religar | aplicar");
 }
 process.exit(0);

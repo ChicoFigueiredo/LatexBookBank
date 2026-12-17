@@ -1,4 +1,5 @@
-import type { AnchorMatch, CaptureProfile, WalkContext } from "../capture-profile";
+import type { AnchorMatch, CaptureProfile, DraftItem, WalkContext } from "../capture-profile";
+import type { PageModel } from "../page";
 import type { ScanKind } from "../proposal";
 import { fillGaps, mergeDangling, trimHeadRegions, withVisionCriterionEn } from "./alglin-en-kit";
 import { rekey } from "./estat-kit-morgado-ross";
@@ -96,9 +97,37 @@ function classify(context: WalkContext): AnchorMatch | null {
   return null;
 }
 
+/**
+ * A página que abre uma **parte** do livro ("TIME-SERIES MODELS" em corpo de título, sem o "CHAPTER" dos capítulos) fica entre o
+ * último exercício do bloco e o capítulo seguinte: a introdução da parte não é do exercício. O exercício para antes dela.
+ */
+function partOpeners(pages: readonly PageModel[]): Map<number, string> {
+  const found = new Map<number, string>();
+  for (const page of pages) {
+    if (page.lines.some((line) => /^CHAPTER\b/.test(squash(line.text)) && squash(line.text).length <= 12)) continue;
+    if (!page.lines.some((line) => line.size >= 20 && line.y0 < 100)) continue;
+    const first = [...page.lines].sort((a, b) => a.y0 - b.y0)[0];
+    if (first) found.set(page.pageNumber, squash(first.text));
+  }
+  return found;
+}
+
+function cutAtPartOpener(drafts: readonly DraftItem[], parts: ReadonlyMap<number, string>): DraftItem[] {
+  if (parts.size === 0) return [...drafts];
+  return drafts.map((draft) => {
+    if (draft.kind !== "EXERCISE") return draft;
+    const at = draft.regions.findIndex((region, index) => index > 0 && parts.has(region.pageNumber));
+    if (at < 0) return draft;
+    const marker = parts.get(draft.regions[at]!.pageNumber)!;
+    const squashed = draft.text.replace(/[ \t]+/g, " ");
+    const cut = marker === "" ? -1 : squashed.indexOf(marker);
+    return { ...draft, regions: draft.regions.slice(0, at), text: cut > 0 ? squashed.slice(0, cut).trimEnd() : draft.text };
+  });
+}
+
 export const bookPindyckForecastsV1: CaptureProfile = {
   id: "book-pindyck-forecasts-v1",
-  version: 1,
+  version: 2,
   label: "Pindyck e Rubinfeld — Econometric Models and Economic Forecasts (caps. 13–19)",
   documentKind: "BOOK",
   description:
@@ -118,7 +147,8 @@ export const bookPindyckForecastsV1: CaptureProfile = {
   canContain: (parent, child) => (CONTAINS[parent ?? "ROOT"] ?? []).includes(child),
 
   refineDrafts(drafts, context) {
-    const keyed = rekey(drafts, (draft) => {
+    const parts = partOpeners(context.pages);
+    const keyed = rekey(cutAtPartOpener(drafts, parts), (draft) => {
       if (draft.kind === "CHAPTER") return draft.number === null ? null : `CHAPTER:${draft.number}`;
       if (draft.kind === "EXERCISE_GROUP") return draft.number === null ? null : `GROUP:${draft.number}`;
       if (draft.kind === "EXERCISE") return draft.number === null ? null : `QUESTION:${draft.number}`;

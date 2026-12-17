@@ -82,7 +82,10 @@ const chapterOf = (context: WalkContext): string => [...context.open].reverse().
 function markOf(context: WalkContext) {
   const { line } = context;
   const mid = (line.y0 + line.y1) / 2;
-  return context.doc.graphics.find((graphic) => graphic.kind === "color-tab" && graphic.pageNumber === line.pageNumber && graphic.x0 <= line.x0 - 4 && graphic.x1 <= line.x0 + 16 && Math.abs((graphic.y0 + graphic.y1) / 2 - mid) <= 8) ?? null;
+  // O número pode ser o começo da própria linha ("12.1 (a) Consider…": na página ímpar ele fica na altura do corpo do texto, e o OCR
+  // o junta ao enunciado): a marca então começa onde a linha começa, e só vale se a linha abre por um número.
+  const own = /^\W{0,2}(?:\d{1,2}|[A-C])\s?[.:]\s?\d{1,2}/.test(line.text.trim());
+  return context.doc.graphics.find((graphic) => graphic.kind === "color-tab" && graphic.pageNumber === line.pageNumber && graphic.x0 <= line.x0 + (own ? 4 : -4) && graphic.x1 <= line.x0 + 24 && Math.abs((graphic.y0 + graphic.y1) / 2 - mid) <= 8) ?? null;
 }
 
 /**
@@ -180,7 +183,7 @@ function classify(context: WalkContext): AnchorMatch | null {
   const open = context.open.find((element) => element.kind === "EXERCISE_GROUP");
   if (open && !SUBHEAD.test(text) && !GROUP_TITLE.test(text)) {
     // O enunciado e as partes são prosa; as linhas de tabela e de fórmula que o OCR leu mal (colunas de números) não abrem exercício.
-    const prose = (text.match(/\b[a-z]{3,}\b/g) ?? []).length >= 2 && (text.match(/[A-Za-z]/g) ?? []).length >= text.replace(/\s/g, "").length * 0.5;
+    const prose = (text.match(/\b[A-Za-z]{3,}\b/g) ?? []).length >= 2 && (text.match(/[A-Za-z]/g) ?? []).length >= text.replace(/\s/g, "").length * 0.5;
     const mark = prose ? markOf(context) : null;
     const junk = prose && leadsWithJunkNumber(text, line.x0);
     // O OCR leu o número impresso ("2.1 Consider …"): vale quando é deste capítulo e segue o anterior (pular até 2 é o exercício que a tinta perdeu).
@@ -228,7 +231,7 @@ const LEFT = 36;
 
 export const bookHillEconometricsV1: CaptureProfile = {
   id: "book-hill-econometrics-v1",
-  version: 1,
+  version: 2,
   label: "Hill, Griffiths e Lim — Principles of Econometrics",
   documentKind: "BOOK",
   description:

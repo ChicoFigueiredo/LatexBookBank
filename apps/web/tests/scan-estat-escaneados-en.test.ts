@@ -142,6 +142,15 @@ describe("o número do exercício na margem, pela tinta da página", () => {
     expect(marks[0]!.x1).toBeLessThan(92);
   });
 
+  it("a primeira letra do enunciado, na faixa da margem, não cola no número (página com o texto mais à esquerda)", () => {
+    // "5.13*" em x = 64 a 94 e o "T" de "The file rice.dat" em x = 100 a 112: 5,7 pontos entre o asterisco e a letra, mais que entre os dígitos.
+    const pixels = page([[64, 124, 70, 134], [71, 131, 74, 134], [76, 124, 79, 134], [81, 124, 87, 134], [88, 124, 94, 130], [100, 124, 112, 134]]);
+    const marks = marginMarkGraphics(pixels, raw([span("The file rice.dat contains", 100, 133, 90)]));
+    expect(marks).toHaveLength(1);
+    expect(marks[0]!.x0).toBeLessThan(66);
+    expect(marks[0]!.x1).toBeLessThan(96);
+  });
+
   it("o número que o OCR leu sozinho também é marca", () => {
     const marks = marginMarkGraphics(page([]), raw([span("5.8", 55, 106, 14), span("The file cocaine.dat contains", 95, 106)]));
     expect(marks).toHaveLength(1);

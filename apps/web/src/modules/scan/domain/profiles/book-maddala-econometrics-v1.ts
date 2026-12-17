@@ -28,7 +28,7 @@ import { MADDALA_MARKS, marginMarkGraphics } from "../margin-marks";
  */
 
 const squash = (text: string) => text.replace(/\s+/g, " ").trim();
-const NUMBERED = /^(\d{1,2})\s*[.]\s+(\S.*)$/;
+const NUMBERED = /^\W{0,2}(\d{1,2})\s*[.]\s+(\S.*)$/;
 const BIG_NUMBER = 36;
 const TITLE_SIZE = 19;
 const FIRST_SECTION = /^(\d{1,2})\s*[.,]\s*1\b/;
@@ -124,18 +124,31 @@ function classify(context: WalkContext): AnchorMatch | null {
   if (group && !/^\(\w{1,2}\)/.test(text) && !/^More difficult exercises/i.test(text)) {
     // O número ("3.", "12.") nem sempre sai na camada: a tinta o acha na margem, à esquerda do começo do enunciado.
     const mid = (line.y0 + line.y1) / 2;
-    const mark = context.doc.graphics.find(
-      (graphic) => graphic.kind === "color-tab" && graphic.pageNumber === line.pageNumber && graphic.x1 <= line.x0 + 3 && line.x0 - graphic.x0 <= 28 && graphic.x0 >= line.x0 - 28 && Math.abs((graphic.y0 + graphic.y1) / 2 - mid) <= 8,
-    );
     const numbered = NUMBERED.exec(text);
+    // O OCR pode juntar o número ao enunciado ("12. A student obtains…") ou lê-lo como lixo ("|. Explain the meaning"): a marca
+    // então começa onde a linha começa.
+    const token = text.split(" ")[0] ?? "";
+    const own = numbered !== null || (/^[^A-Za-z]{1,4}$/.test(token) && /[.,:]$/.test(token));
+    const mark = context.doc.graphics.find(
+      (graphic) =>
+        graphic.kind === "color-tab" &&
+        graphic.pageNumber === line.pageNumber &&
+        graphic.x1 <= line.x0 + (own ? 16 : 3) &&
+        graphic.x0 <= line.x0 + (own ? 4 : 3) &&
+        line.x0 - graphic.x0 <= 28 &&
+        graphic.x0 >= line.x0 - 28 &&
+        Math.abs((graphic.y0 + graphic.y1) / 2 - mid) <= 8,
+    );
     const previous = context.lastSibling("EXERCISE");
     const before = previous?.number ? Number.parseInt(previous.number, 10) : 0;
     // Duas linhas na mesma altura (o OCR parte a linha em dois trechos) não abrem dois exercícios.
     if (previous && previous.anchor.pageNumber === line.pageNumber && Math.abs((previous.anchor.y0 + previous.anchor.y1) / 2 - mid) <= 6) return null;
     const read = numbered ? Number.parseInt(numbered[1]!, 10) : null;
-    const readFits = read !== null && read === before + 1;
+    // O número lido que segue o anterior vale; pular até 3 é o exercício que a tinta e o OCR perderam (a numeração volta ao impresso,
+    // em vez de herdar o atraso de um exercício perdido para todos os seguintes).
+    const readFits = read !== null && read > before && read <= before + 3;
     if ((mark && prose) || (numbered && line.x0 <= context.columnLeft + 40 && readFits && /[a-z]{3,}/.test(text))) {
-      const number = before + 1;
+      const number = readFits ? read! : before + 1;
       return {
         kind: "EXERCISE",
         label: `${number}.`,
@@ -143,7 +156,7 @@ function classify(context: WalkContext): AnchorMatch | null {
         title: null,
         extent: "until-boundary",
         lines: 1,
-        confidence: { pattern: 0.85, layout: 0.9, continuity: readFits ? 0.97 : 0.8 },
+        confidence: { pattern: 0.85, layout: 0.9, continuity: readFits && read === before + 1 ? 0.97 : 0.8 },
         evidence: [mark ? "número do exercício na margem (tinta da página)" : "número seguido de ponto, no bloco de exercícios", previous ? `segue o ${previous.number}` : "primeiro do bloco"],
       };
     }
@@ -165,7 +178,7 @@ export function zonesOf(pages: readonly PageModel[]): DocumentZone[] {
 
 export const bookMaddalaEconometricsV1: CaptureProfile = {
   id: "book-maddala-econometrics-v1",
-  version: 1,
+  version: 2,
   label: "Maddala — Introduction to Econometrics",
   documentKind: "BOOK",
   description:
