@@ -10,6 +10,12 @@
  * como a varredura grava (Asset CROP, PDF/PNG de tela, âncora ILLUSTRATION com `cropAssetId`), e o enunciado cita o arquivo
  * no `figure` do app, no lugar de `[[figura:K]]` (ou no fim). Os recortes saem antes da transação, como na varredura.
  *
+ * Resoluções dos livros (ADR 0025): se existir `provas/<ano>/resolucoes.json` (gerado por `anpec/resolucoes/gera_resolucoes.py`),
+ * a carga já grava a Resolução copiada de cada item (texto como está, crédito do livro e âncora SOLUTION para a página do
+ * PDF dele), as tags `resolucao-do-livro`/`resolucao-revisar` e, só onde o gabarito não traz Resposta, a Resposta do veredito
+ * do livro com a tag `resposta-do-livro`. `--sem-resolucoes` carrega só a prova; `--resolucoes <json>` troca o arquivo. Assim um
+ * `--substituir` não perde as resoluções. Para ano que já está no banco sem trocar a carga: `apply-anpec-resolucoes.ts`.
+ *
  * Não usa IA e não chama rede. Sem `--aplicar` só roda numa cópia do banco (o nome precisa ter "copia"). No banco real:
  * com o app parado e depois de um backup, o mesmo comando com `--aplicar`. Recusa publicação que já tem nós (não duplica);
  * com `--substituir`, tira da vista (deletedAt, na lixeira do app) a carga ANPEC já feita daquele ano, na mesma transação que grava a nova —
@@ -30,6 +36,8 @@ import { planQuestion } from "@modules/questions/domain/question-blueprint";
 import { tagKey } from "@modules/questions/domain/tag";
 import { escapeLatexText } from "@modules/latex/domain/latex-escape";
 import { countProvas, placeFigures, planAnpecProva, type PageBox, type Transcricao } from "@modules/scan/domain/anpec-prova-plan";
+import { orphanKeys, type Resolucoes } from "@modules/scan/domain/anpec-resolucoes";
+import { createSolutionAnchors, reuseBookFigures } from "@modules/scan/infrastructure/prisma-anpec-resolucoes";
 import { figureEnvironment } from "@modules/scan/domain/approval-latex";
 import { PdfFigureCropper } from "@modules/scan/infrastructure/pdf-figure-cropper";
 import { PdfjsDocumentReader } from "@modules/scan/infrastructure/pdfjs-document-reader";
@@ -46,6 +54,7 @@ const ANO = Number(option("ano"));
 if (!Number.isInteger(ANO)) throw new Error("Informe --ano <AAAA>.");
 const ROOT = process.env["ANPEC_PROVAS_DIR"] ?? "/home/chico/lbb-ensaios/anpec/provas";
 const TRANSCRICAO = option("transcricao") ?? path.join(ROOT, String(ANO), "transcricao.json");
+const RESOLUCOES = option("resolucoes") ?? path.join(ROOT, String(ANO), "resolucoes.json");
 const PDF = option("pdf") ?? path.join(ROOT, String(ANO), `Exame ANPEC ${ANO}.pdf`);
 
 const DATABASE_URL = process.env["DATABASE_URL"] ?? "";
@@ -91,8 +100,13 @@ function measurePages(pdf: string): { boxes: Map<number, PageBox>; sizes: Map<nu
   return { boxes, sizes };
 }
 
+const resolucoes: Resolucoes | null = !argv.includes("--sem-resolucoes") && existsSync(RESOLUCOES) ? (JSON.parse(readFileSync(RESOLUCOES, "utf8")) as Resolucoes) : null;
 const { boxes, sizes } = measurePages(PDF);
-const plan = planAnpecProva(transcricao, { boxes, pageSizes: sizes });
+const plan = planAnpecProva(transcricao, { boxes, pageSizes: sizes, resolucoes });
+if (resolucoes) {
+  const orphans = orphanKeys(resolucoes, new Set(plan.map((node) => node.chave).filter((chave): chave is string => chave !== null)));
+  log(`resoluções: ${resolucoes.entradas.length} trechos de ${new Set(resolucoes.entradas.map((e) => e.livro)).size} livro(s); ${orphans.length} chave(s) sem questão na transcrição${orphans.length ? ` (${orphans.slice(0, 5).join(", ")}…)` : ""}`);
+}
 log(`plano: ${plan.length} nós (${plan.filter((n) => n.chave !== null).length} questões e subquestões), ${boxes.size} páginas medidas`);
 
 const publication = await prisma.publication.findUnique({
@@ -163,6 +177,8 @@ const summary = await prisma.$transaction(
     const lastKey = new Map<string | null, string | null>();
     let questions = 0;
     let anchors = 0;
+    let resolutions = 0;
+    const missingFigures: string[] = [];
 
     for (const node of plan) {
       const parentId = node.parent === null ? null : (created.get(node.parent) ?? null);
@@ -216,6 +232,12 @@ const summary = await prisma.$transaction(
         links.push({ sourceAnchorId: row.id, role: "ILLUSTRATION" });
         anchors++;
       }
+      // A resolução copiada do livro: a âncora SOLUTION é do PDF dele (a página de onde o texto veio).
+      if (node.chave !== null && node.resolution.anchors.length > 0) {
+        const solutionLinks = await createSolutionAnchors(tx, node.resolution, node.chave);
+        links.push(...solutionLinks);
+        anchors += solutionLinks.length;
+      }
       const statementLatex = node.question ? placeFigures(node.question.statementLatex, figureSaved.map((f) => f.latex)) : "";
 
       const tagIdsOf = await Promise.all(node.tags.map((tag) => tagId(tag.name, tag.kind)));
@@ -236,6 +258,7 @@ const summary = await prisma.$transaction(
                 difficulty: blueprint.difficulty,
                 statementLatex,
                 answerLatex: node.question.answerLatex,
+                solutionLatex: node.question.solutionLatex,
                 originalLatex: statementLatex,
                 status: "DRAFT",
                 boundToParent: node.question.boundToParent,
@@ -251,6 +274,10 @@ const summary = await prisma.$transaction(
       });
       created.set(node.ref, inserted.nodeId);
       if (inserted.questionId) questions++;
+      if (inserted.questionId && node.resolution.blocks.length > 0) {
+        resolutions++;
+        missingFigures.push(...(await reuseBookFigures(tx, { workspaceId: publication.workspaceId, questionId: inserted.questionId, figures: node.resolution.figures })));
+      }
       // O recorte passa a ser da questão: é por `questionId` que o render dela acha o arquivo.
       if (inserted.questionId) {
         for (const saved of figureSaved) {
@@ -258,7 +285,7 @@ const summary = await prisma.$transaction(
         }
       }
     }
-    return { nodes: created.size, questions, anchors };
+    return { nodes: created.size, questions, anchors, resolutions, missingFigures };
   },
   { timeout: 300_000, maxWait: 10_000 },
 );
