@@ -119,3 +119,8 @@ export function anpecAnswerMath(latex: string): string {
   const spaced = modern.replace(/\\(log|ln)(?=[a-z]{3,})/g, "\\$1 ");
   return looseGreek(looseMathLines(bareMathOfAnswer(balancedDisplays(withoutEmptyDisplays(displaysOfAnswer(spaced))))));
 }
+
+/** Os livros (`--livro` do script de aplicação) cujas respostas passam por `anpecAnswerMath`: 5ª ed., Micro e Matemática (Bittencourt traz LaTeX próprio). */
+const BOOKS_WITH_NORMALIZED_ANSWERS: ReadonlySet<string> = new Set(["anpec5", "anpec", "micro", "mat"]);
+
+export const normalizesAnswerMath = (book: string): boolean => BOOKS_WITH_NORMALIZED_ANSWERS.has(book);

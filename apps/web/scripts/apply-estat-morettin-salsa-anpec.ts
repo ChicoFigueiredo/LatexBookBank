@@ -34,7 +34,7 @@ import { VisionMathRecognizer, effectiveVisionPrompt } from "@modules/recognitio
 import { approveScan } from "@modules/scan/application/approve-scan";
 import { createFigurePass } from "@modules/scan/application/figure-pass";
 import { createMathPass } from "@modules/scan/application/math-recognition";
-import { anpecAnswerMath } from "@modules/scan/domain/profiles/anpec-respostas-latex";
+import { anpecAnswerMath, normalizesAnswerMath } from "@modules/scan/domain/profiles/anpec-respostas-latex";
 import { lettersOfMarks, lettersOfResolution } from "@modules/scan/domain/profiles/book-anpec-estatistica-v1";
 import { reviewScan } from "@modules/scan/application/review-scan";
 import { runScan } from "@modules/scan/application/run-scan";
@@ -311,7 +311,7 @@ const recognizer: MathRecognitionProvider =
         id: cached.id,
         recognize: async (request) => {
           const result = await cached.recognize(request);
-          return { ...result, latex: ANSWERS ? (BOOK === "anpecbitt" ? result.latex : lettersOfResolution(BOOK === "anpec5" || BOOK === "anpec" || BOOK === "micro" ? anpecAnswerMath(result.latex) : result.latex)) : lettersOfMarks(result.latex, false) };
+          return { ...result, latex: ANSWERS ? (BOOK === "anpecbitt" ? result.latex : lettersOfResolution(normalizesAnswerMath(BOOK) ? anpecAnswerMath(result.latex) : result.latex)) : lettersOfMarks(result.latex, false) };
         },
       }
     : cached;
