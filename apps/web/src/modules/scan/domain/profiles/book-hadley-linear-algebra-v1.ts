@@ -1,7 +1,8 @@
 import type { AnchorMatch, CaptureProfile, DocumentZone, DraftItem, WalkContext } from "../capture-profile";
-import type { PageModel } from "../page";
+import type { PageModel, TextLine } from "../page";
 import type { ScanKind } from "../proposal";
 import { inkFigureGraphics } from "../ink-figures";
+import { isDisplaced, restoreRegions, splitPairBands } from "./alglin-kit";
 import { fillGaps, mergeDangling, trimHeadRegions, withVisionCriterionEn } from "./alglin-en-kit";
 import { rekey } from "./estat-kit-morgado-ross";
 import { semanticPrompt } from "./semantic-prompt";
@@ -17,7 +18,10 @@ import { semanticPrompt } from "./semantic-prompt";
  */
 
 const CHAPTER_HEAD = /^CHAPTER\s*(\d)\s*$/i;
-const PROBLEM = /^\W{0,2}(\d)\s?[-–—]\s?(\d{1,3})\s?[.,](.*)$/;
+// O OCR troca o hífen por "~" ("3~33.") e o capítulo por outro dígito ("9-35." e "29-43." no lugar de "2-35." e "2-43."): o número conta.
+const PROBLEM = /^\W{0,2}(\d{1,2})\s?[-–—~]{1,2}\s?(\d{1,3})\s?[.,](.*)$/;
+/** O marcador de problema, para partir a linha de dois problemas lado a lado ("5-11. …      5-12. …"). */
+const PAIR_MARK = /^\W{0,2}\d\s?[-–—~]{1,2}\s?\d{1,3}\s?[.,]/;
 const LETTER = /^\(\s?([a-h])\s?\)\s*(.*)$/;
 const squash = (text: string): string => text.replace(/\s+/g, "");
 
@@ -27,6 +31,9 @@ const CONTAINS: Readonly<Record<string, readonly ScanKind[]>> = {
   EXERCISE_GROUP: ["EXERCISE", "FIGURE"],
   EXERCISE: ["ITEM", "FIGURE"],
 };
+
+/** O número que o OCR deixa sozinho na linha ("5-17."), com o enunciado logo à direita, na mesma altura. */
+const sameRow = (line: TextLine, next: TextLine | undefined): boolean => next !== undefined && next.pageNumber === line.pageNumber && Math.abs(next.y0 - line.y0) < 4 && next.x0 >= line.x1;
 
 const chapterOf = (context: WalkContext): string => [...context.open].reverse().find((element) => element.kind === "CHAPTER")?.number ?? "0";
 
@@ -56,7 +63,7 @@ function classify(context: WalkContext): AnchorMatch | null {
   // O problema "7-55.": o capítulo é o aberto, e o número sobe dentro do capítulo (corre pelo capítulo todo).
   const flat = squash(text);
   const problem = PROBLEM.exec(flat);
-  if (problem && chapter !== "0" && problem[1] === chapter && line.y0 > page.height * 0.06 && line.x0 < page.width * 0.5 && problem[3]!.length > 0) {
+  if (problem && chapter !== "0" && line.y0 > page.height * 0.06 && (line.x0 < page.width * 0.5 || isDisplaced(line)) && (problem[3]!.length > 0 || sameRow(line, context.peek(1)))) {
     const open = context.open.at(-1)?.kind;
     const previous = context.lastSibling("EXERCISE");
     const before = previous?.number ? Number.parseInt(previous.number, 10) : 0;
@@ -69,7 +76,9 @@ function classify(context: WalkContext): AnchorMatch | null {
         break;
       }
     }
-    if (read > 0 && (open === "CHAPTER" || open === "EXERCISE_GROUP" || open === "EXERCISE" || open === "ITEM")) {
+    // O capítulo lido errado só vale quando o número é exatamente o seguinte da sequência.
+    const chapterRead = problem[1] === chapter || (before > 0 && read === before + 1);
+    if (read > 0 && chapterRead && (open === "CHAPTER" || open === "EXERCISE_GROUP" || open === "EXERCISE" || open === "ITEM")) {
       return {
         kind: "EXERCISE",
         label: `${read}.`,
@@ -169,6 +178,7 @@ export const bookHadleyLinearAlgebraV1: CaptureProfile = {
   settings: { defaultQuestionType: "DISCURSIVE", emitContent: false, autoAcceptThreshold: 0.8 },
 
   zones: zonesOf,
+  prepare: (pages) => pages.map((page) => splitPairBands(page, { mark: PAIR_MARK })),
   pixelGraphics: { dpi: 100, analyze: inkFigureGraphics },
 
   score(sample) {
@@ -196,7 +206,7 @@ export const bookHadleyLinearAlgebraV1: CaptureProfile = {
       if (draft.kind === "ITEM") return parent !== null && draft.number !== null ? `${parent.key}:${draft.number}` : null;
       return null;
     });
-    const { drafts: filled, gapped } = fillGaps(trimHeadRegions(mergeDangling(keyed)), context.pages);
+    const { drafts: filled, gapped } = fillGaps(trimHeadRegions(mergeDangling(restoreRegions(keyed, context.pages))), context.pages);
     return filled.map((draft) => withVisionCriterionEn(draft, draft.kind === "EXERCISE" ? "hadley-item" : null, gapped.has(draft.key) ? ["display formula (gap)"] : [], { allToVision: true }));
   },
 

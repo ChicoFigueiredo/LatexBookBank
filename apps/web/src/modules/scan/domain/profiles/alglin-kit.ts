@@ -53,6 +53,11 @@ export const isDisplaced = (line: unknown): line is TextLine & Displaced => type
 
 const PAIR_MARK = /^\d{1,2}\s*\)/;
 
+/** `mark`: o marcador de problema de quem usa duas colunas (o padrão é o "7)" do Steinbruch, que também conserta o marcador perdido pelo OCR). */
+export interface PairOptions {
+  readonly mark?: RegExp;
+}
+
 const shifted = (line: TextLine, by: number): TextLine & Displaced => ({
   ...line,
   y0: line.y0 + by,
@@ -70,16 +75,29 @@ const shifted = (line: TextLine, by: number): TextLine & Displaced => ({
  *
  * As linhas que mudam de lugar guardam a altura de verdade (`orig`), e `restoreRegions` devolve o recorte delas.
  */
-export function splitPairBands(page: PageModel): PageModel {
-  const lines = [...page.lines].sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
+export function splitPairBands(page: PageModel, options: PairOptions = {}): PageModel {
+  const mark = options.mark ?? PAIR_MARK;
+  // Com marcador próprio as duas colunas já vêm em linhas separadas (a camada do OCR parte no vão): a mesma altura, com 3 pt de folga, vale por uma só.
+  const lines = [...page.lines].sort(options.mark === undefined ? (a, b) => a.y0 - b.y0 || a.x0 - b.x0 : (a, b) => (Math.abs(a.y0 - b.y0) < 3 ? a.x0 - b.x0 : a.y0 - b.y0));
   const out: TextLine[] = [];
   let shift = 0;
   let changed = false;
   let index = 0;
   while (index < lines.length) {
     const line = lines[index]!;
-    const pieces = PAIR_MARK.test(line.text.trim()) ? splitLine(line, (rest) => PAIR_MARK.test(rest.text.trim())) : [line];
-    const right = pieces.length >= 2 ? pieces[1]! : null;
+    const pieces = mark.test(line.text.trim()) ? splitLine(line, (rest) => mark.test(rest.text.trim())) : [line];
+    let right = pieces.length >= 2 ? pieces[1]! : null;
+    if (right === null && options.mark !== undefined && mark.test(line.text.trim())) {
+      // O marcador da direita abre a própria linha, ou vem no meio da linha da esquerda quando o OCR não parte no vão ("5-17." sozinho e, na linha de baixo, "… = 0, 5-18. …").
+      for (const other of lines.slice(index + 1)) {
+        if (Math.abs(other.y0 - line.y0) >= 3) continue;
+        const piece = mark.test(other.text.trim()) ? other : (splitLine(other, (rest) => mark.test(rest.text.trim()))[1] ?? null);
+        if (piece !== null && piece.x0 > line.x0 + page.width * 0.2) {
+          right = piece;
+          break;
+        }
+      }
+    }
     if (right === null || right.x0 < page.width * 0.35 || right.x0 > page.width * 0.8) {
       out.push(shift === 0 ? line : shifted(line, shift));
       index++;
@@ -93,6 +111,9 @@ export function splitPairBands(page: PageModel): PageModel {
       const candidate = lines[at]!;
       const crosses = candidate.spans.some((span) => span.x0 < gutter - 2 && span.x1 > gutter + 2);
       if (crosses) break;
+      // Com marcador próprio (Hadley, "5-11." / "5-12." lado a lado, linha após linha), cada linha de marcadores abre a sua banda: a
+      // coluna da direita desce só até o fim da linha de problemas, e a leitura segue 11, 12, 13, 14… na ordem do livro.
+      if (options.mark !== undefined && at > index && candidate.x0 < gutter && mark.test(candidate.text.trim())) break;
       band.push(candidate);
       at++;
     }
@@ -102,7 +123,8 @@ export function splitPairBands(page: PageModel): PageModel {
     const left: TextLine[] = [];
     const rightLines: TextLine[] = [];
     band.forEach((entry, order) => {
-      const parts = entry.spans.length === 0 ? [["left", entry] as const] : withMarkers(splitSpans(entry, gutter, order));
+      const split = splitSpans(entry, gutter, order);
+      const parts = entry.spans.length === 0 ? [["left", entry] as const] : options.mark === undefined ? withMarkers(split) : split;
       for (const [side, part] of parts) (side === "left" ? left : rightLines).push(part);
     });
     for (const part of left) out.push(shifted(part, shift));
