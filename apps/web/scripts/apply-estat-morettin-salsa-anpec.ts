@@ -89,11 +89,11 @@ const BOOKS: Readonly<Record<string, Book>> = {
     label: "Questões ANPEC: MacroEconomia",
   },
   // Toledo e Ovalle, Estatística Básica (2ª ed., Atlas, escaneada com OCR sem acentos): a camada dá a estrutura, a visão lê todo o texto.
-  // As respostas e resoluções do fim de cada capítulo estão nas páginas de respostas (o perfil acha as páginas no livro todo).
+  // As respostas e resoluções do fim de cada capítulo estão nas páginas de respostas (o perfil acha as páginas no livro todo). Só até a 457: ler a 458 (bibliografia) trava a leitura do pdf.js neste livro.
   toledo: {
     publicationId: "b28c7fed-d2c4-4290-9479-f145e357350f",
     profile: "book-toledo-estatistica-v1",
-    answers: { profile: "book-toledo-estatistica-respostas-v1", pages: [1, 459] },
+    answers: { profile: "book-toledo-estatistica-respostas-v1", pages: [1, 457] },
     label: "Toledo e Ovalle: Estatística Básica",
   },
 };

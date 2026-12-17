@@ -1,3 +1,4 @@
+import { escapeLatexText } from "@modules/latex/domain/latex-escape";
 import type { AnchorMatch, CaptureProfile, DocumentZone, DraftItem, WalkContext } from "../capture-profile";
 import type { PageModel, TextLine } from "../page";
 import type { ScanKind } from "../proposal";
@@ -548,7 +549,8 @@ function refine(drafts: readonly DraftItem[], context: { readonly pages: readonl
   });
   const stretched = stretchRegions(keyed, context.pages, new Set(["QUESTION", "ITEM", "EXAMPLE", "CONTENT"]));
   return stretched.map((draft) => {
-    if (draft.kind === "EXERCISE_GROUP" || draft.kind === "CHAPTER" || draft.kind === "SECTION" || draft.kind === "NOTE" || draft.kind === "FIGURE") return draft;
+    // Os títulos e as figuras não vão à visão (a lista inteira de exercícios é só o contêiner das questões, que são lidas uma a uma).
+    if (draft.kind === "EXERCISE_GROUP" || draft.kind === "CHAPTER" || draft.kind === "SECTION" || draft.kind === "NOTE" || draft.kind === "FIGURE") return draft.needsMath ? { ...draft, needsMath: false, latex: escapeLatexText(draft.text) } : draft;
     const printed = typeof draft.metadata["printed"] === "string" ? draft.metadata["printed"] : null;
     const number = QUESTIONS.has(draft.kind) && printed !== null && draft.metadata["labelMisread"] !== "sim" ? printed.replace(/^[^:]+:/, "") : null;
     // O prompt leva o código impresso ("2.5", "2.5.1"), que é o que está na imagem; a lista simples leva o número.
