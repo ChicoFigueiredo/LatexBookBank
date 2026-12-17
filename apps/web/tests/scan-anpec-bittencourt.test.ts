@@ -24,7 +24,7 @@ const withChapter = (pages: PageModel[]): PageModel[] => [...pagesOf([7]), ...pa
 describe("os perfis do livro de Bittencourt", () => {
   it("estão registrados: o das questões e o dos comentários", () => {
     expect(book.documentKind).toBe("BOOK");
-    expect(answers.kinds).toEqual(["ANSWER"]);
+    expect(answers.kinds).toEqual(["ANSWER", "FIGURE"]);
   });
 });
 

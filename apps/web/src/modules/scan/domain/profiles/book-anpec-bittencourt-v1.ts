@@ -234,7 +234,10 @@ function refineWith(keepNotes: boolean) {
     const noteKeys = new Set(drafts.filter((draft) => draft.kind === "NOTE").map((draft) => draft.key));
     const noteOrders = new Set(drafts.filter((draft) => draft.kind === "NOTE").flatMap((draft) => draft.lines.map((line) => line.order)));
     // O veredito e o comentário (e as figuras dele) não entram na varredura das questões.
-    const kept = keepNotes ? drafts : drafts.filter((draft) => draft.kind !== "NOTE" && !(draft.parentKey !== null && noteKeys.has(draft.parentKey)));
+    // A página de abertura do capítulo tem o fundo pontilhado: a tinta o lê como desenho, mas não é figura.
+    const openers = new Set(drafts.filter((draft) => draft.kind === "CHAPTER").map((draft) => draft.key));
+    const real = drafts.filter((draft) => !(draft.kind === "FIGURE" && draft.parentKey !== null && openers.has(draft.parentKey)));
+    const kept = keepNotes ? real : real.filter((draft) => draft.kind !== "NOTE" && !(draft.parentKey !== null && noteKeys.has(draft.parentKey)));
 
     const itemStarts = new Map<number, string>();
     for (const draft of drafts) if (draft.kind === "ITEM" && draft.number !== null && draft.lines[0] !== undefined) itemStarts.set(draft.lines[0].order, draft.number);
@@ -371,11 +374,13 @@ function buildAnswers(rawPages: readonly PageModel[]): DraftItem[] {
     // A questão com itens tem um comentário por item; a numérica tem um só, na questão.
     const hasItems = [...proposal.items].some((other) => other.kind === "ITEM" && other.parentKey === item.parentKey);
     if (letter === null && hasItems) continue;
-    const figures = proposal.items.filter((other) => other.kind === "FIGURE" && other.parentKey === item.key).length;
+    const figureItems = proposal.items.filter((other) => other.kind === "FIGURE" && other.parentKey === item.key);
+    const figures = figureItems.length;
     const { reviewState: _state, diagnostic: _diagnostic, ...rest } = item;
+    const answerKey = letter === null ? `ANSWER:${groupLabel}:${number}` : `ANSWER:${groupLabel}:${number}:${letter}`;
     answers.push({
       ...rest,
-      key: letter === null ? `ANSWER:${groupLabel}:${number}` : `ANSWER:${groupLabel}:${number}:${letter}`,
+      key: answerKey,
       parentKey: null,
       kind: "ANSWER",
       originalLabel: letter === null ? `Questão ${number}` : `Questão ${number}, item ${letter})`,
@@ -385,13 +390,29 @@ function buildAnswers(rawPages: readonly PageModel[]): DraftItem[] {
       metadata: { ...item.metadata, answerGroup: groupLabel, answersTo: "QUESTION", answerField: "solution", ...(letter === null ? {} : { answerLetter: letter }), ...(figures > 0 ? { hasFigure: 1 } : {}) },
       lines: [],
     });
+    // O gráfico do comentário (IS-LM, oferta e demanda) vai com ele: filho do `ANSWER`, recortado da página pela varredura.
+    figureItems.forEach((figure, index) => {
+      const { reviewState: _figureState, diagnostic: _figureDiagnostic, ...figureRest } = figure;
+      answers.push({ ...figureRest, key: `FIGURE:${answerKey}:${index + 1}`, parentKey: answerKey, lines: [] });
+    });
   }
-  // O mesmo item duas vezes na mesma prova do capítulo (o comentário partido em dois): o segundo ganha "#2".
+  // O mesmo item duas vezes na mesma prova do capítulo (o comentário partido em dois): o segundo ganha "#2", e as figuras dele o seguem.
   const seen = new Map<string, number>();
+  const renamed = new Map<string, string>();
   return answers.map((answer) => {
+    if (answer.kind === "FIGURE") {
+      const parent = renamed.get(answer.parentKey ?? "") ?? answer.parentKey;
+      return parent === answer.parentKey ? answer : { ...answer, key: answer.key.replace(answer.parentKey ?? "", parent ?? ""), parentKey: parent };
+    }
     const n = (seen.get(answer.key) ?? 0) + 1;
     seen.set(answer.key, n);
-    return n === 1 ? answer : { ...answer, key: `${answer.key}#${n}` };
+    if (n === 1) {
+      renamed.set(answer.key, answer.key);
+      return answer;
+    }
+    const key = `${answer.key}#${n}`;
+    renamed.set(answer.key, key);
+    return { ...answer, key };
   });
 }
 
@@ -402,7 +423,7 @@ export const bookAnpecBittencourtRespostasV1: CaptureProfile = {
   documentKind: "BOOK",
   description:
     'O veredito e o comentário de cada item das provas da ANPEC de Macroeconomia (Bittencourt): lidos pelo grupo "<ano>.<capítulo>", pelo número da questão e pela letra do item, e gravados, na aprovação, como a Resolução da subquestão já aprovada; a Resposta fica só com o gabarito oficial (ADR 0025). Rode sobre as mesmas páginas do livro.',
-  kinds: ["ANSWER"],
+  kinds: ["ANSWER", "FIGURE"],
   singleColumn: true,
   settings: { defaultQuestionType: "DISCURSIVE", emitContent: false, autoAcceptThreshold: 0.85 },
   pixelGraphics: sharedFields.pixelGraphics,
@@ -413,7 +434,7 @@ export const bookAnpecBittencourtRespostasV1: CaptureProfile = {
     return { score: Math.min(1, vereditos / (paginas * 2)), evidence: `${vereditos} vereditos em ${paginas} páginas` };
   },
   classifyLine: () => null,
-  canContain: (parent, child) => parent === null && child === "ANSWER",
+  canContain: (parent, child) => (parent === null && child === "ANSWER") || (parent === "ANSWER" && child === "FIGURE"),
   buildItems: buildAnswers,
   buildSemanticPrompt: (input) => semanticPrompt(input, "O documento são os comentários dos itens das questões de Macroeconomia da ANPEC: cada comentário (ANSWER) leva o ano, o capítulo, o número da questão e a letra do item."),
 };

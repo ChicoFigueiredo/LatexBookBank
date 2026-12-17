@@ -1,7 +1,7 @@
 import type { AnchorRole } from "@modules/assets/domain/node-anchors";
 import { repartitionByLetters } from "@modules/questions/domain/subquestion-split";
 
-import { answerLatex } from "./approval-latex";
+import { answerLatex, figureLatex } from "./approval-latex";
 import { latexProblem } from "./latex-guard";
 import type { ProposedRegion } from "./proposal";
 import type { ResolvedBook } from "./resolution-approval-plan";
@@ -53,6 +53,10 @@ export interface AnswerStep {
   readonly parts: readonly AnswerPart[];
   readonly anchors: readonly ProposedRegion[];
   readonly sourceText: string;
+  /** A questão de primeiro nível, que passa a ser dona dos recortes das figuras do comentário (`figureAssetIds`). */
+  readonly ownerQuestionId: string;
+  /** Os recortes das figuras que o comentário traz (o gráfico entre as linhas): entram no texto como `figure` e o arquivo passa à questão. */
+  readonly figureAssetIds: readonly string[];
   /** Observações que não impedem a escrita (a questão se dividiu, a resposta ficou inteira no pai). */
   readonly notes: readonly string[];
 }
@@ -292,7 +296,9 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
       skipped.push({ itemId: item.id, reason: `o LaTeX da resposta não compila (${body.problem})` });
       continue;
     }
-    const text = body.latex;
+    // As figuras do comentário (o gráfico IS-LM entre as linhas): o ambiente `figure` entra no fim do texto do item, e o recorte passa à questão.
+    const figures = items.filter((child) => child.kind === "FIGURE" && child.parentKey === item.key && child.reviewState !== "REJECTED").sort((a, b) => a.sortOrder - b.sortOrder);
+    const text = [body.latex, ...figures.map(figureLatex)].filter(hasText).join("\n\n");
 
     // A Resposta que a questão já tem não se toca: foi escrita à mão, ou por esta mesma aprovação antes.
     const letterChildren = question.children.flatMap((child) => {
@@ -349,13 +355,15 @@ export function planAnswerApproval(input: AnswerApprovalInput): AnswerApprovalPl
     const first = !marked.has(item.id);
     marked.add(item.id);
     steps.push({
-      itemIds: first ? [item.id] : [],
+      itemIds: first ? [item.id, ...figures.map((figure) => figure.id)] : [],
       itemKey: item.key,
       shown,
       nodeId: question.nodeId,
       parts,
       anchors: item.regions.map((region) => ({ ...region, role: "ANSWER" as AnchorRole })),
       sourceText: piece.text ?? item.text,
+      ownerQuestionId: question.questionId,
+      figureAssetIds: figures.flatMap((figure) => (typeof figure.metadata["figureAsset"] === "string" ? [figure.metadata["figureAsset"]] : [])),
       notes,
     });
   }
