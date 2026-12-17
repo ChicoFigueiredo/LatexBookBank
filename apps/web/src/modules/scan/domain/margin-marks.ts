@@ -37,7 +37,12 @@ const FOOT = 0.965;
 /** O OCR leu o número sozinho ("5.8", "4.14"): a marca é a caixa desse trecho. */
 const NUMBER_ONLY = /^[\W_]{0,2}(?:\d{1,2}|[A-C])\s?[.:]\s?\d{1,2}\s?[*•°]?[\W_]{0,2}$/u;
 
-const JUNK = (span: RawPage["spans"][number]): boolean => span.size < 5 || /^[^\p{L}]{1,5}$/u.test(span.text.trim());
+/** Um trecho curto com sinal que não é letra ("~", "8", "5A", "-.11*") é o OCR lendo mal o próprio número, não texto que o cubra. */
+const JUNK = (span: RawPage["spans"][number]): boolean => {
+  const text = span.text.trim();
+  if (/^\(\s?\w{1,2}\s?\)$/u.test(text)) return false; // o rótulo "(a)" da parte é texto de verdade
+  return span.size < 5 || (text.length <= 5 && /\P{L}/u.test(text));
+};
 
 interface Box {
   x0: number;

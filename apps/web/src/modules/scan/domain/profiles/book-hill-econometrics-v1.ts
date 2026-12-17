@@ -61,8 +61,11 @@ export const EXERCISE_SECTION: Readonly<Record<string, string>> = {
 
 const squash = (text: string) => text.replace(/\s+/g, " ").trim();
 /** "5.7 Exercises", e o que o OCR faz dele: "11.8" vira "‘1.8", "Exercises’®". */
-const GROUP_TITLE = /^\W{0,2}([A-C]|\d{0,2})\s?[.:]\s?(\d{1,2})\s+Exercises\W{0,4}$/i;
+/** "5.7 Exercises"; no capítulo 8 o OCR perdeu o número e a camada só tem "Exercises" (11 pt ou mais). */
+const GROUP_TITLE = /^\W{0,2}(?:([A-C]|\d{0,2})\s?[.:]\s?(\d{1,2})\s+)?Exercises\W{0,4}$/i;
 const SUBHEAD = /^(?:\W?\d{1,2}[.:]\d{1,2}[.:]\d\W?\s*)?(?:PROBLEMS|Problems|COMPUTER\s+EXERCISES|Computer\s+Exercises)\W*$/i;
+/** "Chapter", "Chapter 2", "Chapter 1 0" (o OCR parte o número) e "apter 14" (o C se perde): a abertura em corpo de título. */
+const CHAPTER_OPENER = /^C?hapter\b|^apter\b/i;
 const CHAPTER_APPENDIX = /^Appendix\s+(\d{1,2}[A-F])\s+(\S.*)$/;
 
 const CONTAINS: Readonly<Record<string, readonly ScanKind[]>> = {
@@ -82,12 +85,26 @@ function markOf(context: WalkContext) {
   return context.doc.graphics.find((graphic) => graphic.kind === "color-tab" && graphic.pageNumber === line.pageNumber && graphic.x1 <= line.x0 + 4 && Math.abs((graphic.y0 + graphic.y1) / 2 - mid) <= 8) ?? null;
 }
 
+/**
+ * O número impresso do exercício, quando o OCR o leu como lixo no começo da linha ("*.9*", "~!0", "2.8@", "2.11"): a linha
+ * começa na margem (x até 62; o corpo do exercício fica em 78 ou mais) e o primeiro trecho tem sinal que não é de letra.
+ * A tinta não marca esse caso, porque o texto da camada "cobre" o número.
+ */
+export function leadsWithJunkNumber(text: string, x0: number): boolean {
+  if (x0 > 62) return false;
+  const [token = "", ...rest] = text.split(/\s+/);
+  if (token.length === 0 || token.length > 6) return false;
+  if (/[A-Za-z]{3}/.test(token) || !/[^A-Za-z]/.test(token)) return false;
+  if (/^\(?[a-z]\)$/.test(token)) return false;
+  return rest.join(" ").length >= 8 || /^\d{1,2}\.\d{1,2}\*?$/.test(token);
+}
+
 function classify(context: WalkContext): AnchorMatch | null {
   const { line } = context;
   const text = squash(line.text.normalize("NFC"));
 
   // "Chapter" (17 pt) e o título logo abaixo (21 pt, até 3 linhas).
-  if (/^Chapter$/i.test(text) && line.size >= 14) {
+  if (CHAPTER_OPENER.test(text) && text.length <= 14 && line.size >= 15 && line.y0 < 90) {
     const title: string[] = [];
     for (let offset = 1; offset <= 3; offset++) {
       const next = context.peek(offset);
@@ -105,7 +122,7 @@ function classify(context: WalkContext): AnchorMatch | null {
       extent: "heading",
       lines: 1 + title.length,
       confidence: { pattern: 0.95, typography: 0.9, continuity: 0.9 },
-      evidence: ['"Chapter" em corpo de título', "o número é a sequência dos capítulos"],
+      evidence: ['"Chapter" em corpo de título', "o número é a sequência dos capítulos", ...(/\d/.test(text) ? [`a camada leu "${text}"`] : [])],
     };
   }
   const appendix = /^Appendix\s*([A-C])?$/.exec(text);
@@ -125,7 +142,7 @@ function classify(context: WalkContext): AnchorMatch | null {
   }
 
   const group = GROUP_TITLE.exec(text);
-  if (group && line.size >= 11) {
+  if (group && line.size >= 11 && !(group[2] === undefined && context.open.some((element) => element.kind === "EXERCISE_GROUP"))) {
     const chapter = chapterOf(context);
     const code = EXERCISE_SECTION[chapter];
     if (code !== undefined) {
@@ -136,7 +153,7 @@ function classify(context: WalkContext): AnchorMatch | null {
         title: "Exercises",
         extent: "until-boundary",
         lines: 1,
-        confidence: { pattern: 0.95, typography: 0.85, continuity: group[2] === code.split(".")[1] ? 0.95 : 0.7 },
+        confidence: { pattern: 0.95, typography: 0.85, continuity: group[2] === undefined ? 0.6 : group[2] === code.split(".")[1] ? 0.95 : 0.7 },
         evidence: [`bloco de exercícios do capítulo ${chapter} (${code})`],
         metadata: { chapter },
       };
@@ -160,7 +177,8 @@ function classify(context: WalkContext): AnchorMatch | null {
   const open = context.open.find((element) => element.kind === "EXERCISE_GROUP");
   if (open && !SUBHEAD.test(text) && !GROUP_TITLE.test(text)) {
     const mark = markOf(context);
-    if (mark !== null) {
+    const junk = leadsWithJunkNumber(text, line.x0);
+    if (mark !== null || junk) {
       const previous = context.lastSibling("EXERCISE");
       // Duas linhas na mesma altura (o OCR parte a linha em dois trechos) não abrem dois exercícios.
       if (previous && previous.anchor.pageNumber === line.pageNumber && Math.abs((previous.anchor.y0 + previous.anchor.y1) / 2 - (line.y0 + line.y1) / 2) <= 6) return null;
@@ -174,7 +192,7 @@ function classify(context: WalkContext): AnchorMatch | null {
         extent: "until-boundary",
         lines: 1,
         confidence: { pattern: 0.85, layout: 0.9, continuity: 0.85 },
-        evidence: ["número do exercício na margem (tinta da página)", previous ? `segue o ${previous.number}` : "primeiro do bloco"],
+        evidence: [mark !== null ? "número do exercício na margem (tinta da página)" : "número do exercício lido como lixo no começo da linha", previous ? `segue o ${previous.number}` : "primeiro do bloco"],
         metadata: { printed: `${chapter}.${number}` },
       };
     }
@@ -184,7 +202,7 @@ function classify(context: WalkContext): AnchorMatch | null {
 
 /** O que sobra da camada antes de começar: a abertura do livro (capa, sumário, prefácio), o Apêndice D em diante (respostas, tabelas, índice). */
 export function zonesOf(pages: readonly PageModel[]): DocumentZone[] {
-  const first = pages.find((page) => page.lines.some((line) => /^Chapter$/i.test(squash(line.text)) && line.size >= 14));
+  const first = pages.find((page) => page.lines.some((line) => CHAPTER_OPENER.test(squash(line.text)) && squash(line.text).length <= 14 && line.size >= 15 && line.y0 < 90));
   const back = pages.find((page) => page.pageNumber > (first?.pageNumber ?? 0) + 100 && page.lines.some((line) => /^Appendix\s*D$/.test(squash(line.text)) && line.size >= 28));
   const zones: DocumentZone[] = [];
   const start = pages[0]?.pageNumber ?? 1;
@@ -251,7 +269,7 @@ export const bookHillEconometricsV1: CaptureProfile = {
 
   isProtected(line) {
     const text = squash(line.text.normalize("NFC"));
-    return (/^Chapter$/i.test(text) && line.size >= 14) || (/^Appendix\s*[A-D]?$/.test(text) && line.size >= 28) || (GROUP_TITLE.test(text) && line.size >= 11);
+    return (CHAPTER_OPENER.test(text) && text.length <= 14 && line.size >= 15 && line.y0 < 90) || (/^Appendix\s*[A-D]?$/.test(text) && line.size >= 28) || (GROUP_TITLE.test(text) && line.size >= 11);
   },
 
   buildSemanticPrompt: (input) =>
