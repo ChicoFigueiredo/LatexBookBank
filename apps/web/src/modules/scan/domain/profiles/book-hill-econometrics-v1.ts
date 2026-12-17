@@ -1,0 +1,259 @@
+import type { AnchorMatch, CaptureProfile, DocumentZone, DraftItem, WalkContext } from "../capture-profile";
+import { marginMarkGraphics } from "../margin-marks";
+import type { PageModel } from "../page";
+import type { ScanKind } from "../proposal";
+import { rekey } from "./estat-kit-morgado-ross";
+import { semanticPrompt } from "./semantic-prompt";
+
+/**
+ * `book-hill-econometrics-v1` — *Principles of Econometrics*, 3ª ed., de R. Carter Hill, William E. Griffiths e Guay C. Lim
+ * (Wiley), 609 páginas **só imagem** (150 ppi): o app reconhece o texto (ADR 0014) e a camada serve só à estrutura.
+ *
+ * O livro, como o OCR o entrega:
+ *
+ *     Chapter                abertura de capítulo (17 pt) e o título em 2 linhas (21 pt); o número é um desenho, que a camada perde:
+ *                            vem da sequência (os títulos, do sumário). "Appendix" (39 pt) abre os apêndices A, B e C.
+ *     N.k Exercises          o bloco de exercícios do capítulo (13 pt), com "N.k.1 PROBLEMS" e "N.k.2 COMPUTER EXERCISES"
+ *                            (o número segue de um para o outro). Nos apêndices: "A.5", "B.6", "C.10".
+ *     Appendix NA …          apêndice do capítulo, depois dos exercícios (fecha o bloco).
+ *
+ * **O número do exercício** está na margem esquerda ("5.8", "4.11*"), pequeno e em cinza claro, e o OCR o perde quase sempre;
+ * além disso o exercício pode abrir em "(a)". A tinta não perde: `marginMarkGraphics` acha cada número pela página renderizada
+ * (o `color-tab` do perfil), e o exercício começa na linha que tem uma marca à esquerda. O número impresso é a sequência
+ * dentro do capítulo, **conferida pela visão**: o recorte do exercício leva a margem, a visão escreve o número na primeira
+ * linha, e o script de aplicação compara com a sequência (diferente: revisão da captura, e a Resposta nunca é ligada).
+ *
+ * **A chave estável**: `CHAPTER:<n>` (apêndice: `A`, `B`, `C`), `GROUP:<N.k>` ("5.7"), `QUESTION:<N.k>:<n>` em que `n` é o número do
+ * exercício dentro do capítulo ("5.7" e 8 é o exercício 5.8). O rótulo da questão é "8." e o número impresso ("5.8") fica em
+ * `metadata.printed` (como no Ross). As partes `(a)`, `(b)` não são itens da captura: a divisão em subquestões é a de sempre (ADR 0012).
+ *
+ * As respostas do Apêndice D (os exercícios marcados com `*`) estão em `book-hill-respostas-v1`.
+ */
+
+const CHAPTER_TITLES: Readonly<Record<string, string>> = {
+  "1": "An Introduction to Econometrics",
+  "2": "The Simple Linear Regression Model",
+  "3": "Interval Estimation and Hypothesis Testing",
+  "4": "Prediction, Goodness-of-Fit, and Modeling Issues",
+  "5": "The Multiple Regression Model",
+  "6": "Further Inference in the Multiple Regression Model",
+  "7": "Nonlinear Relationships",
+  "8": "Heteroskedasticity",
+  "9": "Dynamic Models, Autocorrelation and Forecasting",
+  "10": "Random Regressors and Moment Based Estimation",
+  "11": "Simultaneous Equations Models",
+  "12": "Nonstationary Time-Series Data and Cointegration",
+  "13": "Vector Error Correction and Vector Autoregressive Models",
+  "14": "Time-Varying Volatility and ARCH Models",
+  "15": "Panel Data Models",
+  "16": "Qualitative and Limited Dependent Variable Models",
+  "17": "Writing an Empirical Research Report, and Sources of Economic Data",
+  A: "Review of Math Essentials",
+  B: "Review of Probability Concepts",
+  C: "Review of Statistical Inference",
+};
+
+/** A seção "N.k Exercises" de cada capítulo (do sumário): é o grupo, e é por ela que as respostas do Apêndice D o acham. */
+export const EXERCISE_SECTION: Readonly<Record<string, string>> = {
+  "2": "2.8", "3": "3.6", "4": "4.5", "5": "5.7", "6": "6.9", "7": "7.6", "8": "8.5", "9": "9.8", "10": "10.5", "11": "11.8",
+  "12": "12.6", "13": "13.5", "14": "14.5", "15": "15.6", "16": "16.8", "17": "17.4", A: "A.5", B: "B.6", C: "C.10",
+};
+
+const squash = (text: string) => text.replace(/\s+/g, " ").trim();
+/** "5.7 Exercises", e o que o OCR faz dele: "11.8" vira "‘1.8", "Exercises’®". */
+const GROUP_TITLE = /^\W{0,2}([A-C]|\d{0,2})\s?[.:]\s?(\d{1,2})\s+Exercises\W{0,4}$/i;
+const SUBHEAD = /^(?:\W?\d{1,2}[.:]\d{1,2}[.:]\d\W?\s*)?(?:PROBLEMS|Problems|COMPUTER\s+EXERCISES|Computer\s+Exercises)\W*$/i;
+const CHAPTER_APPENDIX = /^Appendix\s+(\d{1,2}[A-F])\s+(\S.*)$/;
+
+const CONTAINS: Readonly<Record<string, readonly ScanKind[]>> = {
+  ROOT: ["CHAPTER", "FIGURE"],
+  CHAPTER: ["SECTION", "EXERCISE_GROUP", "FIGURE"],
+  SECTION: ["FIGURE"],
+  EXERCISE_GROUP: ["EXERCISE", "FIGURE"],
+  EXERCISE: ["FIGURE"],
+};
+
+const chapterOf = (context: WalkContext): string => [...context.open].reverse().find((element) => element.kind === "CHAPTER")?.number ?? "0";
+
+/** A marca de número na margem desta linha: a que está à esquerda dela, na mesma altura. */
+function markOf(context: WalkContext) {
+  const { line } = context;
+  const mid = (line.y0 + line.y1) / 2;
+  return context.doc.graphics.find((graphic) => graphic.kind === "color-tab" && graphic.pageNumber === line.pageNumber && graphic.x1 <= line.x0 + 4 && Math.abs((graphic.y0 + graphic.y1) / 2 - mid) <= 8) ?? null;
+}
+
+function classify(context: WalkContext): AnchorMatch | null {
+  const { line } = context;
+  const text = squash(line.text.normalize("NFC"));
+
+  // "Chapter" (17 pt) e o título logo abaixo (21 pt, até 3 linhas).
+  if (/^Chapter$/i.test(text) && line.size >= 14) {
+    const title: string[] = [];
+    for (let offset = 1; offset <= 3; offset++) {
+      const next = context.peek(offset);
+      if (!next || next.pageNumber !== line.pageNumber || next.size < 17 || next.y0 - line.y0 > 170) break;
+      title.push(squash(next.text));
+    }
+    const previous = context.lastSibling("CHAPTER");
+    const sequence = previous?.number && /^\d+$/.test(previous.number) ? Number.parseInt(previous.number, 10) + 1 : 1;
+    const code = String(sequence);
+    return {
+      kind: "CHAPTER",
+      label: `Chapter ${code}`,
+      number: code,
+      title: CHAPTER_TITLES[code] ?? (title.join(" ") || `Chapter ${code}`),
+      extent: "heading",
+      lines: 1 + title.length,
+      confidence: { pattern: 0.95, typography: 0.9, continuity: 0.9 },
+      evidence: ['"Chapter" em corpo de título', "o número é a sequência dos capítulos"],
+    };
+  }
+  const appendix = /^Appendix\s*([A-C])?$/.exec(text);
+  if (appendix && line.size >= 28) {
+    const seen = context.doc.lines.filter((other) => other.order <= line.order && /^Appendix\s*[A-C]?$/.test(squash(other.text)) && other.size >= 28).length;
+    const code = appendix[1] ?? String.fromCharCode(64 + seen);
+    return {
+      kind: "CHAPTER",
+      label: `Appendix ${code}`,
+      number: code,
+      title: CHAPTER_TITLES[code] ?? `Appendix ${code}`,
+      extent: "heading",
+      lines: 1,
+      confidence: { pattern: 0.95, typography: 0.95 },
+      evidence: ['"Appendix" em corpo de título'],
+    };
+  }
+
+  const group = GROUP_TITLE.exec(text);
+  if (group && line.size >= 11) {
+    const chapter = chapterOf(context);
+    const code = EXERCISE_SECTION[chapter];
+    if (code !== undefined) {
+      return {
+        kind: "EXERCISE_GROUP",
+        label: code,
+        number: code,
+        title: "Exercises",
+        extent: "until-boundary",
+        lines: 1,
+        confidence: { pattern: 0.95, typography: 0.85, continuity: group[2] === code.split(".")[1] ? 0.95 : 0.7 },
+        evidence: [`bloco de exercícios do capítulo ${chapter} (${code})`],
+        metadata: { chapter },
+      };
+    }
+  }
+
+  const sectionEnd = CHAPTER_APPENDIX.exec(text);
+  if (sectionEnd && line.size >= 11 && !line.italic && context.open.some((element) => element.kind === "EXERCISE_GROUP")) {
+    return {
+      kind: "SECTION",
+      label: `Appendix ${sectionEnd[1]}`,
+      number: sectionEnd[1]!,
+      title: sectionEnd[2]!,
+      extent: "heading",
+      lines: 1,
+      confidence: { pattern: 0.9, typography: 0.8 },
+      evidence: ["apêndice do capítulo: fecha o bloco de exercícios"],
+    };
+  }
+
+  const open = context.open.find((element) => element.kind === "EXERCISE_GROUP");
+  if (open && !SUBHEAD.test(text) && !GROUP_TITLE.test(text)) {
+    const mark = markOf(context);
+    if (mark !== null) {
+      const previous = context.lastSibling("EXERCISE");
+      // Duas linhas na mesma altura (o OCR parte a linha em dois trechos) não abrem dois exercícios.
+      if (previous && previous.anchor.pageNumber === line.pageNumber && Math.abs((previous.anchor.y0 + previous.anchor.y1) / 2 - (line.y0 + line.y1) / 2) <= 6) return null;
+      const number = (previous?.number ? Number.parseInt(previous.number, 10) : 0) + 1;
+      const chapter = chapterOf(context);
+      return {
+        kind: "EXERCISE",
+        label: `${number}.`,
+        number: String(number),
+        title: null,
+        extent: "until-boundary",
+        lines: 1,
+        confidence: { pattern: 0.85, layout: 0.9, continuity: 0.85 },
+        evidence: ["número do exercício na margem (tinta da página)", previous ? `segue o ${previous.number}` : "primeiro do bloco"],
+        metadata: { printed: `${chapter}.${number}` },
+      };
+    }
+  }
+  return null;
+}
+
+/** O que sobra da camada antes de começar: a abertura do livro (capa, sumário, prefácio), o Apêndice D em diante (respostas, tabelas, índice). */
+export function zonesOf(pages: readonly PageModel[]): DocumentZone[] {
+  const first = pages.find((page) => page.lines.some((line) => /^Chapter$/i.test(squash(line.text)) && line.size >= 14));
+  const back = pages.find((page) => page.pageNumber > (first?.pageNumber ?? 0) + 100 && page.lines.some((line) => /^Appendix\s*D$/.test(squash(line.text)) && line.size >= 28));
+  const zones: DocumentZone[] = [];
+  const start = pages[0]?.pageNumber ?? 1;
+  if (first && first.pageNumber > start) zones.push({ label: "Abertura (capa, créditos, sumário, prefácio)", from: start, skip: true });
+  zones.push({ label: "Texto", from: first?.pageNumber ?? start });
+  if (back) zones.push({ label: "Apêndice D em diante (respostas, tabelas, índice)", from: back.pageNumber, skip: true });
+  return zones;
+}
+
+/** Os exercícios levam a margem no recorte (o número está lá): a caixa vai até `LEFT` pontos da borda. */
+const LEFT = 36;
+
+export const bookHillEconometricsV1: CaptureProfile = {
+  id: "book-hill-econometrics-v1",
+  version: 1,
+  label: "Hill, Griffiths e Lim — Principles of Econometrics",
+  documentKind: "BOOK",
+  description:
+    'Principles of Econometrics, 3ª ed. (Hill, Griffiths e Lim), só imagem: capítulo, bloco "N.k Exercises" e exercício numerado na margem (o número vem da tinta da página, conferido pela visão), com a chave "capítulo + bloco + número". O texto teórico não é capturado. As respostas do Apêndice D estão em book-hill-respostas-v1.',
+  kinds: ["CHAPTER", "SECTION", "EXERCISE_GROUP", "EXERCISE", "FIGURE"],
+  singleColumn: true,
+  settings: { defaultQuestionType: "DISCURSIVE", emitContent: false, autoAcceptThreshold: 0.85 },
+  pixelGraphics: { dpi: 100, analyze: (pixels, page) => marginMarkGraphics(pixels, page as Parameters<typeof marginMarkGraphics>[1]) },
+
+  zones: zonesOf,
+
+  score(sample) {
+    const pages = Math.max(1, sample.length);
+    let groups = 0;
+    for (const page of sample) for (const line of page.lines) if (GROUP_TITLE.test(squash(line.text)) && line.size >= 11) groups++;
+    return { score: Math.min(1, (groups * 8) / pages), evidence: `${groups} blocos "N.k Exercises" em ${pages} páginas` };
+  },
+
+  classifyLine: classify,
+  canContain: (parent, child) => (CONTAINS[parent ?? "ROOT"] ?? []).includes(child),
+
+  refineDrafts(drafts, context) {
+    const widths = new Map(context.pages.map((page) => [page.pageNumber, page.width]));
+    const keyed = rekey(drafts, (draft, parent) => {
+      if (draft.kind === "CHAPTER") return draft.number === null ? null : `CHAPTER:${draft.number}`;
+      if (draft.kind === "SECTION") return draft.number === null ? null : `SECTION:${draft.number}`;
+      if (draft.kind === "EXERCISE_GROUP") return draft.number === null ? null : `GROUP:${draft.number}`;
+      if (draft.kind === "EXERCISE") return parent?.number != null && draft.number !== null ? `QUESTION:${parent.number}:${draft.number}` : null;
+      return null;
+    });
+    return keyed.map((draft): DraftItem => {
+      if (draft.kind !== "EXERCISE") return draft;
+      const printed = String(draft.metadata["printed"] ?? "");
+      return {
+        ...draft,
+        needsMath: true,
+        latex: null,
+        regions: draft.regions.map((region) => {
+          const width = widths.get(region.pageNumber);
+          if (!width) return region;
+          const x = Math.min(region.box.x, LEFT / width);
+          return { ...region, box: { ...region.box, x, width: region.box.width + (region.box.x - x) } };
+        }),
+        evidence: [...draft.evidence, "vision: the exercise number and the math are read from the image"],
+        metadata: { ...draft.metadata, visionPrompt: `hill-item:${printed}`, visionReasons: ["number", "math"] },
+      };
+    });
+  },
+
+  isProtected(line) {
+    const text = squash(line.text.normalize("NFC"));
+    return (/^Chapter$/i.test(text) && line.size >= 14) || (/^Appendix\s*[A-D]?$/.test(text) && line.size >= 28) || (GROUP_TITLE.test(text) && line.size >= 11);
+  },
+
+  buildSemanticPrompt: (input) =>
+    semanticPrompt(input, 'O documento é o livro Principles of Econometrics (Hill, Griffiths e Lim): capítulo, bloco "N.k Exercises" (EXERCISE_GROUP) e exercício numerado na margem.'),
+};

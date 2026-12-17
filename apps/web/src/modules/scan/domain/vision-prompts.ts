@@ -9,6 +9,7 @@ import { larsonItemPrompt, larsonRespuestaPrompt, larsonTeoriaPrompt } from "./p
 import { estatMrItemPrompt, estatMrRespostaPrompt, estatMrRespostaRossPrompt, estatMrResolucaoPrompt, estatMrTeoriaPrompt } from "./profiles/estat-prompts-morgado-ross";
 import { alglinItemPrompt as alglinEscanItemPrompt, alglinRespostaBoldriniPrompt, alglinRespostaSteinbruchPrompt, alglinTeoriaPrompt as alglinEscanTeoriaPrompt } from "./profiles/alglin-prompts";
 import { larsonAlItemPrompt, larsonAlRespuestaPrompt, larsonAlTextoPrompt, schaumAlItemPrompt, schaumAlRespostaPrompt, schaumAlResolvidoPrompt, schaumAlTextoPrompt } from "./profiles/alglin-sl-prompts";
+import { hillItemPrompt, hillRespostaPrompt } from "./profiles/hill-prompts";
 import { alglinEnItemPrompt, alglinEnRespostaPrompt, alglinEnTeoriaPrompt } from "./profiles/alglin-en-prompts";
 import { schaumFormulaPrompt, schaumItemPrompt } from "./profiles/schaum-prompts";
 import { edoItemPrompt, edoRespostaPrompt, edoResolvidoPrompt, edoTextoPrompt } from "./profiles/edo-prompts";
@@ -117,6 +118,9 @@ const PROMPTS: Readonly<Record<string, (number: string | null) => string>> = {
   "larson-al-texto": () => larsonAlTextoPrompt(),
   "larson-al-resposta": larsonAlRespuestaPrompt,
   // Álgebra Linear em inglês, escaneada (Strang e Lang): o exercício, o trecho de teoria/exemplo e as respostas do fim.
+  // Econometria escaneada em inglês (Hill, Griffiths e Lim): o exercício, com o número da margem, e as respostas do Apêndice D.
+  "hill-item": hillItemPrompt,
+  "hill-resposta": () => hillRespostaPrompt(),
   "alglin-en-item": alglinEnItemPrompt,
   "alglin-en-teoria": () => alglinEnTeoriaPrompt(),
   "alglin-en-resposta": () => alglinEnRespostaPrompt(),

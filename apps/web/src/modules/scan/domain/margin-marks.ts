@@ -1,0 +1,118 @@
+import { components, type Component } from "./color-boxes";
+import type { Graphic, PagePixels, RawPage } from "./page";
+
+/**
+ * O número do exercício na margem, achado pela **tinta** da página renderizada.
+ *
+ * No *Principles of Econometrics* (Hill, Griffiths e Lim, 3ª ed.) o exercício começa com o número impresso na margem
+ * esquerda ("5.8", "4.11*"), pequeno e em cinza claro, e o OCR o perde na maioria das páginas: a camada fica com o
+ * enunciado e sem o número, e um exercício que abre em "(a)" nem se distingue da parte (b) do anterior. A tinta não perde.
+ * Um componente pequeno, sozinho na faixa da margem, sem texto reconhecido por cima e com uma linha de texto logo à
+ * direita, na mesma altura, é o número de um exercício — mesmo gesto da aba vermelha do Baldor (`color-boxes.ts`).
+ *
+ * O que a análise faz, a `dpi` do perfil:
+ *
+ * 1. liga os pixels escuros da faixa da margem (`MARGIN_FROM` a `MARGIN_TO` pontos) e acha os componentes conexos;
+ * 2. junta os que estão na mesma altura a até `JOIN` pontos (o "5", o ponto, o "8" e o asterisco do mesmo número);
+ * 3. fica com o conjunto de 2 componentes ou mais, `MIN_W`–`MAX_W` pontos de largura e `MIN_H`–`MAX_H` de altura;
+ * 4. descarta o que o texto da camada já cobre (a primeira coluna de uma tabela, a legenda), exceto o texto que é só um
+ *    número ("5.8", que o OCR leu no lugar certo): esse é a marca, e ela sai com a caixa do texto;
+ * 5. exige uma linha de texto cujo começo esteja a até `REACH` pontos à direita da marca, na mesma altura (±`ROW`);
+ * 6. devolve cada marca como `color-tab`, em pontos do PDF (o vocabulário de `page.ts`: o número que abre o item).
+ */
+
+const MARGIN_FROM = 26;
+const MARGIN_TO = 112;
+const JOIN = 8;
+const MIN_W = 6;
+const MAX_W = 34;
+const MIN_H = 3;
+const MAX_H = 13;
+const REACH = 78;
+const ROW = 8;
+const INK = 234;
+/** O alto e o pé da página (cabeça corrente, número da página) não têm exercício. */
+const HEAD = 0.045;
+const FOOT = 0.965;
+/** O OCR leu o número sozinho ("5.8", "4.14"): a marca é a caixa desse trecho. */
+const NUMBER_ONLY = /^[\W_]{0,2}(?:\d{1,2}|[A-C])\s?[.:]\s?\d{1,2}\s?[*•°]?[\W_]{0,2}$/u;
+
+const JUNK = (span: RawPage["spans"][number]): boolean => span.size < 5 || /^[^\p{L}]{1,5}$/u.test(span.text.trim());
+
+interface Box {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+const spanBox = (span: RawPage["spans"][number]): Box => ({ x0: span.x0, x1: span.x1, y0: span.baseline - span.size * 0.8, y1: span.baseline + span.size * 0.22 });
+const overlapArea = (a: Box, b: Box): number => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+const areaOf = (box: Box): number => Math.max(0.01, (box.x1 - box.x0) * (box.y1 - box.y0));
+
+export function marginMarkGraphics(pixels: PagePixels, page: Pick<RawPage, "width" | "height" | "spans">): Graphic[] {
+  const { width: pw, height: ph, data } = pixels;
+  const pt = pw / page.width;
+  const fromX = Math.max(0, Math.floor(MARGIN_FROM * pt));
+  const toX = Math.min(pw, Math.ceil(MARGIN_TO * pt));
+  const stripW = toX - fromX;
+  if (stripW <= 2) return [];
+  const mask = new Uint8Array(stripW * ph);
+  for (let y = 0; y < ph; y++) {
+    for (let x = 0; x < stripW; x++) {
+      const i = (y * pw + fromX + x) * 4;
+      if (data[i]! * 0.3 + data[i + 1]! * 0.59 + data[i + 2]! * 0.11 < INK) mask[y * stripW + x] = 1;
+    }
+  }
+  const toBox = (c: Component): Box => ({ x0: (c.x0 + fromX) / pt, x1: (c.x1 + 1 + fromX) / pt, y0: c.y0 / pt, y1: (c.y1 + 1) / pt });
+  const parts = components(mask, stripW, ph)
+    .map(toBox)
+    .filter((box) => box.x1 - box.x0 <= 14 && box.y1 - box.y0 <= MAX_H && box.y1 - box.y0 >= 1.2 && box.y0 >= page.height * HEAD && box.y1 <= page.height * FOOT);
+
+  // Junta os componentes da mesma altura que estão perto uns dos outros.
+  const groups: Box[] = [];
+  for (const part of [...parts].sort((a, b) => a.x0 - b.x0)) {
+    const mid = (part.y0 + part.y1) / 2;
+    const into = groups.find((group) => mid >= group.y0 - 1.5 && mid <= group.y1 + 1.5 && part.x0 - group.x1 <= JOIN);
+    if (into) {
+      into.x0 = Math.min(into.x0, part.x0);
+      into.x1 = Math.max(into.x1, part.x1);
+      into.y0 = Math.min(into.y0, part.y0);
+      into.y1 = Math.max(into.y1, part.y1);
+    } else groups.push({ ...part });
+  }
+
+  const spans = page.spans.map((span) => ({ span, box: spanBox(span) }));
+  const marks: Box[] = [];
+  for (const group of groups) {
+    const w = group.x1 - group.x0;
+    const h = group.y1 - group.y0;
+    if (w < MIN_W || w > MAX_W || h < MIN_H || h > MAX_H) continue;
+    // O texto que a camada tem por cima: a tabela, a legenda. Só o "5.8" sozinho é a própria marca.
+    const mid = (group.y0 + group.y1) / 2;
+    // O que o OCR leu do próprio número ("~", "8", "-.11*") não o cobre: é a marca mal lida.
+    const covering = spans.filter(
+      (s) =>
+        !JUNK(s.span) &&
+        (overlapArea(group, s.box) / areaOf(group) >= 0.4 || (Math.abs((s.box.y0 + s.box.y1) / 2 - mid) <= 5 && Math.min(group.x1, s.box.x1) - Math.max(group.x0, s.box.x0) >= (group.x1 - group.x0) * 0.4)),
+    );
+    if (covering.length > 0 && !covering.every((s) => NUMBER_ONLY.test(s.span.text.trim()))) continue;
+    marks.push(group);
+  }
+  // O número que o OCR leu sozinho e a tinta não achou (a página renderizada pode ser mais clara que o limiar).
+  for (const { span, box } of spans) {
+    if (box.x1 > MARGIN_TO + 20 || box.x0 < MARGIN_FROM - 12 || box.y0 < page.height * HEAD || box.y1 > page.height * FOOT) continue;
+    if (!NUMBER_ONLY.test(span.text.trim())) continue;
+    if (marks.some((mark) => overlapArea(mark, box) > 0)) continue;
+    marks.push(box);
+  }
+
+  const out: Graphic[] = [];
+  for (const mark of marks) {
+    const mid = (mark.y0 + mark.y1) / 2;
+    const row = spans.some(({ span, box }) => box.x0 >= mark.x1 + 1 && box.x0 - mark.x1 <= REACH && Math.abs((box.y0 + box.y1) / 2 - mid) <= ROW && !(NUMBER_ONLY.test(span.text.trim()) && overlapArea(mark, box) > 0));
+    if (!row) continue;
+    out.push({ kind: "color-tab", x0: mark.x0, y0: mark.y0, x1: mark.x1, y1: mark.y1 });
+  }
+  return out.sort((a, b) => a.y0 - b.y0);
+}
