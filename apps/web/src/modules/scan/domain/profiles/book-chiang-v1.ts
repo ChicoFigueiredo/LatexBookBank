@@ -31,11 +31,13 @@ const squash = (text: string) => text.replace(/\s+/g, " ").trim();
 const fold = (text: string) => stripAccents(squash(text)).toUpperCase();
 
 /** "CAPÍTULO 2" (a camada escreve "CAPiTULO", "CAPIITULO"); o número pode vir antes, em outra linha ou faltar. */
-const CHAPTER = /^(?:(\d{1,2})\s+)?CAP\S{0,3}TULO(?:\s+(\d{1,2}))?$/;
+const CHAPTER = /^(?:(\d{1,2})\s+)?CAP\S{0,4}TULO\W*(\d{1,2})?\W*$/;
 /** "2.3 O conceito de conjunto": capítulo.seção, e o título começa em maiúscula. */
 const SECTION = /^(\d{1,2})\s*\.\s*(\d{1,2})\s+(\p{Lu}.{2,110})$/u;
-/** "EXEMPLO 7" em caixa: a camada põe barras e colchetes em volta. */
-const EXAMPLE = /^[|[(\s]*EXEMPLO\s+(\d{1,2})\b/;
+/** "EXEMPLO 7" em caixa: a camada põe barras e colchetes em volta e erra as letras ("EXEMPL2O", "EXEMPLO2", "(exemprO3"). */
+const EXAMPLE = /^[|[(\s]*(EX[EA]MP[A-Z0-9]{0,4})\s*(\d{1,2})?(?![A-Z])/;
+/** Só abre exemplo a linha que a caixa emoldura ("|", "[", "(" na frente) ou que está em maiúsculas: "Exemplo 3 mostra…" na prosa não. */
+const isExampleLabel = (original: string, upper: string): boolean => EXAMPLE.test(upper) && (/^[|[(\s]/.test(original) || /^[A-Z]{4}/.test(original));
 /** "EXERCÍCIO 2.3" (a camada escreve "EXERCliCIO", "EXERdC10", "EXERCIICIO"): só o começo é fixo. */
 const EXERCISES = /^EXER\S{2,8}\s*(?:(\d{1,2})\s*[.,]\s*(\d{1,2}))?/;
 const NUMBERED = /^(\d{1,2})\s*[.,]\s+(\S.*)$/u;
@@ -121,19 +123,24 @@ function classify(context: WalkContext): AnchorMatch | null {
     }
   }
 
-  // EXEMPLO n (em caixa, maiúsculas): a numeração recomeça em cada seção.
+  // EXEMPLO n (em caixa, maiúsculas): a numeração recomeça em cada seção; o número que a camada erra vale a sequência.
   const example = EXAMPLE.exec(upper);
-  if (example && !inGroup && /EXEMPLO/.test(original)) {
+  if (example && !inGroup && isExampleLabel(original, upper)) {
     const sectionCode = sectionNumber(context) ?? `${chapterNumber(context)}.0`;
+    const previous = context.lastSibling("EXAMPLE");
+    const before = previous?.number?.startsWith(`${sectionCode}:`) ? Number.parseInt(previous.number.split(":")[1]!, 10) : 0;
+    const printedDigits = (example[1]!.replace(/\D/g, "") + (example[2] ?? "")).slice(0, 2);
+    const printed = printedDigits === "" ? null : Number.parseInt(printedDigits, 10);
+    const number = printed !== null && printed > before && printed <= before + 3 ? printed : before + 1;
     return {
       kind: "EXAMPLE",
-      label: `Exemplo ${example[1]}`,
-      number: `${sectionCode}:${example[1]}`,
+      label: `Exemplo ${number}`,
+      number: `${sectionCode}:${number}`,
       title: null,
       extent: "block",
       lines: 1,
-      confidence: { pattern: 0.92, layout: 0.8 },
-      evidence: ['"EXEMPLO n" em caixa, seguido do desenvolvimento'],
+      confidence: { pattern: 0.9, layout: 0.8, continuity: printed === number ? 0.95 : 0.6 },
+      evidence: ['"EXEMPLO n" em caixa, seguido do desenvolvimento', printed === number ? "o número está na camada" : "o número é a sequência dos exemplos da seção"],
     };
   }
 
@@ -260,7 +267,7 @@ export const bookChiangV1: CaptureProfile = {
       for (const line of page.lines) {
         const upper = fold(line.text);
         if (CHAPTER.test(upper) && line.size >= 11 && /^CAP/.test(upper)) chapters++;
-        else if (EXAMPLE.test(upper)) examples++;
+        else if (isExampleLabel(squash(line.text), upper)) examples++;
         else if (EXERCISES.test(upper) && /^EXER/.test(upper) && /\d\s*[.,]\s*\d/.test(upper)) groups++;
       }
     }
@@ -313,13 +320,13 @@ export const bookChiangV1: CaptureProfile = {
       return null;
     });
     const { drafts: filled, gapped } = fillGaps(trimHeadRegions(mergeDangling(keyed)), context.pages);
-    return filled.map((draft) => withVision(draft, draft.kind === "EXERCISE" ? "chiang-item" : draft.kind === "EXAMPLE" ? "chiang-exemplo" : "chiang-teoria", gapped.has(draft.key) ? ["fórmula em destaque"] : []));
+    return filled.map((draft) => draft.kind === "EXERCISE_GROUP" ? { ...draft, needsMath: false } : withVision(draft, draft.kind === "EXERCISE" ? "chiang-item" : draft.kind === "EXAMPLE" ? "chiang-exemplo" : "chiang-teoria", gapped.has(draft.key) ? ["fórmula em destaque"] : []));
   },
 
   isProtected(line) {
     const upper = fold(line.text);
     const original = squash(line.text);
-    return (CHAPTER.test(upper) && line.size >= 11 && /^CAP/.test(upper)) || (EXAMPLE.test(upper) && /EXEMPLO/.test(original)) || (/^EXER/.test(upper) && /^[|[(\s]*EXER/.test(original.toUpperCase()) && /\d\s*[.,]\s*\d/.test(upper));
+    return (CHAPTER.test(upper) && line.size >= 11 && /^CAP/.test(upper)) || isExampleLabel(original, upper) || (/^EXER/.test(upper) && /^[|[(\s]*EXER/.test(original.toUpperCase()) && /\d\s*[.,]\s*\d/.test(upper));
   },
 
   buildSemanticPrompt: (input) =>
