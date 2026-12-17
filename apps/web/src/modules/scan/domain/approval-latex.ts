@@ -8,7 +8,7 @@ import {
 
 import { isGeometriaBook, readingProblem, trimAnswer, trimInvention, type ReadingContext } from "./geometria-capture-guard";
 import { contentReadingProblem, digitalLatexProblem, isDigitalBook, questionReadingProblem, unsupportedChar, withoutAxisLabels, withoutUnsupported } from "./digital-capture-guard";
-import { latexProblem, segmentProblem } from "./latex-guard";
+import { segmentProblem } from "./latex-guard";
 import { withoutInventedTail, withoutModelChatter } from "./recognition-drift";
 import { itemizeLetterLists, lettersFromItems, lettersOfMarks } from "./profiles/anpec-marcadores";
 import { labelsOut } from "./profiles/book-schaum-v1";

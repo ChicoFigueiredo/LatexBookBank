@@ -4,7 +4,7 @@ import type { NodeKind } from "@modules/document-tree/domain/node-kind";
 // Os plugins se registram ao serem importados, e é o plugin que diz se o tipo tem alternativas.
 import "@modules/questions/domain/plugins";
 import { isQuestionType, type QuestionType } from "@modules/questions/domain/question-type";
-import { optionsOf, pluginFor } from "@modules/questions/domain/question-type-plugin";
+import { optionsOf, pluginFor, subquestionReadingOf } from "@modules/questions/domain/question-type-plugin";
 import { marksOfDecision, type SubquestionMarks } from "@modules/questions/domain/subquestion-marks";
 import { resolveDoubtful } from "@modules/questions/domain/subquestion-arbitration";
 import { partialItemsSplit } from "./partial-items-split";
@@ -545,7 +545,7 @@ export function planApproval(input: ApprovalInput): ApprovalPlan {
     // o enunciado com lista própria ou com um "a)" perdido não são lista que o divisor reconheça; e a lista que a visão leu com um item a menos ou a mais
     // (duas linhas coladas) não casa com os itens: vai à revisão, e não ganha subquestão com a letra trocada.
     const itemLetters = children.filter((child) => child.kind === "ITEM" && child.reviewState !== "REJECTED").flatMap((child) => letterOfItem(child) ?? []);
-    const fromVision = type === "DISCURSIVE" && source.metadata["visionIsSource"] === 1 && itemLetters.length > 0;
+    const fromVision = subquestionReadingOf(type) === "free" && source.metadata["visionIsSource"] === 1 && itemLetters.length > 0;
     const partsLetters = decided.kind === "split" ? decided.parts.map((part) => letterOfLabel(part.originalLabel) ?? "?").sort().join("") : "";
     const matchesItems = decided.kind === "split" && partsLetters === [...new Set(itemLetters)].sort().join("");
     const byText: SubquestionDecision =
