@@ -173,8 +173,12 @@ export function splitGluedResolution(pages: readonly PageModel[]): readonly Page
   });
 }
 
-/** O ano e o número soltos no fim de uma linha curta saem da geometria entre cifrões ("em $1929.$"): são texto. */
-export const yearsOutOfMath = (latex: string): string => latex.replace(/\$\s*([\d][\d.,:;\-–\s]*|:)\s*\$/gu, (_all, inner: string) => inner.trim());
+/**
+ * O ano e o número soltos no fim de uma linha curta saem da geometria entre cifrões ("em $1929.$"): são texto. O mesmo vale para o "(0)" a "(4)" que
+ * abre o veredito de cada item da resolução ("$(0)$ Verdadeiro."): fora do `$…$` a aprovação o reconhece e o troca pela letra do item.
+ */
+export const yearsOutOfMath = (latex: string): string =>
+  latex.replace(/\$\(([0-4])\)\$/gu, "($1)").replace(/\$\s*([\d][\d.,:;\-–\s]*|:)\s*\$/gu, (_all, inner: string) => inner.trim());
 
 export const LAYOUT_ECO: AnpecLayout = {
   questionsId: "book-anpec-economia-brasileira-v1",

@@ -99,6 +99,10 @@ describe("as resoluções", () => {
     expect(built.map((item) => item.key)).toEqual(["ANSWER:2005.1:1", "ANSWER:2005.1:3", "ANSWER:2005.1:2", "ANSWER:2012.1D:1"]);
     expect(built.every((item) => item.metadata["answerField"] === "solution")).toBe(true);
     expect(built[0]!.text).toMatch(/^a\) Verdadeiro\./);
+    // O LaTeX (o que a aprovação reparte pelas subquestões) também abre pela letra, com cada item em parágrafo próprio.
+    expect(built[0]!.latex).toMatch(/^a\) Verdadeiro\./);
+    expect(built[0]!.latex).toMatch(/\n\nb\) Falso\./);
+    expect(built[0]!.latex).not.toMatch(/\$\(/);
     expect(built[2]!.text).toMatch(/^a\) Falso\./);
   });
 
@@ -122,6 +126,7 @@ describe("o número solto fora do modo matemático", () => {
     const { yearsOutOfMath } = await import("@modules/scan/domain/profiles/book-anpec-economia-brasileira-v1");
     expect(yearsOutOfMath("crise mundial deflagrada em $1929.$")).toBe("crise mundial deflagrada em 1929.");
     expect(yearsOutOfMath("entre $1977-1978.$ e $1995$ ($x^2$)")).toBe("entre 1977-1978. e 1995 ($x^2$)");
+    expect(yearsOutOfMath("$(0)$ Verdadeiro. $(4)$ Falso.")).toBe("(0) Verdadeiro. (4) Falso.");
   });
 });
 
