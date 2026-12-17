@@ -140,6 +140,7 @@ describe("registro de perfis", () => {
       "book-steinbruch-v1@3",
       "book-stewart-calculo-respostas-v1@1",
       "book-stewart-calculo-v1@1",
+      "book-stock-watson-v1@1",
       "book-strang-linear-algebra-v1@3",
       "book-strang-respostas-v1@2",
       "book-v1@1",
