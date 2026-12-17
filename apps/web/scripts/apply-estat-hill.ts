@@ -317,7 +317,9 @@ if (mode === "rodar") {
       missing.push(item.key);
       continue;
     }
-    let joined = parts.map((part) => part!).join("\n\n");
+    // Um recorte de continuação que só tem tabela de dados (ou uma página que não é do exercício) vem como \fbox{?}: sai do enunciado.
+    const kept = parts.map((part) => part!).filter((part, at) => at === 0 || !/^\s*(?:\\fbox\{\?\}\s*)+$/.test(part));
+    let joined = kept.join("\n\n");
     if (stage.profile === "book-hill-econometrics-v1") {
       const lead = printedLead(joined);
       if (lead === null) {
