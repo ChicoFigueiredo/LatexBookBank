@@ -2,7 +2,7 @@
  * Captura e aprova os livros da biblioteca **Estatística** com os perfis `book-*-estatistica-*`.
  *
  *   DATABASE_URL=file:<banco> STORAGE_ROOT=<pasta> AI_BASE_URL=… AI_VISION_MODEL=… \
- *   bun --conditions=react-server run scripts/apply-estat-morettin-salsa-anpec.ts --livro morettin|salsa|anpec|anpec5 [--respostas]
+ *   bun --conditions=react-server run scripts/apply-estat-morettin-salsa-anpec.ts --livro morettin|salsa|anpec|anpec5|stockwatson [--respostas]
  *     [--etapa capturar|aprovar|tudo] [--paginas A-B] [--sem-visao | --ia | --contar] [--nova] [--aplicar] [--cache <pasta>] [--saida <json>]
  *
  * As publicações (PDF digital já importado do Calibre) existem no banco; o script não importa nada:
@@ -44,6 +44,8 @@ import { PdfjsDocumentReader } from "@modules/scan/infrastructure/pdfjs-document
 import { PrismaFigureAssets } from "@modules/scan/infrastructure/prisma-figure-assets";
 import { PrismaScanApproval } from "@modules/scan/infrastructure/prisma-scan-approval";
 import { PrismaScanSources, PrismaScanStore, storageKeyOfAsset } from "@modules/scan/infrastructure/prisma-scan-store";
+import { repairLatex } from "@modules/scan/domain/latex-repair";
+import { letterDotToParen } from "@modules/scan/domain/profiles/estat-layout";
 import { MathRecognitionError, type MathRecognitionProvider } from "@shared/ports/math-recognition";
 
 // ─── Os três livros (publicações já importadas na biblioteca Estatística) ──────
@@ -79,6 +81,12 @@ const BOOKS: Readonly<Record<string, Book>> = {
     answers: { profile: "book-anpec-estatistica-5ed-respostas-v1", pages: [1, 318] },
     label: "Questões ANPEC: Estatística 2006-2015 (5ª ed.)",
   },
+  // Introduction to Econometrics (Stock e Watson, 4ª ed., 2018, em inglês, PDF digital, 805 páginas). O livro não traz respostas: só o perfil do texto.
+  stockwatson: {
+    publicationId: "4f1f86d0-70ca-45c4-8d85-d492036e482a",
+    profile: "book-stock-watson-v1",
+    label: "Stock e Watson: Introduction to Econometrics (4ª ed.)",
+  },
   // Questões ANPEC: MacroEconomia (2ª ed., 2012, Elsevier, 440 páginas, 482 x 680 pt): a diagramação da 2ª ed. de Estatística, com a conta em
   // texto de fontes sem Unicode (`anpec-macro-symbols.ts`) e os gráficos como figura. O Gabarito e o Material complementar vêm depois do texto.
   anpecmacro: {
@@ -106,7 +114,7 @@ const COUNT_ONLY = flag("contar");
 /** `--tolerar-faltas`: sem `--ia`, a leitura que o cache não tem deixa o item sem leitura (como o erro da IA deixa), em vez de parar a varredura. */
 const TOLERATE_MISSING = flag("tolerar-faltas");
 const APPLY = flag("aplicar");
-const CACHE_DIR = option("cache") ?? (BOOK === "anpec5" ? "/mnt/bak/LatexBookBank/ensaios/anpec-estatistica5-cache" : BOOK === "anpecmacro" ? "/mnt/bak/LatexBookBank/ensaios/anpec-macro-cache" : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
+const CACHE_DIR = option("cache") ?? (BOOK === "anpec5" ? "/mnt/bak/LatexBookBank/ensaios/anpec-estatistica5-cache" : BOOK === "anpecmacro" ? "/mnt/bak/LatexBookBank/ensaios/anpec-macro-cache" : BOOK === "stockwatson" ? "/mnt/bak/LatexBookBank/ensaios/stock-watson-cache" : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
 const OUT = option("saida");
 const ANSWERS = flag("respostas");
 const NO_VISION = flag("sem-visao");
@@ -236,7 +244,18 @@ const recognizer: MathRecognitionProvider =
           return { ...result, latex: ANSWERS ? lettersOfResolution(BOOK === "anpec5" ? anpecAnswerMath(result.latex) : result.latex) : lettersOfMarks(result.latex, false) };
         },
       }
-    : cached;
+    : BOOK === "stockwatson"
+      ? {
+          // O conserto determinístico da leitura crua do cache (tabular com mais células que colunas, `\\left` sem `\\right`) e as letras "a." de uma
+          // lista que a visão deixou assim viram "a)", o marcador do divisor de subquestões (ADR 0012).
+          id: cached.id,
+          recognize: async (request) => {
+            const result = await cached.recognize(request);
+            const fixed = repairLatex(result.latex);
+            return { ...result, latex: /crop of ONE exercise/.test(request.prompt ?? "") ? letterDotToParen(fixed) : fixed };
+          },
+        }
+      : cached;
 
 // ─── 2. Capturar ────────────────────────────────────────────────────────────
 

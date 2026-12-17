@@ -5,6 +5,7 @@ import type { DocLine } from "../document";
 import type { Graphic, PageModel, TextLine } from "../page";
 import type { ScanKind } from "../proposal";
 import { decodeStockWatsonText } from "./estat-symbols-stock-watson";
+import { tableRows } from "../tables";
 import { paragraphStart } from "./estat-layout";
 import { refineEstat, skipZone, stripPrefix, withoutLines } from "./estat-kit-larson-devore";
 import { semanticPrompt } from "./semantic-prompt";
@@ -38,10 +39,12 @@ const isMspPlain = (line: TextLine) => /^MundoSansPro$/.test(fam(line));
 const isMspMedium = (line: TextLine) => /^MundoSansPro-Medium$/.test(fam(line));
 const isMspBold = (line: TextLine) => /^MundoSansPro-Bold$/.test(fam(line));
 const isTimesBold = (line: TextLine) => /^TimesTenLTStd-Bold$/.test(fam(line));
+/** A legenda "FIGURE 2.1 …" / "TABLE 1.1 …" (a fonte do rótulo muda de página para página: MundoSans ou Myriad, sempre em negrito). */
+const isCaption = (line: TextLine): boolean => sizeOf(line) <= 9.6 && /Bold/.test(fam(line)) && /^(?:FIGURE|TABLE)\s+\d/.test(line.text.normalize("NFC").trim());
 const text = (line: TextLine) => line.text.normalize("NFC").trim();
 
 const SECTION_NUMBER = /^(\d{1,2})\.(\d{1,2})$/;
-const QUESTION_NUMBER = /^(E?)(\d{1,2})\.(\d{1,2})$/;
+const QUESTION_NUMBER = /^(E?)(\d{1,2})\.(\d{1,2})\.?$/;
 const SEEN = new WeakMap<object, Set<number>>();
 
 const CHAPTER_GROUPS: readonly { readonly pattern: RegExp; readonly code: string; readonly label: string; readonly kind: "list" | "section" }[] = [
@@ -63,6 +66,74 @@ const insideBox = (context: WalkContext): boolean => {
   return boxesOf(context).some((box) => mid > box.y0 + 2 && mid < box.y1 - 2);
 };
 
+/**
+ * A figura e a tabela do livro vêm num painel colorido: o desenho é o painel inteiro, com a legenda ("FIGURE 2.1 …") na faixa do alto, o
+ * texto explicativo ao lado do gráfico e a "Note:" ou a "Source:" embaixo. O motor trata painel com duas linhas de texto dentro como
+ * **fundo** e o descarta (`isPanel`), e o gráfico some; a tabela que não é uma grade pura também. Aqui o painel é trocado pelo retângulo
+ * do que é figura: abaixo da legenda, à direita do texto explicativo e acima da nota. A legenda, o texto e a nota seguem como texto.
+ */
+function reshapePanels(page: PageModel): PageModel {
+  const captions = page.lines.filter(isCaption);
+  if (captions.length === 0) return page;
+  const replaced = new Map<Graphic, Graphic>();
+  const dropped = new Set<TextLine>();
+  for (const panel of page.graphics) {
+    if (panel.kind !== "drawing" || panel.y1 - panel.y0 < 60 || panel.x1 - panel.x0 < 200) continue;
+    const caption = captions.find((line) => line.y0 >= panel.y0 - 1 && line.y0 <= panel.y0 + 20 && line.x0 >= panel.x0 - 1 && line.x0 <= panel.x0 + 60);
+    if (!caption) continue;
+    const inside = page.lines.filter((line) => line.y0 >= panel.y0 - 1 && line.y1 <= panel.y1 + 1 && line.x0 >= panel.x0 - 1 && line.x1 <= panel.x1 + 1);
+    // A faixa do alto: a legenda pode ter duas linhas.
+    const header = inside.filter((line) => line.y0 < caption.y0 + 26 && sizeOf(line) <= 10 && line.x0 < panel.x0 + 200);
+    const top = Math.max(caption.y1, ...header.map((line) => line.y1)) + 1;
+    // A nota de baixo ("Note:", "Source:", "Notes:") e tudo o que vem depois dela.
+    const notes = inside.filter((line) => line.y0 > top + 20 && /^(?:Notes?|Source|Sources)\b[:.]?/.test(text(line)));
+    const bottom = notes.length > 0 ? Math.min(...notes.map((line) => line.y0)) - 1 : panel.y1;
+    // O texto explicativo à esquerda do gráfico: linhas de prosa do mesmo lado, que acabam antes do meio do painel.
+    const mid = (panel.x0 + panel.x1) / 2;
+    const side = inside.filter((line) => line.y0 > top && line.y1 < bottom + 1 && line.text.trim().length > 16 && line.x1 < mid + 40 && line.x0 < panel.x0 + 40 && !/^\d/.test(text(line)));
+    const left = side.length >= 2 ? Math.max(...side.map((line) => line.x1)) + 6 : panel.x0;
+    if (bottom - top < 30) continue;
+    replaced.set(panel, { ...panel, x0: left, y0: top, y1: bottom });
+    // A tabela que o motor não lê como grade (cabeçalho que atravessa colunas, linha de total) é o painel descartado: o texto de dentro sai
+    // da leitura e o recorte da tabela vai como figura, em vez de a tabela sumir.
+    if (/^TABLE/.test(text(caption))) {
+      const cells = inside.filter((line) => line.y0 >= top && line.y1 <= bottom + 1);
+      if (cells.length > 0 && tableRows(cells) === null) for (const line of cells) dropped.add(line);
+    }
+  }
+  if (replaced.size === 0) return page;
+  return { ...page, lines: page.lines.filter((line) => !dropped.has(line)), graphics: page.graphics.map((graphic) => replaced.get(graphic) ?? graphic) };
+}
+
+/**
+ * O gráfico anotado ("Pr(Commuting time ≤ 20) = 0.78" dentro dele) tem duas linhas de texto dentro do desenho, e o motor o toma por
+ * painel de fundo e o descarta. O texto de dentro do gráfico — os rótulos dos eixos, as anotações e o subtítulo "(a) …" logo abaixo — é
+ * parte da imagem: sai da leitura do texto, e o recorte da figura o leva. A prosa de verdade (frase longa) e a legenda ficam.
+ */
+function withoutChartText(page: PageModel): PageModel {
+  const figureCaptions = page.lines.filter((line) => isCaption(line) && /^FIGURE/.test(text(line)));
+  if (figureCaptions.length === 0) return page;
+  const charts = page.graphics.filter(
+    (graphic) =>
+      graphic.kind === "drawing" &&
+      graphic.y1 - graphic.y0 >= 60 &&
+      graphic.x1 - graphic.x0 >= 100 &&
+      graphic.x1 - graphic.x0 < 560 &&
+      figureCaptions.some((caption) => caption.y0 < graphic.y0 + 4 && graphic.y0 - caption.y1 < 260),
+  );
+  if (charts.length === 0) return page;
+  const inChart = (line: TextLine): boolean => {
+    const midX = (line.x0 + line.x1) / 2;
+    const midY = (line.y0 + line.y1) / 2;
+    return charts.some((chart) => midX > chart.x0 - 34 && midX < chart.x1 + 6 && midY > chart.y0 - 4 && midY < chart.y1 + 30);
+  };
+  const keep = (line: TextLine): boolean => !inChart(line) || line.text.trim().length > 70 || /^(?:FIGURE|TABLE)\s+\d/.test(text(line)) || isTimesBodyProse(line);
+  return { ...page, lines: page.lines.filter(keep) };
+}
+
+/** Prosa em TimesTen (o corpo do livro) não é rótulo de gráfico: o gráfico usa Bembo e MundoSans. */
+const isTimesBodyProse = (line: TextLine): boolean => /^TimesTenLTStd/.test(fam(line)) && line.text.trim().length > 40;
+
 function prepare(pages: readonly PageModel[]): PageModel[] {
   const clean = withoutLines(pages, (line, page) => {
     // O cabeçalho corrido (nº da página, "CHAPTER N título") e o número da página no pé.
@@ -78,7 +149,7 @@ function prepare(pages: readonly PageModel[]): PageModel[] {
     }
     return false;
   });
-  return [...clean];
+  return clean.map((page) => withoutChartText(reshapePanels(page)));
 }
 
 
@@ -102,7 +173,11 @@ function riskOf(lines: readonly TextLine[], body: number): string[] {
         const a = small[i]!;
         const b = small[j]!;
         const overlap = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
-        if (overlap > 0.4 * Math.min(a.x1 - a.x0, b.x1 - b.x0) && Math.abs(a.baseline - b.baseline) >= 0.3 * body && !reasons.includes("stacked fraction or limits")) reasons.push("stacked fraction or limits");
+        if (overlap > 0.4 * Math.min(a.x1 - a.x0, b.x1 - b.x0) && Math.abs(a.baseline - b.baseline) >= 0.3 * body && !reasons.includes("stacked fraction or limits")) {
+          // O expoente e o índice da mesma letra ("σ²_X") também ficam um sobre o outro, mas colados à letra; a fração vem depois de "=", "(", "+", "−".
+          const left = line.spans.filter((span) => span.text.trim() !== "" && span.size >= 0.82 * body && span.x1 <= Math.min(a.x0, b.x0) + 1.5 && Math.min(a.x0, b.x0) - span.x1 < 0.8 * body).sort((p, q) => q.x1 - p.x1)[0];
+          if (!left || !/[\p{L}\d)]$/u.test(left.text.trim())) reasons.push("stacked fraction or limits");
+        }
       }
       if (/^[o°]$/.test(small[i]!.text.trim()) && !reasons.includes("degree sign")) reasons.push("degree sign");
     }
@@ -206,9 +281,11 @@ function classify(context: WalkContext): AnchorMatch | null {
 
   // A seção "N.M": o número em 21 pt e o título em 16 pt, na mesma linha ("1.1 Economic Questions We Examine") ou em duas.
   if (isMspPlain(line) && Math.abs(size - 21) < 1.2) {
-    const joined = /^(\d{1,2}\.\d{1,2})\s+(\S.*)$/.exec(body);
-    if (joined || SECTION_NUMBER.test(body)) {
-      const number = joined ? joined[1]! : body;
+    // A seção opcional vem marcada com asterisco ("*5.5").
+    const plain = body.replace(/^\*\s*/, "");
+    const joined = /^(\d{1,2}\.\d{1,2})\s+(\S.*)$/.exec(plain);
+    if (joined || SECTION_NUMBER.test(plain)) {
+      const number = joined ? joined[1]! : plain;
       const titleLines: string[] = joined ? [joined[2]!] : [];
       let lines = 1;
       for (let offset = 1; offset <= 3; offset++) {
@@ -318,7 +395,7 @@ function classify(context: WalkContext): AnchorMatch | null {
           seen.add(number);
           return {
             kind: "QUESTION",
-            label: lead.text.trim(),
+            label: lead.text.trim().replace(/\.$/, ""),
             number: String(number),
             title: null,
             extent: "until-boundary",
@@ -368,7 +445,7 @@ function classify(context: WalkContext): AnchorMatch | null {
   }
 
   // A legenda de figura e de tabela abre o próprio trecho, para o texto do gráfico não grudar no parágrafo vizinho.
-  if (isMspBold(line) && /^(?:FIGURE|TABLE)\s+\d/.test(body) && !insideBox(context)) {
+  if (isCaption(line) && !insideBox(context)) {
     return {
       kind: "CONTENT",
       label: null,
@@ -458,7 +535,7 @@ export const bookStockWatsonV1: CaptureProfile = {
       if (draft.needsMath || draft.latex === null) return draft;
       let latex = draft.latex;
       // O número do exercício, sem o ponto final ("2.13 X"), não é conta: o rótulo fica fora da fórmula.
-      if (draft.kind === "QUESTION") latex = latex.replace(/^\$(E?\d{1,2}\.\d{1,2})\s+/, "$1 $");
+      if (draft.kind === "QUESTION") latex = latex.replace(/^\$(E?\d{1,2}\.\d{1,2}\.?)\s+/, "$1 $");
       if (draft.kind === "NOTE" && draft.metadata["keyConcept"] !== undefined) latex = `\\textbf{Key Concept ${String(draft.metadata["keyConcept"])}: ${escapeLatexText(draft.title ?? "")}}\n${latex}`;
       return latex === draft.latex ? draft : { ...draft, latex };
     });
