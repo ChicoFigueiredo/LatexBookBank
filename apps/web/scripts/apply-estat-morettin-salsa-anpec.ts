@@ -79,6 +79,14 @@ const BOOKS: Readonly<Record<string, Book>> = {
     answers: { profile: "book-anpec-estatistica-5ed-respostas-v1", pages: [1, 318] },
     label: "Questões ANPEC: Estatística 2006-2015 (5ª ed.)",
   },
+  // Questões ANPEC: MacroEconomia (2ª ed., 2012, Elsevier, 440 páginas, 482 x 680 pt): a diagramação da 2ª ed. de Estatística, com a conta em
+  // texto de fontes sem Unicode (`anpec-macro-symbols.ts`) e os gráficos como figura. O Gabarito e o Material complementar vêm depois do texto.
+  anpecmacro: {
+    publicationId: "741cdf3a-ea22-4210-b8f1-135b7548379d",
+    profile: "book-anpec-macro-v1",
+    answers: { profile: "book-anpec-macro-respostas-v1", pages: [1, 440] },
+    label: "Questões ANPEC: MacroEconomia",
+  },
 };
 
 // ─── Argumentos ─────────────────────────────────────────────────────────────
@@ -98,7 +106,7 @@ const COUNT_ONLY = flag("contar");
 /** `--tolerar-faltas`: sem `--ia`, a leitura que o cache não tem deixa o item sem leitura (como o erro da IA deixa), em vez de parar a varredura. */
 const TOLERATE_MISSING = flag("tolerar-faltas");
 const APPLY = flag("aplicar");
-const CACHE_DIR = option("cache") ?? (BOOK === "anpec5" ? "/mnt/bak/LatexBookBank/ensaios/anpec-estatistica5-cache" : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
+const CACHE_DIR = option("cache") ?? (BOOK === "anpec5" ? "/mnt/bak/LatexBookBank/ensaios/anpec-estatistica5-cache" : BOOK === "anpecmacro" ? "/mnt/bak/LatexBookBank/ensaios/anpec-macro-cache" : "/mnt/bak/LatexBookBank/ensaios/estatistica-cache");
 const OUT = option("saida");
 const ANSWERS = flag("respostas");
 const NO_VISION = flag("sem-visao");
