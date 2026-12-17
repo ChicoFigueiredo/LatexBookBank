@@ -21,7 +21,8 @@ import { UNREADABLE_SYMBOL, type SpanTextDecoder } from "../symbol-fonts";
  * | `MathematicalPiLTStd` | Unicode de verdade + glifos nomeados   | ∆ Φ ∞ ∼ ≅ ≃ valem; o glifo H20841 é a barra "\|"     |
  * | `MathematicalPiLTStd-1/-4` | símbolos de célula de tabela      | # ≤, 5 =                                            |
  *
- * Fica de fora, de propósito: o chapéu (`PearsonMATHPRO03`, um "n" depois da letra), o somatório e o conjunto
+ * O chapéu estreito (`PearsonMATHPRO03`, um "n" depois da letra) vira o acento combinante U+0302, que o `renderEstat` põe sobre a letra
+ * (`\\hat{Y}`). Fica de fora, de propósito: o chapéu largo ("N"), o somatório e o conjunto
  * (`PearsonMATHPRO07`), os delimitadores altos (`PearsonMATHPRO17`, `MathematicalPiLTStd` em código de controle) e tudo
  * que a medida não esclareceu.
  */
@@ -62,6 +63,9 @@ export const decodeStockWatsonText: SpanTextDecoder = (fontName, text) => {
       return map(text, DOTS);
     case "PearsonMATHPRO11":
       return map(text, DASHES);
+    case "PearsonMATHPRO03":
+      // O chapéu estreito (β̂, Ŷ): um "n" depois da letra. O "N" é o chapéu largo sobre um nome inteiro (TestScore): fica ilegível.
+      return map(text, { n: "\u0302" });
     case "MathematicalPiLTStd": {
       let out = "";
       for (const char of text) {

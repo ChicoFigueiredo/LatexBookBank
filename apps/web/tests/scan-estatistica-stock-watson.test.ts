@@ -98,7 +98,8 @@ describe("o decodificador das fontes PearsonMATHPRO", () => {
     expect(decodeStockWatsonText("PearsonMATHPRO18", "12")).toBe("()");
     expect(decodeStockWatsonText("PearsonMATHPRO02", "…")).toBe("≤");
     expect(decodeStockWatsonText("PearsonMATHPRO01", "m")).toBe("μ");
-    expect(decodeStockWatsonText("PearsonMATHPRO03", "n")).toBe(UNREADABLE_SYMBOL);
+    expect(decodeStockWatsonText("PearsonMATHPRO03", "n")).toBe("\u0302");
+    expect(decodeStockWatsonText("PearsonMATHPRO03", "N")).toBe(UNREADABLE_SYMBOL);
     expect(decodeStockWatsonText("TimesTenLTStd-Roman", "abc")).toBeNull();
   });
 });
