@@ -389,9 +389,51 @@ O render de uma questão com gabarito e resolução, em contraste com a saída d
 ## Agente e histórico
 
 **Agente**:
-O assistente de IA do painel lateral. Só age sobre o contexto que a pessoa colocou lá, e só
-propõe: nada muda sem aprovação.
-_Avoid_: assistente, copiloto, IA (genérico)
+O assistente de IA do painel lateral. Age sobre o contexto que a pessoa colocou lá e, quando
+pesquisa, sobre o que a biblioteca alcança; e só propõe: nada muda sem aprovação.
+_Avoid_: assistente, copiloto, IA (genérico), pesquisador (a pesquisa é uma habilidade dele, não
+outro personagem)
+
+**Pesquisa na biblioteca**:
+Perguntar ao agente sobre o conteúdo de uma biblioteca e receber uma resposta escrita só com o
+que ela contém, cada afirmação citando o trecho de onde veio, ou "não achei" quando ela não
+cobre. Vê o mesmo que a estante: os livros de origem, os compartilhados com ela e os das
+bibliotecas que inclui. Também chega pelo servidor MCP.
+_Avoid_: busca (é a procura por palavra na árvore e na lista de questões), RAG, chat
+
+**Índice da biblioteca**:
+O que a pesquisa na biblioteca consulta: todo o conteúdo que a biblioteca alcança, partido em
+trechos, cada um com o tipo (teoria, exemplo, item de teoria, enunciado, resolução, resposta) e o
+lugar de onde veio (livro, nó, página). Acompanha as revisões: o trecho de uma questão corrigida é
+o texto corrigido. É derivado do acervo: pode ser apagado e refeito, não entra no backup do acervo
+nem no `.lbb` (o destino refaz o seu).
+_Avoid_: base vetorial, embeddings (são como ele é feito, não o que ele é)
+
+**Citação**:
+A marca, numa resposta da pesquisa, que leva ao trecho que a sustenta: o nó no app e a imagem
+daquele pedaço da página do livro.
+_Avoid_: fonte, referência, nota
+
+**Material de estudo**:
+O que o agente gera de um assunto, de um capítulo ou de uma biblioteca inteira, só com o que a
+biblioteca contém e com citações: **guia de estudo** (conceitos, fórmulas-chave e questões do
+acervo para praticar), **perguntas frequentes**, **mapa mental** (os conceitos e como se ligam,
+levando aos nós) e **resumo em áudio** (narração em português para ouvir). Fica guardado na
+biblioteca, com a data e as citações; quando um trecho citado é revisado, ganha o selo **fontes
+mudaram** e pode ser gerado de novo.
+_Avoid_: resumo (sozinho), notebook, relatório
+
+**Instruções da biblioteca**:
+O texto que o dono escreve para orientar a pesquisa numa biblioteca — como tratar as questões
+dela, que notação usar, que sinônimos do assunto valem ("restrição orçamentária" = "reta de
+orçamento"). É o que faz a pesquisa na ANPEC diferente da pesquisa no Cálculo.
+_Avoid_: prompt, persona, configuração do pesquisador
+
+**Pergunta-ouro**:
+Uma pergunta real sobre uma biblioteca, aprovada pelo dono, com os trechos que a resposta deve
+citar (ou com "não achei", quando a biblioteca não cobre). O conjunto delas é a régua da
+pesquisa: toda troca de modelo ou de índice passa por ela.
+_Avoid_: teste, benchmark, exemplo
 
 **Modo do agente**:
 O que o agente está fazendo: perguntar (ASK), revisar (REVIEW), corrigir LaTeX (FIX_LATEX),
