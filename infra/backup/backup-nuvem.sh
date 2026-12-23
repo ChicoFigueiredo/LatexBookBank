@@ -85,8 +85,16 @@ for d in $DESTINOS; do
       --copy-chunker-params 2>&1 | limpa | tail -n 2 || { log "Destino '$d': ERRO no init"; falhou=1; continue; }
   fi
   log "Destino '$d': restic copy"
-  if restic -r "$repo" copy --from-repo "$REPO_LOCAL" --from-password-file "$RESTIC_PASSWORD_FILE" \
-       --host lbb 2>&1 | limpa | tail -n 3; then
+  # O Drive devolve erro temporário (500, 403 de cota) no meio da primeira carga, que leva horas. O
+  # copy retoma do que já subiu, então insiste em vez de esperar o dia seguinte.
+  copiou=0
+  for tentativa in 1 2 3 4 5; do
+    if restic -r "$repo" copy --from-repo "$REPO_LOCAL" --from-password-file "$RESTIC_PASSWORD_FILE" \
+         --host lbb 2>&1 | limpa | tail -n 3; then copiou=1; break; fi
+    log "Destino '$d': a cópia caiu (tentativa $tentativa de 5)"
+    [ "$tentativa" = 5 ] || sleep $((tentativa * ${LBB_ESPERA_S:-120}))
+  done
+  if [ "$copiou" = 1 ]; then
     if [ "$prune" = 1 ]; then
       restic -r "$repo" forget --host lbb "${RETENCAO[@]}" --prune 2>&1 | limpa | tail -n 2 || true
     else
