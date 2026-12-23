@@ -1,6 +1,6 @@
 import type { CaptureProfile, DraftItem } from "../capture-profile";
 import type { PageModel } from "../page";
-import { AVILA_LAYOUT, coveredRegions, pageMap, regionOf, textInBox, type LayoutList } from "./avila-calculo-layout";
+import { AVILA_LAYOUT, coveredRegions, pageMap, regionOf, textInBox, type AvilaLayout, type LayoutList } from "./avila-calculo-layout";
 import { semanticPrompt } from "./semantic-prompt";
 
 /**
@@ -16,7 +16,7 @@ import { semanticPrompt } from "./semantic-prompt";
  * frente do enunciado ("N. <instrução> <enunciado>").
  */
 
-const CONTAINS: Readonly<Record<string, readonly string[]>> = {
+export const CONTAINS: Readonly<Record<string, readonly string[]>> = {
   ROOT: ["CHAPTER"],
   CHAPTER: ["EXERCISE_GROUP"],
   EXERCISE_GROUP: ["EXERCISE"],
@@ -138,21 +138,22 @@ function listItems(list: LayoutList, pages: ReadonlyMap<number, PageModel>, chap
   return out;
 }
 
-function buildItems(pages: readonly PageModel[]): DraftItem[] {
+/** Os itens da lista a partir de uma planta: serve aos volumes do Ávila (o vol. 3 usa a planta dele). */
+export function avilaItems(layout: AvilaLayout, pages: readonly PageModel[]): DraftItem[] {
   const byNumber = pageMap(pages);
   const chapters = new Set<number>();
   const items: DraftItem[] = [];
-  for (const chapter of AVILA_LAYOUT.chapters) {
+  for (const chapter of layout.chapters) {
     const page = byNumber.get(chapter.page);
     if (page === undefined) continue;
     chapters.add(chapter.n);
     items.push(chapterItem(chapter, page));
   }
-  for (const list of AVILA_LAYOUT.lists) items.push(...listItems(list, byNumber, chapters));
+  for (const list of layout.lists) items.push(...listItems(list, byNumber, chapters));
   return items;
 }
 
-const abertura = (page: PageModel, list: LayoutList): boolean =>
+export const avilaAbertura = (page: PageModel, list: LayoutList): boolean =>
   page.pageNumber === list.heading.page && page.lines.some((line) => /^Exerc[ií]cios\.?$/.test(line.text.trim()) && Math.abs(line.y0 - list.heading.y) <= 16);
 
 export const bookAvilaCalculoV1: CaptureProfile = {
@@ -167,7 +168,7 @@ export const bookAvilaCalculoV1: CaptureProfile = {
   settings: { defaultQuestionType: "DISCURSIVE", emitContent: false, autoAcceptThreshold: 0.8 },
 
   score(sample) {
-    const found = sample.filter((page) => AVILA_LAYOUT.lists.some((list) => abertura(page, list))).length;
+    const found = sample.filter((page) => AVILA_LAYOUT.lists.some((list) => avilaAbertura(page, list))).length;
     const title = sample.some((page) => page.pageNumber <= 3 && page.lines.some((line) => /Geraldo\s+[ÁA]vila/i.test(line.text)));
     const score = found > 0 ? Math.min(1, 0.5 + 0.25 * found) : title ? 0.4 : 0;
     return { score, evidence: `${found} aberturas de lista "Exercícios" na planta${title ? ", o título de Geraldo Ávila" : ""} em ${Math.max(1, sample.length)} páginas` };
@@ -175,7 +176,7 @@ export const bookAvilaCalculoV1: CaptureProfile = {
 
   classifyLine: () => null,
   canContain: (parent, child) => (CONTAINS[parent ?? "ROOT"] ?? []).includes(child),
-  buildItems,
+  buildItems: (pages) => avilaItems(AVILA_LAYOUT, pages),
 
   buildSemanticPrompt: (input) => semanticPrompt(input, 'O documento é o Cálculo vol. 1 de Geraldo Ávila: capítulos, listas "Exercícios" por seção ("4.2") com os exercícios numerados dentro da seção.'),
 };

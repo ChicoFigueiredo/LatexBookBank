@@ -68,6 +68,8 @@ describe("registro de perfis", () => {
       "book-anton-alglin-v1@1",
       "book-avila-calculo-respostas-v1@1",
       "book-avila-calculo-v1@1",
+      "book-avila-calculo3-respostas-v1@1",
+      "book-avila-calculo3-v1@1",
       "book-baldor-algebra-respuestas-v1@1",
       "book-baldor-algebra-v1@1",
       "book-baldor-aritmetica-v1@3",

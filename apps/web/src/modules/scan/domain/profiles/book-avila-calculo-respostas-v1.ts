@@ -1,6 +1,6 @@
 import type { CaptureProfile, DraftItem } from "../capture-profile";
 import type { PageModel } from "../page";
-import { AVILA_LAYOUT, coveredRegions, pageMap, regionOf, textInBox } from "./avila-calculo-layout";
+import { AVILA_LAYOUT, coveredRegions, pageMap, regionOf, textInBox, type AvilaLayout } from "./avila-calculo-layout";
 import { semanticPrompt } from "./semantic-prompt";
 
 /**
@@ -13,10 +13,10 @@ import { semanticPrompt } from "./semantic-prompt";
  * resposta que o livro imprime: o que não está no bloco não se deduz.
  */
 
-function buildItems(pages: readonly PageModel[]): DraftItem[] {
+export function avilaAnswerItems(layout: AvilaLayout, pages: readonly PageModel[]): DraftItem[] {
   const byNumber = pageMap(pages);
   const items: DraftItem[] = [];
-  for (const block of AVILA_LAYOUT.answers) {
+  for (const block of layout.answers) {
     const regions = coveredRegions(block.regions, byNumber);
     if (regions === null || regions.length === 0) continue;
     items.push({
@@ -63,7 +63,7 @@ export const bookAvilaCalculoRespostasV1: CaptureProfile = {
 
   classifyLine: () => null,
   canContain: (parent, child) => parent === null && child === "ANSWER",
-  buildItems,
+  buildItems: (pages) => avilaAnswerItems(AVILA_LAYOUT, pages),
 
   buildSemanticPrompt: (input) => semanticPrompt(input, 'O documento são as "Respostas, sugestões e soluções" do Cálculo vol. 1 de Ávila: um bloco ANSWER por seção, repartido depois por número do exercício.'),
 };

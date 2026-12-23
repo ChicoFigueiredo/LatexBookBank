@@ -49,6 +49,8 @@ import { bookHallidayFundamentosRespostasV1 } from "./book-halliday-fundamentos-
 import { bookHadleyLinearAlgebraV1 } from "./book-hadley-linear-algebra-v1";
 import { bookAvilaCalculoV1 } from "./book-avila-calculo-v1";
 import { bookAvilaCalculoRespostasV1 } from "./book-avila-calculo-respostas-v1";
+import { bookAvilaCalculo3V1 } from "./book-avila-calculo3-v1";
+import { bookAvilaCalculo3RespostasV1 } from "./book-avila-calculo3-respostas-v1";
 import { bookSimonBlumeV1 } from "./book-simon-blume-v1";
 import { bookSimonBlumeRespostasV1 } from "./book-simon-blume-respostas-v1";
 import { bookStrangRespostasV1 } from "./book-strang-respostas-v1";
@@ -183,6 +185,8 @@ registerCaptureProfile(bookSimonBlumeV1);
 registerCaptureProfile(bookHadleyLinearAlgebraV1);
 registerCaptureProfile(bookAvilaCalculoV1);
 registerCaptureProfile(bookAvilaCalculoRespostasV1);
+registerCaptureProfile(bookAvilaCalculo3V1);
+registerCaptureProfile(bookAvilaCalculo3RespostasV1);
 registerCaptureProfile(bookSimonBlumeRespostasV1);
 registerCaptureProfile(bookStrangRespostasV1);
 registerCaptureProfile(bookHallidayFundamentosV1);
