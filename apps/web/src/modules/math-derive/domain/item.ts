@@ -142,8 +142,19 @@ export function buildItems(rows: readonly TreeRow[], options: { readonly onlyCha
     return chain;
   };
 
+  /**
+   * Trecho que começa no meio de um capítulo: o grupo de exercícios solto antes do primeiro `CHAPTER`,
+   * rotulado com o número do capítulo anterior a ele, é o fim desse capítulo.
+   */
+  const firstChapter = chapterNumber(roots.find((row) => row.kind === "CHAPTER")?.originalLabel ?? null);
+  const isChapterTail = (row: TreeRow): boolean =>
+    row.parentId === null && row.kind === "QUESTION_GROUP" && firstChapter !== null && chapter === null &&
+    chapterNumber(row.originalLabel) === firstChapter - 1;
+
   const visit = (row: TreeRow): void => {
-    if (row.kind === "CHAPTER") {
+    if (isChapterTail(row)) {
+      chapter = chapterNumber(row.originalLabel);
+    } else if (row.kind === "CHAPTER") {
       chapter = chapterNumber(row.originalLabel);
       sectionCount = 0;
       sectionId = null;
@@ -166,17 +177,21 @@ export function buildItems(rows: readonly TreeRow[], options: { readonly onlyCha
         ...(row.title ? { titulo: row.title } : {}),
         latex: row.bodyLatex,
       });
-    } else if (chapter !== null && sectionId !== null && row.kind === "QUESTION" && row.question) {
+    } else if (chapter !== null && row.kind === "QUESTION" && row.question) {
+      // Livro sem seções (os exercícios vêm direto no capítulo): a seção é a `s00`, e a alínea
+      // impressa como "(a)" entra no id sem os parênteses.
+      const section = sectionId ?? `cap${pad2(chapter)}-s00`;
+      const letter = (r: TreeRow): string => (sectionId === null ? label(r).replace(/^\(/, "") : label(r));
       const question = row.question;
       const chain = ancestorsOf(row);
       if (chain.length > 0) {
-        const num = chain.map(label).join("");
+        const num = chain.map(letter).join("");
         const general = chain.map((p) => p.question?.statementLatex ?? "").filter(Boolean).join("\n\n");
         const generalAnswer = chain.map((p) => p.question?.answerLatex ?? "").filter(Boolean).join("\n\n");
         push(row, {
-          id: `${sectionId}.e${num}${label(row)}`,
+          id: `${section}.e${num}${letter(row)}`,
           tipo: "exercicio",
-          rotulo: `Exercício ${num}${label(row)}`,
+          rotulo: sectionId === null ? `Exercício ${num}(${letter(row)})` : `Exercício ${num}${label(row)}`,
           enunciado_geral: general,
           resposta_geral: generalAnswer,
           latex: question.statementLatex,
@@ -184,9 +199,9 @@ export function buildItems(rows: readonly TreeRow[], options: { readonly onlyCha
         });
       } else if (!hasChildren(row)) {
         push(row, {
-          id: `${sectionId}.e${label(row)}`,
+          id: `${section}.e${letter(row)}`,
           tipo: "exercicio",
-          rotulo: `Exercício ${label(row)}`,
+          rotulo: `Exercício ${letter(row)}`,
           latex: question.statementLatex,
           resposta: question.answerLatex || question.solutionLatex || question.correctOptions.join("; "),
         });
