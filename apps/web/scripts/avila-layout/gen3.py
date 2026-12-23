@@ -92,17 +92,18 @@ def tight(n, x0, y0, x1, y1):
     return [round(x0 + xs.min() / SC - 2, 1), round(y0 + ys.min() / SC - 2, 1), round(x0 + (xs.max() + 1) / SC + 2, 1), round(y0 + (ys.max() + 1) / SC + 2, 1)]
 
 def cut(n, above, baseline):
-    """o meio do maior vão sem tinta entre a linha de base de cima e esta (integrais e frações passam do tamanho da fonte)"""
+    """o meio do último vão sem tinta antes da linha de base (o maior pode estar DENTRO do exercício de cima, antes de uma fórmula em destaque);
+    sem vão de 6 px ou mais, o maior"""
     a, b = above + 2, baseline - 6
     if b <= a: return None
     blank = ~ink(n)[int(a * SC):int(b * SC), int(LEFT * SC):int(RIGHT * SC)].any(axis=1)
-    best, start = (0, None), None
+    runs, start = [], None
     for i, v in enumerate(list(blank) + [False]):
         if v and start is None: start = i
-        elif not v and start is not None:
-            if i - start >= best[0]: best = (i - start, (start + i) / 2)
-            start = None
-    return None if best[1] is None else a + best[1] / SC
+        elif not v and start is not None: runs.append((i - start, (start + i) / 2)); start = None
+    if not runs: return None
+    wide = [r for r in runs if r[0] >= 6]
+    return a + (wide[-1] if wide else max(runs))[1] / SC
 
 lists, answers, faults = [], [], []
 for z in zones:
@@ -119,7 +120,8 @@ for z in zones:
             group = [l]; j = k + 1
             while j < len(body):
                 m = body[j]
-                if m['page'] == group[-1]['page'] and 0 < m['y'] - group[-1]['y'] <= 14 and m['x0'] < 42 and not NUM.match(m['w'][0]['t'].split()[0]) and not re.search(r'[.:]$', group[-1]['t']): group.append(m); j += 1
+                if m['page'] == group[-1]['page'] and abs(m['y'] - group[-1]['y']) <= 10 and m['x0'] >= 100 and len(m['t']) <= 3: j += 1; continue  # índice de integral na instrução
+                if m['page'] == group[-1]['page'] and 0 < m['y'] - group[-1]['y'] <= 18 and m['x0'] < 42 and not NUM.match(m['w'][0]['t'].split()[0]) and not re.search(r'[.:]$', group[-1]['t']): group.append(m); j += 1
                 else: break
             text = ' '.join(g['t'] for g in group)
             rg = RANGE.search(text.replace('&', '8'))
@@ -184,7 +186,7 @@ for z in zones:
         return y if y is not None else min(d['top'] for d in row) - 3
     for ri, row in enumerate(rows):
         for ci, c in enumerate(row):
-            x0 = c['x'] - 3
+            x0 = c['x'] - (9 if c['forced'] and ci == 0 else 3)
             x1 = row[ci + 1]['x'] - 4 if ci + 1 < len(row) else RIGHT
             top = row_top(ri)
             nxt = rows[ri + 1][0] if ri + 1 < len(rows) else None
