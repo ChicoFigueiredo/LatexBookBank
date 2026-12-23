@@ -89,7 +89,10 @@ for (const fix of Corrections.parse(JSON.parse(readFileSync(file, "utf8")))) {
   const text = (fix.campo === "bodyLatex" ? node.bodyLatex : current?.[fix.campo]) ?? "";
   const fills = fix.de === "" && fix.para !== "" && text.trim() === "";
   const times = fix.de === "" ? Number(fills) : text.split(fix.de).length - 1;
-  if (times === 0 && fix.para !== "" && text.includes(fix.para)) {
+  // Quando `para` só estende `de`, o `de` continua no texto depois da correção: sem esta conta, rodar de novo
+  // repetiria o acréscimo.
+  const extendsText = fix.de !== "" && fix.para.includes(fix.de);
+  if ((times === 0 || extendsText) && fix.para !== "" && text.includes(fix.para)) {
     console.log(`já feita  ${fix.node} ${fix.campo}`);
     continue;
   }
