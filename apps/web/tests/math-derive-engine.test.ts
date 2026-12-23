@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import type { ConferCalcCell } from "@modules/math-derive/domain/engine";
-import { WasmEngine } from "@modules/math-derive/infrastructure/wasm-engine";
+import { readableLatex, WasmEngine } from "@modules/math-derive/infrastructure/wasm-engine";
 import { nodeWasmCall, nodeWasmEngine } from "@modules/math-derive/infrastructure/wasm-node-engine";
 import { WasmNotebookEngine } from "@modules/math-derive/infrastructure/wasm-notebook-engine";
 
@@ -66,6 +66,24 @@ describe("o motor wasm do Math Derive", () => {
     expect([...results.values()].map((r) => [r.chave, r.paridade])).toEqual(
       ["a#1", "b#1", "c#1", "d#1", "e#1"].map((chave) => [chave, true]),
     );
+  });
+
+  it("negrito, índice em texto, sistema em cases e unidade composta também têm paridade", async () => {
+    const pairs: readonly (readonly [string, string])[] = [
+      ["2·A", String.raw`2 \cdot \mathbf{A}`],
+      ["x_B + 1", String.raw`x_{\mathrm{B}} + 1`],
+      ["resolver({x + y = 3; x - y = 1}; x; y)", String.raw`\text{resolver}(\begin{cases} x + y &= 3 \\ x - y &= 1 \end{cases}; x; y)`],
+      ["9 m/s · 2", String.raw`9\,\mathrm{m/s} \cdot 2`],
+      ["3 Ω·m", String.raw`3\,\mathrm{\Omega \cdot m}`],
+    ];
+    const cells = pairs.map(([fonte, latex], index) => cell(`q.e${index}#1`, fonte, latex, null));
+    const results = await engine.confer("paridade", "pt-BR-escolar", cells);
+    expect(cells.map((cell) => results.get(cell.chave)?.paridade)).toEqual(pairs.map(() => true));
+  });
+
+  it("a função por partes em cases vai ao motor como está", () => {
+    const latex = String.raw`F(x) := \begin{cases} 0 & x < 0 \\ 1 & 2 \le x \end{cases}`;
+    expect(readableLatex(latex)).toBe(latex);
   });
 
   it("o notebook lê o decimal sem comando como a conferência", async () => {
