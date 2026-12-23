@@ -4,8 +4,8 @@ import type { Expected } from "./cell";
  * A porta do motor de cálculo (Math Derive) **e do veredito dele**. O LBB não compara a Saída com a
  * resposta do livro: pergunta à Conferência do próprio Math Derive (`math_notebook::rodada::conferir`,
  * issue #93 do Math Derive), que roda Unicode, LaTeX e o esperado em sessões separadas, decide o
- * veredito e confere a paridade. Hoje o transporte é o programa `rodada_livro --conferir`; quando o
- * pacote `@chicofigueiredo/math-derive-wasm` exportar `conferirCelulas` (#96), troca-se só o adaptador.
+ * veredito e confere a paridade. O motor é o pacote `@chicofigueiredo/math-derive-wasm`
+ * (`conferirCelulas` e `rodarCelulas`), o mesmo no lote e no navegador (ADR 0027).
  */
 
 export type Verdict = "ok" | "falhou" | "sem_gabarito" | "gabarito_suspeito" | "figura";
@@ -70,6 +70,29 @@ export interface EngineSession {
   readonly area?: string;
 }
 
+/** Uma célula a rodar (`rodarCelulas`): sem gabarito e sem veredito. */
+export type RunCell =
+  | { readonly tipo: "texto"; readonly fonte: string }
+  | { readonly tipo: "calculo"; readonly chave: string; readonly fonte: string };
+
+/** A Saída de uma Célula de Cálculo rodada (formato 4.2 do Math Derive). */
+export interface RunLine {
+  readonly chave: string;
+  readonly fonte: string;
+  readonly estado: string;
+  readonly natural: string | null;
+  readonly latex: string | null;
+  readonly selo: string | null;
+  readonly erro: string | null;
+  readonly notas: readonly string[];
+}
+
+/** As linhas e o notebook `.ipynb`, como texto. */
+export interface RunOutcome {
+  readonly linhas: readonly RunLine[];
+  readonly ipynb: string;
+}
+
 export interface MathEngine {
   /** Identifica o motor, para saber se um veredito foi dado por um motor velho. */
   version(): Promise<string>;
@@ -83,4 +106,6 @@ export interface MathEngine {
     cells: readonly ConferCell[],
     session?: EngineSession,
   ): Promise<ReadonlyMap<string, EngineResult>>;
+  /** Só roda as células, numa sessão nova, sem comparar com resposta nenhuma. */
+  run(title: string, profile: EngineProfile, cells: readonly RunCell[], session?: EngineSession): Promise<RunOutcome>;
 }

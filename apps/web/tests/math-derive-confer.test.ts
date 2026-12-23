@@ -75,6 +75,10 @@ describe("os lotes da IA", () => {
 
 /** Um motor de mentira: soma de inteiros, `<`, e o veredito pela igualdade do texto com o esperado. */
 class FakeEngine implements MathEngine {
+  async run(): Promise<never> {
+    throw new Error("a Conferência não roda célula sem gabarito");
+  }
+
   readonly runs: ConferCell[][] = [];
   profiles: string[] = [];
   sessions: (EngineSession | undefined)[] = [];
