@@ -4,7 +4,7 @@ import { prisma } from "@infrastructure/database/sqlite/client";
 
 import { isCause, type Cause } from "../domain/cause";
 import type { Verdict } from "../domain/engine";
-import { chapterNumber } from "../domain/item";
+import { chapterName, chapterNumber, chapterNumbers } from "../domain/item";
 import type { AcervoCellSource } from "../domain/acervo";
 import type {
   AcervoStore,
@@ -196,14 +196,15 @@ export class PrismaAcervoStore implements AcervoStore {
     if (publication === null) return null;
     const chapters = await prisma.documentNode.findMany({
       where: { publicationId, kind: "CHAPTER", deletedAt: null },
-      select: { originalLabel: true, title: true },
+      select: { id: true, kind: true, originalLabel: true, title: true, sortKey: true },
     });
+    const numbers = chapterNumbers(chapters);
     const titles = new Map<number, string>();
     for (const chapter of chapters) {
-      const number = chapterNumber(chapter.originalLabel);
-      if (number === null) continue;
-      const label = (chapter.originalLabel ?? "").trim();
-      titles.set(number, `Cap. ${label}${chapter.title ? ` ${chapter.title.trim()}` : ""}`);
+      const number = numbers.get(chapter.id);
+      if (number === undefined) continue;
+      const own = chapterNumber(chapter.originalLabel) !== null;
+      titles.set(number, own ? chapterName(chapter).replace("Capítulo", "Cap.") : chapterName(chapter));
     }
     return { title: publication.title, chapterTitles: titles };
   }

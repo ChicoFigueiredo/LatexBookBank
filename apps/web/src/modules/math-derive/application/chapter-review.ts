@@ -1,5 +1,5 @@
 import { chapterSample } from "../domain/cause-proposal";
-import { buildItems, chapterNumber, type BuiltItem, type TreeRow } from "../domain/item";
+import { buildItems, chapterName, chapterNumbers, type BuiltItem, type TreeRow } from "../domain/item";
 import { profileOf } from "../domain/numeric-convention";
 import type { PanelCell } from "../domain/panel";
 import { chapterBoard, toDecide, type ChapterReviewData } from "../domain/chapter-review";
@@ -8,14 +8,16 @@ import { toPanelCell, type PanelDeps } from "./load-panel";
 /** A Revisão de fórmulas de um capítulo (ADR 0027): o placar, as divergências e a amostra. Só lê. */
 
 const chaptersOf = (rows: readonly TreeRow[], built: readonly BuiltItem[]) => {
-  const titles = new Map<number, string>();
-  for (const row of rows) {
-    const number = row.kind === "CHAPTER" ? chapterNumber(row.originalLabel) : null;
-    if (number !== null) titles.set(number, [row.originalLabel, row.title].filter(Boolean).join(" "));
-  }
+  const numbers = chapterNumbers(rows);
+  const titles = new Map(
+    rows.flatMap((row) => {
+      const number = numbers.get(row.id);
+      return number === undefined ? [] : [[number, chapterName(row)] as const];
+    }),
+  );
   return [...new Set(built.map((item) => item.chapter))]
     .sort((a, b) => a - b)
-    .map((number) => ({ number, title: titles.get(number) ?? String(number) }));
+    .map((number) => ({ number, title: titles.get(number) ?? `Capítulo ${number}` }));
 };
 
 /** `null`: o livro não existe. Capítulo que o livro não tem cai no primeiro. */

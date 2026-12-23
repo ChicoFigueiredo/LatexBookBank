@@ -150,7 +150,7 @@ describe("a tela do capítulo", () => {
       stored(3, { parity: false, level: null }),
     ]);
     const data = (await loadChapterReview(deps, "p", 1))!;
-    expect(data.chapters).toEqual([{ number: 1, title: "1 Limites" }]);
+    expect(data.chapters).toEqual([{ number: 1, title: "Capítulo 1 Limites" }]);
     expect(data.divergent).toEqual(["cap01-s01.e1#2", "cap01-s01.e1#3"]);
     expect(data.sample).toEqual(["cap01-s01.e1#1"]);
     expect(data.errata).toEqual([]);

@@ -301,7 +301,7 @@ export function ChapterReview({
         >
           {data.chapters.map((c) => (
             <option key={c.number} value={c.number}>
-              Capítulo {c.title}
+              {c.title}
             </option>
           ))}
         </Select>

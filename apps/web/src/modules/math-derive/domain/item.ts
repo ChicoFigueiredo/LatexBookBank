@@ -73,26 +73,51 @@ export interface TreeRow {
   } | null;
 }
 
-const ROMAN: Readonly<Record<string, number>> = {
-  I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10,
-  XI: 11, XII: 12, XIII: 13, XIV: 14, XV: 15, XVI: 16, XVII: 17, XVIII: 18, XIX: 19, XX: 20,
-};
+/** Comparação por bytes, a ordem do fractional index (D38). */
+const bySortKey = (a: Pick<TreeRow, "sortKey">, b: Pick<TreeRow, "sortKey">): number => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0);
 
-/** `I` → 1, `3` → 3; o que não é número (`APÊNDICE I`, `Apresentação`) não tem número de capítulo. */
+const TENS = ["", "X", "XX", "XXX", "XL", "L", "LX", "LXX", "LXXX", "XC"];
+const UNITS = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"];
+/** `I` a `XCIX`, sem o `L` sozinho, que como rótulo é letra. */
+const ROMAN: Readonly<Record<string, number>> = Object.fromEntries(
+  TENS.flatMap((tens, t) => UNITS.map((unit, u) => [tens + unit, t * 10 + u] as const)).filter(([text]) => text && text !== "L"),
+);
+
+/** `I` → 1, `3` → 3; o que não é número (`APÊNDICE I`, `C`, `Apresentação`) não tem número próprio. */
 export function chapterNumber(label: string | null): number | null {
   const text = (label ?? "").trim();
   if (/^\d+$/.test(text)) return Number(text);
   return ROMAN[text.toUpperCase()] ?? null;
 }
 
-const pad2 = (n: number): string => String(n).padStart(2, "0");
+/** O capítulo sem número próprio (apêndice, `C1`, questões de vestibulares) num livro numerado: 901, 902… */
+const FIRST_UNNUMBERED = 901;
 
-/** Comparação por bytes, a ordem do fractional index (D38). */
-const bySortKey = (a: TreeRow, b: TreeRow): number => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0);
+export type ChapterRow = Pick<TreeRow, "id" | "kind" | "originalLabel" | "sortKey">;
 
 /**
- * Os itens do livro na ordem da leitura. Os capítulos sem número (apêndice, apresentação) ficam de
- * fora, como no Math Derive. `onlyChapter` restringe a um capítulo (o número do livro: 1 = "I").
+ * O número de cada capítulo do livro. Quem não tem número próprio ganha um pela ordem: 901, 902… no livro
+ * numerado (a chave do que já existe não muda), e 1, 2… no livro em que nenhum tem (a prova da ANPEC).
+ */
+export function chapterNumbers(rows: readonly ChapterRow[]): ReadonlyMap<string, number> {
+  const chapters = rows.filter((row) => row.kind === "CHAPTER").sort(bySortKey);
+  let next = chapters.some((row) => chapterNumber(row.originalLabel) !== null) ? FIRST_UNNUMBERED : 1;
+  return new Map(chapters.map((row) => [row.id, chapterNumber(row.originalLabel) ?? next++]));
+}
+
+/** `Capítulo 3 Conjuntos`, `Apêndice B Matrizes`, `Macroeconomia`. */
+export function chapterName(row: Pick<TreeRow, "originalLabel" | "title">): string {
+  const label = (row.originalLabel ?? "").trim();
+  const prefix = chapterNumber(label) !== null ? "Capítulo" : /^[A-Z]$/i.test(label) ? "Apêndice" : "";
+  return [prefix, label, (row.title ?? "").trim()].filter(Boolean).join(" ") || "Capítulo sem nome";
+}
+
+const pad2 = (n: number): string => String(n).padStart(2, "0");
+
+
+/**
+ * Os itens do livro na ordem da leitura. `onlyChapter` restringe a um capítulo (o número do livro: 1 = "I";
+ * para o capítulo sem número, o de `chapterNumbers`).
  */
 export function buildItems(rows: readonly TreeRow[], options: { readonly onlyChapter?: number } = {}): BuiltItem[] {
   const children = new Map<string | null, TreeRow[]>();
@@ -147,6 +172,7 @@ export function buildItems(rows: readonly TreeRow[], options: { readonly onlyCha
    * Trecho que começa no meio de um capítulo: o grupo de exercícios solto antes do primeiro `CHAPTER`,
    * rotulado com o número do capítulo anterior a ele, é o fim desse capítulo.
    */
+  const numbers = chapterNumbers(rows);
   const firstChapter = chapterNumber(roots.find((row) => row.kind === "CHAPTER")?.originalLabel ?? null);
   const isChapterTail = (row: TreeRow): boolean =>
     row.parentId === null && row.kind === "QUESTION_GROUP" && firstChapter !== null && chapter === null &&
@@ -156,13 +182,13 @@ export function buildItems(rows: readonly TreeRow[], options: { readonly onlyCha
     if (isChapterTail(row)) {
       chapter = chapterNumber(row.originalLabel);
     } else if (row.kind === "CHAPTER") {
-      chapter = chapterNumber(row.originalLabel);
+      chapter = numbers.get(row.id) ?? null;
       sectionCount = 0;
       sectionId = null;
       unlabeledCount = 0;
       unlabeledExamples = 0;
       if (chapter !== null && row.bodyLatex.trim()) {
-        push(row, { id: `cap${pad2(chapter)}-s00.intro`, tipo: "teoria", rotulo: `Capítulo ${chapter}`, latex: row.bodyLatex });
+        push(row, { id: `cap${pad2(chapter)}-s00.intro`, tipo: "teoria", rotulo: chapterNumber(row.originalLabel) === null ? chapterName(row) : `Capítulo ${chapter}`, latex: row.bodyLatex });
       }
     } else if (chapter !== null && row.kind === "SECTION") {
       sectionCount += 1;

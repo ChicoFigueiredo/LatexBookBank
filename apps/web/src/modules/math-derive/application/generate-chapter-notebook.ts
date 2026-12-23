@@ -18,7 +18,7 @@ import {
   type PortraitIndex,
 } from "../domain/chapter-portrait";
 import type { EngineProfile, EngineResult } from "../domain/engine";
-import { buildItems } from "../domain/item";
+import { buildItems, chapterName, chapterNumbers } from "../domain/item";
 import { keepAcervoId, serializeNotebook, skeletonNotebook } from "../domain/notebook-file";
 import { profileOf } from "../domain/numeric-convention";
 import type { PublicationEntry } from "../domain/publications-file";
@@ -110,11 +110,13 @@ export async function generateChapterNotebooks(deps: GenerateDeps, options: Gene
   const previousIndexText = await read(indexPath);
   let index = previousIndexText === null ? null : (JSON.parse(previousIndexText) as PortraitIndex);
 
+  const chapterIds = chapterNumbers(publication.rows);
   const out: GeneratedChapter[] = [];
   for (const chapter of [...new Set(all.map((b) => b.chapter))]) {
     const items = all.filter((b) => b.chapter === chapter);
     const portrait = buildPortrait(publication.rows, chapter, items);
-    const title = `${publication.title} — Capítulo ${portrait.chapter.titulo}`;
+    const chapterRow = publication.rows.find((row) => chapterIds.get(row.id) === chapter);
+    const title = `${publication.title} — ${chapterRow ? chapterName(chapterRow) : `Capítulo ${chapter}`}`;
     const plan = planNotebook({ title, items, sources, convention: publication.convention });
     const slug = chapterSlug(chapter);
     const branch = `lbb/${pasta}/${slug}-${day}`;

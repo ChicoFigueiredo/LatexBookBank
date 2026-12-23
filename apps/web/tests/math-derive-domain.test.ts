@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { levelOf, suggestCause } from "@modules/math-derive/domain/cause";
 import { parseItemCells } from "@modules/math-derive/domain/cell";
-import { buildItems, chapterNumber, hashItem, type TreeRow } from "@modules/math-derive/domain/item";
+import { buildItems, chapterName, chapterNumber, hashItem, type TreeRow } from "@modules/math-derive/domain/item";
 import {
   BRAZILIAN_CONVENTION,
   convertNumbers,
@@ -192,7 +192,28 @@ describe("o item (formato 2.2)", () => {
     ]);
   });
 
-  it("filtra por capítulo e ignora apresentação e apêndice", () => {
+  it("o capítulo sem número próprio ganha um: 901… no livro numerado, 1… no que não tem nenhum", () => {
+    const q = (id: string, parentId: string): TreeRow => row(id, parentId, "QUESTION", "a0", { originalLabel: "1", question: question("$1$", "1") });
+    const appendices: TreeRow[] = [
+      row("c1", null, "CHAPTER", "a0", { originalLabel: "XL" }), q("q1", "c1"),
+      row("a", null, "CHAPTER", "a1", { originalLabel: "A", title: "Matrizes", bodyLatex: "$A$" }), q("qa", "a"),
+      row("b", null, "CHAPTER", "a2", { title: "Questões de vestibulares" }), q("qb", "b"),
+    ];
+    expect(buildItems(appendices).map((b) => [b.item.id, b.item.rotulo])).toEqual([
+      ["cap40-s00.e1", "Exercício 1"],
+      ["cap901-s00.intro", "Apêndice A Matrizes"],
+      ["cap901-s00.e1", "Exercício 1"],
+      ["cap902-s00.e1", "Exercício 1"],
+    ]);
+    const exam: TreeRow[] = [
+      row("m", null, "CHAPTER", "a0", { title: "Macroeconomia" }), q("qm", "m"),
+      row("e", null, "CHAPTER", "a1", { title: "Estatística" }), q("qe", "e"),
+    ];
+    expect(buildItems(exam, { onlyChapter: 2 }).map((b) => b.item.id)).toEqual(["cap02-s00.e1"]);
+    expect(exam.filter((r) => r.kind === "CHAPTER").map(chapterName)).toEqual(["Macroeconomia", "Estatística"]);
+  });
+
+  it("filtra por capítulo", () => {
     expect(buildItems(tree, { onlyChapter: 2 }).map((b) => b.item.id)).toEqual(["cap02-s01.e1"]);
     expect(chapterNumber("APÊNDICE I")).toBeNull();
     expect(chapterNumber("VII")).toBe(7);
