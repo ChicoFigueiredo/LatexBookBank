@@ -41,6 +41,19 @@ describe("o motor wasm do Math Derive", () => {
     expect(await engine.version()).toMatch(/^0\.1\.\d+$/);
   });
 
+  it("LaTeX com decimal e sem nenhum comando também tem paridade", async () => {
+    const results = await engine.confer("sem comando", "pt-BR-escolar", [
+      cell("a#1", "0,34 + 0,12", "0{,}34 + 0{,}12", { tipo: "valor", valor: "0,46", latex: "0{,}46" }),
+      cell("b#1", "2^(6,931)", "2^{6{,}931}", null),
+      cell("c#1", "e^(−2,40)", "e^{-2{,}40}", null),
+      cell("d#1", "f^{(4)}(0)", "f^{(4)}(0)", null),
+      cell("e#1", "0,5 · 2", "0{,}5 \\cdot 2", { tipo: "valor", valor: "1" }),
+    ]);
+    expect([...results.values()].map((r) => [r.chave, r.paridade])).toEqual(
+      ["a#1", "b#1", "c#1", "d#1", "e#1"].map((chave) => [chave, true]),
+    );
+  });
+
   it("o perfil do Larson lê 2.5 como 2,5 e recusa 1,000", async () => {
     const results = await engine.confer("larson", "en-US-highschool", [
       cell("a#1", "2.5 + 1", "2.5 + 1", { tipo: "valor", valor: "7/2" }),

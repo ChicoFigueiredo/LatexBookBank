@@ -50,6 +50,28 @@ export class WasmEngine implements MathEngine {
   }
 }
 
+/**
+ * O motor só lê um texto como LaTeX quando vê um comando (`\frac`, `\cdot`…). Sem nenhum, `0{,}34` e
+ * `2^{6{,}931}` caem no leitor natural, que recusa o decimal entre chaves, e a célula sai com paridade
+ * falsa. Só o decimal muda: as outras chaves (`f^{(4)}`, `q_{int}`) o leitor natural entende.
+ */
+export function readableLatex(latex: string): string {
+  if (latex.includes("\\") || !latex.includes("{,}")) return latex;
+  return latex.replaceAll("{,}", ",").replace(/\^\{([^{}]*\d,\d[^{}]*)\}/g, "^($1)");
+}
+
+type WithLatex = { readonly latex?: unknown; readonly esperado?: unknown };
+
+function readable(cell: unknown): unknown {
+  const { latex, esperado } = cell as WithLatex;
+  const expected = esperado as WithLatex | null | undefined;
+  return {
+    ...(cell as object),
+    ...(typeof latex === "string" ? { latex: readableLatex(latex) } : {}),
+    ...(typeof expected?.latex === "string" ? { esperado: { ...expected, latex: readableLatex(expected.latex) } } : {}),
+  };
+}
+
 // `area` só entra quando a publicação a tem: sem ela o motor usa a política padrão dele.
 const inputOf = (title: string, profile: EngineProfile, cells: readonly unknown[], session: EngineSession): string =>
   JSON.stringify({
@@ -57,5 +79,5 @@ const inputOf = (title: string, profile: EngineProfile, cells: readonly unknown[
     titulo: title,
     perfil: profile,
     ...(session.area !== undefined ? { area: session.area } : {}),
-    celulas: cells,
+    celulas: cells.map(readable),
   });
