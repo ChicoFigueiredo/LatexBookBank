@@ -68,6 +68,16 @@ export const BOOKS: Readonly<Record<string, Book>> = {
       { id: "respostas", profile: "book-simon-blume-respostas-v1", from: 877, to: 898 },
     ],
   },
+  // Ávila vol. 1 (Calibre 3374): a planta de página (`avila-calculo-layout.json`) vai da p. 16 à p. 312; o resto é tabela e índice.
+  avila1: {
+    publicationId: "c864ae50-d2ad-4c0c-99bd-4ccfca251997",
+    language: "por",
+    pages: 326,
+    stages: [
+      { id: "principal", profile: "book-avila-calculo-v1", from: 16, to: 318 },
+      { id: "respostas", profile: "book-avila-calculo-respostas-v1", from: 16, to: 318 },
+    ],
+  },
   // O Hadley não tem respostas; o índice começa na p. 293.
   hadley: {
     publicationId: "20011de2-90b9-4416-8cc2-58b70940f547",
@@ -83,6 +93,16 @@ const option = (name: string): string | undefined => {
   const at = rest.indexOf(`--${name}`);
   return at >= 0 ? rest[at + 1] : undefined;
 };
+/** O número do exercício do Ávila na primeira linha da leitura ("12. Mostre que…"): só o número com ponto, e o resto é o enunciado. */
+function plainLead(reading: string): { readonly number: string; readonly body: string } | null {
+  const lead = /^\s*(\$\s*)?\*?\s*(\d{1,3})\s*[.,]\s*/.exec(reading);
+  if (lead === null) return null;
+  let body = reading.slice(lead[0].length);
+  // Só o "$" que abriu em volta do número é consumido: o que vem depois do número abre a fórmula do enunciado.
+  if (lead[1] !== undefined) body = body.startsWith("$") ? body.slice(1) : `$${body}`;
+  return { number: String(Number.parseInt(lead[2]!, 10)), body: body.trim() };
+}
+
 const log = (...parts: unknown[]) => console.log(new Date().toISOString().slice(11, 19), ...parts);
 
 const book = bookName ? BOOKS[bookName] : undefined;
@@ -233,7 +253,11 @@ if (mode === "rodar") {
   // leitura. O que falta vai para <pasta-faltas>/<hash>.png|json. Só o EXERCISE vai à visão (o ITEM "(a)" e a figura ficam no texto do problema).
   const [stageId, file, faltas, ...dirs] = rest;
   const stage = book.stages.find((entry) => entry.id === stageId);
-  if (!stage || !file || !faltas || stage.id !== "principal") throw new Error("uso: religar <livro> principal <cache.json> <pasta-faltas> [<pasta-de-leituras>…]");
+  if (!stage || !file || !faltas) throw new Error("uso: religar <livro> principal|respostas <cache.json> <pasta-faltas> [<pasta-de-leituras>…]");
+  // Ávila: o número impresso é "N." (sem hífen), a instrução do intervalo vem por último nas regiões (`instructionRegions`) e entra na frente do enunciado, e
+  // a leitura de um bloco de respostas leva "Exercícios <seção>" na frente para a aprovação repartir por número.
+  const plain = bookName!.startsWith("avila");
+  const answersStage = stage.id === "respostas";
   const run = (await deps.store.listRuns(book.publicationId)).filter((entry) => entry.profileId === stage.profile && entry.state === "READY_FOR_REVIEW").sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
   if (!run) throw new Error(`nenhuma execução pronta de ${stage.profile}`);
   const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -252,7 +276,7 @@ if (mode === "rodar") {
   if (!key) throw new Error("o PDF fonte da execução não está no acervo");
   const pdf = await deps.opener.open((await deps.storage.get(asStorageKey(key))).content);
   mkdirSync(faltas, { recursive: true });
-  const targets = (await deps.store.listItems(run.id)).filter((item) => item.kind === "EXERCISE" && item.needsMath);
+  const targets = (await deps.store.listItems(run.id)).filter((item) => item.kind === (answersStage ? "ANSWER" : "EXERCISE") && item.needsMath);
   const out: ScanItem[] = [];
   const missing: string[] = [];
   const divergent: { key: string; esperado: string; lido: string }[] = [];
@@ -276,21 +300,34 @@ if (mode === "rodar") {
       if (text === null && !written.has(hash)) {
         written.add(hash);
         writeFileSync(path.join(faltas, `${hash}.png`), image);
-        writeFileSync(path.join(faltas, `${hash}.json`), JSON.stringify({ key: hash, item: item.key, esperado: printed, regiao: parts.length, pagina: region.pageNumber, prompt, image: `${hash}.png`, camada: item.text }, null, 1));
+        // O papel do recorte (Ávila): o exercício, a continuação dele na página seguinte, a instrução do intervalo ou a faixa de um bloco de respostas.
+        const at = parts.length - 1;
+        const papel = answersStage ? `faixa ${at + 1} de ${item.regions.length}` : at >= item.regions.length - Number(item.metadata["instructionRegions"] ?? 0) ? "instrucao" : at > 0 ? "continuacao" : "exercicio";
+        writeFileSync(path.join(faltas, `${hash}.json`), JSON.stringify({ key: hash, item: item.key, esperado: printed, regiao: parts.length, papel, pagina: region.pageNumber, prompt, image: `${hash}.png`, camada: item.text }, null, 1));
       }
     }
     if (parts.length === 0 || parts.some((part) => part === null)) {
       missing.push(item.key);
       continue;
     }
+    if (answersStage) {
+      // Cada faixa do bloco é lida inteira, uma resposta por linha com o número impresso; o bloco é a junção das faixas, e a seção vai na frente.
+      const block = cleanReading(`Exercícios ${String(item.metadata["answerGroup"] ?? item.number ?? "")}\n${parts.map((part) => part!.trim()).filter((part) => !/^\\fbox\{\?\}$/.test(part)).join("\n")}`);
+      if (block === null) missing.push(item.key);
+      else out.push({ ...item, mathResult: { latex: block, confidence: null, alternatives: [], providerId: "leitor-claude", model: "claude", durationMs: 0, recognizedAt: new Date().toISOString() } });
+      continue;
+    }
+    const instructionCount = plain ? Number(item.metadata["instructionRegions"] ?? 0) : 0;
+    const bodyParts = parts.slice(0, parts.length - instructionCount) as string[];
+    const instruction = parts.slice(parts.length - instructionCount).map((part) => part!.trim()).filter((part) => part !== "").join(" ");
     // O recorte de continuação (a página seguinte) vem com "?" no lugar do número, e o que ele traz só de "figura" sai.
-    const joined = parts.map((part, at) => (at === 0 ? part! : stripUnreadNumber(part!))).filter((part, at) => at === 0 || !/^\s*\\fbox\{\?\}\s*$/.test(part)).join("\n\n");
-    const lead = printedDashLead(joined);
+    const joined = bodyParts.map((part, at) => (at === 0 ? part : stripUnreadNumber(part))).filter((part, at) => at === 0 || !/^\s*\\fbox\{\?\}\s*$/.test(part)).join("\n\n");
+    const lead = plain ? plainLead(joined) : printedDashLead(joined);
     if (lead === null || lead.number !== printed) {
       divergent.push({ key: item.key, esperado: printed, lido: lead === null ? "(sem número)" : lead.number });
       continue;
     }
-    const clean = lead.body === "" ? null : cleanReading(`${item.number}. ${lead.body}`);
+    const clean = lead.body === "" ? null : cleanReading(`${item.number}. ${instruction === "" ? "" : `${instruction}\n`}${lead.body}`);
     if (clean === null || clean === "") {
       missing.push(item.key);
       continue;
