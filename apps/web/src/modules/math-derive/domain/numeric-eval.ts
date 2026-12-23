@@ -131,7 +131,7 @@ interface Token {
   readonly text: string;
 }
 
-const TOKEN = /\s*(?:(\d+(?:[.,]\d+)?)|([A-Za-zÀ-ÿα-ωΑ-ΩℓℏµΩ](?:_[\p{L}\p{N}_]+)?'*)|(\S))/uy;
+const TOKEN = /\s*(?:(\d+(?:[.,]\d+)?)|([A-Za-zÀ-ÿα-ωΑ-ΩℓℏµΩ]\d*(?:_[\p{L}\p{N}_]+)?'*)|(\S))/uy;
 const WORD = /\s*([A-Za-z]+)/y;
 
 function tokens(source: string): Token[] {

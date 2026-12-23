@@ -88,6 +88,16 @@ describe("regras numéricas da Conferência", () => {
     expect(truth(source, expected, output)).toBe("F");
   });
 
+  it("nome com número colado (`P0`) é uma variável, não P × 0 (errata do Ávila 1, p. 233)", () => {
+    expect(truth("…", "V", "P0 * e^(81/20) = 3 * P0 / 2")).toBeNull();
+    expect(truth("…", "V", "P0 * 3 / 2 = 3 * P0 / 2")).toBe("F");
+  });
+
+  it("F não confirma identidade com módulo de variável: os pontos são só positivos (errata do Ávila 1, p. 136)", () => {
+    expect(truth("…", "V", "√(abs(x)) * x = x * √x")).toBeNull();
+    expect(truth("…", "V", "|x| = x")).toBeNull();
+  });
+
   it("F não aceita o V/F contrário", () => {
     expect(truth("binomial(7; 3) = 35", "F", "35 = 35")).toBeNull();
   });

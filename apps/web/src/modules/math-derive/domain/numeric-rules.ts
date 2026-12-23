@@ -211,7 +211,9 @@ function matchTruth(truth: "V" | "F", output: string): Rule | null {
     const l = evaluate(left.trim(), valueOf);
     const r = evaluate(right.trim(), valueOf);
     if (l === null || r === null) return null;
-    if (values.size > 0 && (truth !== "V" || operator !== "=")) return null;
+    // Com letra solta, só a igualdade que confirma um V; e nunca com módulo, porque os pontos são positivos.
+    if (values.size > 0 && (truth !== "V" || operator !== "=" || /abs|\|/.test(proposition)))
+      return null;
     const a = l.value;
     const b = r.value;
     const equal = close(a, b, 1e-10);
