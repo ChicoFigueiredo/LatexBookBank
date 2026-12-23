@@ -511,6 +511,12 @@ export async function conferPublication(deps: ConferDeps, options: ConferOptions
                 causeNote: carried.causeNote,
                 causeBy: carried.causeBy,
                 causeAt: carried.causeAt,
+                proposedCause: carried.proposedCause ?? null,
+                proposedReason: carried.proposedReason ?? null,
+                proposedFixJson: carried.proposedFixJson ?? null,
+                proposedBy: carried.proposedBy ?? null,
+                proposedAt: carried.proposedAt ?? null,
+                redoRequestedAt: carried.redoRequestedAt ?? null,
               }
             : null,
         };

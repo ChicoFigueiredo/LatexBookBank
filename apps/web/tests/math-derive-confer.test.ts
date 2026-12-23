@@ -246,6 +246,33 @@ describe("a Conferência em lote", () => {
     expect(again.cells[1]).toMatchObject({ level: "CONFIRMADA", carried: { confirmedBy: "ana@x" } });
   });
 
+  it("a proposta do ajudante e o pedido de refazer ficam ao reconferir a célula que não mudou", async () => {
+    const store = new FakeStore(rows);
+    const transcriber = new FakeTranscriber(cells);
+    await conferPublication({ store, transcriber, engine: new FakeEngine() }, { publicationId: "p1", save: true });
+    const first = store.saved.find((s) => s.item.id === "cap01-s01.e1") as ItemRecord;
+    const calcCell = first.cells[1] as CellRecord;
+    const proposal = {
+      proposedCause: "ERRATA", proposedReason: "p. 43", proposedFixJson: "{}", proposedBy: "agente-sonnet",
+      proposedAt: new Date("2026-12-23"), redoRequestedAt: new Date("2026-12-23"),
+    };
+    store.previous.set(first.nodeId, {
+      itemHash: first.item.hash,
+      cells: [
+        {
+          position: calcCell.position,
+          cellJson: JSON.stringify(calcCell.cell),
+          confirmedBy: null, confirmedAt: null, cause: null, causeNote: null, causeBy: null, causeAt: null,
+          ...proposal,
+        },
+      ],
+    });
+    store.saved = [];
+    await conferPublication({ store, transcriber, engine: new FakeEngine() }, { publicationId: "p1", save: true });
+    const again = store.saved.find((s) => s.item.id === "cap01-s01.e1") as ItemRecord;
+    expect(again.cells[1]?.carried).toMatchObject(proposal);
+  });
+
   it("a fonte que a pessoa editou e confirmou não é trocada pela da IA ao reconferir", async () => {
     const store = new FakeStore(rows);
     const transcriber = new FakeTranscriber(cells);
