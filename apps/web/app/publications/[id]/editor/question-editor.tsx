@@ -24,7 +24,14 @@ import type { Provenance } from "@modules/assets/domain/provenance";
 import { OriginPanel } from "@modules/assets/ui/OriginPanel";
 import { MetadataPanel, type MetadataStructure } from "@modules/questions/ui/MetadataPanel";
 import { UndoSplitControl } from "@modules/questions/ui/UndoSplitControl";
-import type { PreviewSubquestionSource } from "@modules/preview/domain/build-preview-model";
+import {
+  buildPreviewModel,
+  type PreviewSubquestionSource,
+} from "@modules/preview/domain/build-preview-model";
+import { formulasOf } from "@modules/math-derive/domain/panel";
+import { browserMathEngine } from "@modules/math-derive/infrastructure/browser-engine";
+import { MathDerivePanel } from "@modules/math-derive/ui/MathDerivePanel";
+import { FormulasButton, MathDeriveScope } from "@modules/math-derive/ui/MathDeriveScope";
 import { ValidationPane } from "@modules/questions/ui/ValidationPane";
 import { QUESTION_FIELDS, type QuestionFieldId } from "@modules/latex/domain/latex-language";
 import "@modules/questions/domain/plugins";
@@ -71,7 +78,7 @@ export interface QuestionEditorOption {
 }
 
 /** As três respostas para "como isto está?": aproximada, autoritativa e histórica. */
-type RightTab = "rapido" | "render" | "validacao" | "historico" | "origem";
+type RightTab = "rapido" | "render" | "validacao" | "historico" | "origem" | "math-derive";
 
 /** O campo do editor e o campo do preview são a mesma coisa com dois nomes (D55). */
 const PREVIEW_FIELD: Readonly<Record<QuestionFieldId, PreviewField>> = {
@@ -122,6 +129,8 @@ export interface QuestionEditorProps {
   /** O workspace dono. A tag é por workspace, e o autocomplete precisa saber de qual. */
   readonly workspaceId: string;
   readonly questionId: string;
+  /** O nó da questão na árvore: é por ele que as células do Math Derive se acham. */
+  readonly nodeId: string;
   /** O tipo da questão. Decide se o gabarito é exclusivo e se há aba de alternativas. */
   readonly questionType: QuestionType;
   /**
@@ -164,6 +173,7 @@ export function QuestionEditor({
   publicationId,
   workspaceId,
   questionId,
+  nodeId,
   questionType,
   onTypeChange,
   initial,
@@ -392,131 +402,150 @@ export function QuestionEditor({
     setRevealTick((tick) => tick + 1);
   }, []);
 
-  return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "var(--space-3)",
-          padding: "0 var(--space-4)",
-          borderBottom: "1px solid var(--border-default)",
-        }}
-      >
-        <Tabs
-          tabs={[
-            ...QUESTION_FIELDS.map((f) => ({ id: f.id, label: f.label })),
-            ...panesFor(questionType).map((entry) => ({ id: entry.id, label: entry.label })),
-          ]}
-          value={pane}
-          onChange={(id) => {
-            const next = id as Pane;
-            setPane(next);
-            if (isField(next)) setField(next);
-            if (next === "metadata" && metadata === null) void loadMetadata();
-          }}
-          aria-label="Campos da questão"
-        />
-        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8 }}>
-          <SaveIndicator state={state} />
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-pressed={paletteOpen}
-            onClick={() => setPaletteOpen((open) => !open)}
-          >
-            Símbolos
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-pressed={previewOpen}
-            onClick={() => setPreviewOpen((open) => !open)}
-          >
-            Preview
-          </Button>
-          {hasSource && (
-            <Button
-              size="sm"
-              variant="ghost"
-              icon="file-text"
-              aria-pressed={showingSource}
-              onClick={() => setSourceOpen(!sourceOpen)}
-            >
-              Ver fonte
-            </Button>
-          )}
-          {onAttachSelection && (
-            <Button
-              size="sm"
-              variant="ghost"
-              icon="sparkles"
-              onClick={() => {
-                const selection = editor.current?.getSelection();
-                // Sem seleção, dizer isso é melhor que anexar o campo inteiro por conta própria —
-                // que é justamente o tipo de dedução que o contexto explícito recusa.
-                if (!selection) {
-                  setMessage("Selecione um trecho no editor antes de anexar ao agente.");
-                  return;
-                }
-                onAttachSelection(selection);
-              }}
-            >
-              Anexar ao agente
-            </Button>
-          )}
-          <Button size="sm" variant="ghost" disabled={blocked} onClick={() => void save()}>
-            Salvar
-          </Button>
-        </div>
-      </div>
+  const previewSource = {
+    statementLatex: draft.statementLatex,
+    solutionLatex: draft.solutionLatex,
+    answerLatex: draft.answerLatex,
+    complementLatex: draft.complementLatex,
+    // A discursiva guarda as alternativas de quando foi escolha simples; o preview mostra as do
+    // tipo, como o PDF (ARQ-05).
+    options: visibleOptions(questionType, options),
+    ...(subquestions.length > 0 ? { subquestions } : {}),
+  };
+  const formulas = formulasOf(buildPreviewModel(previewSource));
 
-      {message && (
-        <div style={{ padding: "var(--space-3) var(--space-4) 0" }}>
-          <Banner
-            tone={blocked ? "warn" : "danger"}
-            title={blocked ? "Conflito" : "O salvamento automático falhou"}
-            {...(blocked
-              ? {}
-              : {
-                  actions: (
-                    <Button size="sm" variant="secondary" onClick={() => void save()}>
-                      Tentar agora
-                    </Button>
-                  ),
-                })}
-          >
-            {message}
-            {/*
+  return (
+    <MathDeriveScope
+      publicationId={publicationId}
+      nodeId={nodeId}
+      engine={browserMathEngine()}
+      onTextChanged={() => window.location.reload()}
+    >
+      <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "var(--space-3)",
+            padding: "0 var(--space-4)",
+            borderBottom: "1px solid var(--border-default)",
+          }}
+        >
+          <Tabs
+            tabs={[
+              ...QUESTION_FIELDS.map((f) => ({ id: f.id, label: f.label })),
+              ...panesFor(questionType).map((entry) => ({ id: entry.id, label: entry.label })),
+            ]}
+            value={pane}
+            onChange={(id) => {
+              const next = id as Pane;
+              setPane(next);
+              if (isField(next)) setField(next);
+              if (next === "metadata" && metadata === null) void loadMetadata();
+            }}
+            aria-label="Campos da questão"
+          />
+          <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8 }}>
+            <SaveIndicator state={state} />
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-pressed={paletteOpen}
+              onClick={() => setPaletteOpen((open) => !open)}
+            >
+              Símbolos
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-pressed={previewOpen}
+              onClick={() => setPreviewOpen((open) => !open)}
+            >
+              Preview
+            </Button>
+            <FormulasButton formulas={formulas} />
+            {hasSource && (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon="file-text"
+                aria-pressed={showingSource}
+                onClick={() => setSourceOpen(!sourceOpen)}
+              >
+                Ver fonte
+              </Button>
+            )}
+            {onAttachSelection && (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon="sparkles"
+                onClick={() => {
+                  const selection = editor.current?.getSelection();
+                  // Sem seleção, dizer isso é melhor que anexar o campo inteiro por conta própria —
+                  // que é justamente o tipo de dedução que o contexto explícito recusa.
+                  if (!selection) {
+                    setMessage("Selecione um trecho no editor antes de anexar ao agente.");
+                    return;
+                  }
+                  onAttachSelection(selection);
+                }}
+              >
+                Anexar ao agente
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" disabled={blocked} onClick={() => void save()}>
+              Salvar
+            </Button>
+          </div>
+        </div>
+
+        {message && (
+          <div style={{ padding: "var(--space-3) var(--space-4) 0" }}>
+            <Banner
+              tone={blocked ? "warn" : "danger"}
+              title={blocked ? "Conflito" : "O salvamento automático falhou"}
+              {...(blocked
+                ? {}
+                : {
+                    actions: (
+                      <Button size="sm" variant="secondary" onClick={() => void save()}>
+                        Tentar agora
+                      </Button>
+                    ),
+                  })}
+            >
+              {message}
+              {/*
               A frase do protótipo (709), e ela faz três trabalhos numa linha: diz que o texto não
               se perdeu — que é a primeira pergunta de quem lê "falhou" —, diz que a máquina
               continua tentando, e diz de quanto em quanto tempo. Sem ela, "erro ao salvar" manda
               a pessoa decidir sozinha se copia o texto para um bloco de notas.
             */}
-            {blocked
-              ? " O autosave está pausado até você recarregar."
-              : " O texto continua aqui e nada foi perdido — tentamos de novo a cada 30 s."}
-          </Banner>
-        </div>
-      )}
+              {blocked
+                ? " O autosave está pausado até você recarregar."
+                : " O texto continua aqui e nada foi perdido — tentamos de novo a cada 30 s."}
+            </Banner>
+          </div>
+        )}
 
-      <div ref={setColumnsBox} style={{ flex: 1, minHeight: 0, display: "flex" }}>
-        <div style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-          {pane === "options" ? (
-            <OptionsPane
-              publicationId={publicationId}
-              questionId={questionId}
-              exclusive={optionsOf(questionType)?.exclusiveCorrect ?? false}
-              disabled={blocked}
-            />
-          ) : pane === "tags" ? (
-            <TagsPane questionId={questionId} workspaceId={workspaceId} disabled={blocked} />
-          ) : pane === "metadata" ? (
-            metadata === null ? (
-              <div style={{ padding: "var(--space-4)" }}>lendo os metadados…</div>
-            ) : (
-              <div style={{ padding: "var(--space-3)", overflow: "auto", height: "100%" }}>
-                {/*
+        <div ref={setColumnsBox} style={{ flex: 1, minHeight: 0, display: "flex" }}>
+          <div style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+            {pane === "options" ? (
+              <OptionsPane
+                publicationId={publicationId}
+                questionId={questionId}
+                exclusive={optionsOf(questionType)?.exclusiveCorrect ?? false}
+                disabled={blocked}
+              />
+            ) : pane === "tags" ? (
+              <TagsPane questionId={questionId} workspaceId={workspaceId} disabled={blocked} />
+            ) : pane === "metadata" ? (
+              metadata === null ? (
+                <div style={{ padding: "var(--space-4)" }}>lendo os metadados…</div>
+              ) : (
+                <div style={{ padding: "var(--space-3)", overflow: "auto", height: "100%" }}>
+                  {/*
                   O tipo, editável (protótipo, 2226: "o tipo pode mudar depois sem perder
                   conteúdo").
 
@@ -530,219 +559,214 @@ export function QuestionEditor({
                   atrás devolve tudo. Aqui a frase só passou a ser verdade porque o `PATCH` passou
                   a aceitar o campo.
                 */}
-                <Field
-                  label="Tipo da questão"
-                  hint="Trocar não apaga nada — as alternativas continuam guardadas, mesmo na discursiva."
-                >
-                  <Select
-                    value={questionType}
-                    disabled={blocked}
-                    onChange={(event) => onTypeChange?.(event.target.value as QuestionType)}
+                  <Field
+                    label="Tipo da questão"
+                    hint="Trocar não apaga nada — as alternativas continuam guardadas, mesmo na discursiva."
                   >
-                    {registeredPlugins().map((entry) => (
-                      <option key={entry.type} value={entry.type}>
-                        {entry.label} · {entry.hint}
-                      </option>
-                    ))}
-                    {/* Tipo do acervo sem plugin: aparece pelo nome, e não se escolhe de volta. */}
-                    {pluginFor(questionType) === null && (
-                      <option value={questionType} disabled>
-                        {questionType} · tipo não suportado
-                      </option>
-                    )}
-                  </Select>
-                </Field>
+                    <Select
+                      value={questionType}
+                      disabled={blocked}
+                      onChange={(event) => onTypeChange?.(event.target.value as QuestionType)}
+                    >
+                      {registeredPlugins().map((entry) => (
+                        <option key={entry.type} value={entry.type}>
+                          {entry.label} · {entry.hint}
+                        </option>
+                      ))}
+                      {/* Tipo do acervo sem plugin: aparece pelo nome, e não se escolhe de volta. */}
+                      {pluginFor(questionType) === null && (
+                        <option value={questionType} disabled>
+                          {questionType} · tipo não suportado
+                        </option>
+                      )}
+                    </Select>
+                  </Field>
 
-                <div style={{ marginTop: "var(--space-4)" }}>
-                  <MetadataPanel
-                    metadata={metadata}
-                    onChange={changeMetadata}
-                    disabled={blocked}
-                    {...(structure ? { structure } : {})}
+                  <div style={{ marginTop: "var(--space-4)" }}>
+                    <MetadataPanel
+                      metadata={metadata}
+                      onChange={changeMetadata}
+                      disabled={blocked}
+                      {...(structure ? { structure } : {})}
+                    />
+                    {autoSplit && (
+                      <div style={{ padding: "0 var(--space-4) var(--space-4)" }}>
+                        <UndoSplitControl
+                          publicationId={publicationId}
+                          questionId={questionId}
+                          disabled={blocked}
+                          // O editor semeia o texto no mount: recarregar é o que mostra o pai restaurado.
+                          onDone={() => window.location.reload()}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )
+            ) : (
+              <LatexEditor
+                value={draft[field]}
+                onChange={handleChange}
+                onCursorOffset={noteCursor}
+                onSave={() => void save()}
+                onRender={compile}
+                markers={markers}
+                onReady={(api) => {
+                  editor.current = api;
+                  // O editor pode ter nascido **por causa** do clique no diagnóstico; sem esta
+                  // chamada a primeira navegação depois de trocar de aba não rolaria para lugar
+                  // nenhum, e só a segunda funcionaria.
+                  flushReveal();
+                }}
+                readOnly={blocked}
+                ariaLabel={`Editor LaTeX — ${QUESTION_FIELDS.find((f) => f.id === field)?.label}`}
+              />
+            )}
+          </div>
+
+          {/* O preview divide o centro com o editor (D14/§11), e fica aberto por padrão porque é
+            o feedback que justifica a fase inteira. A divisória à esquerda dele redimensiona a
+            coluna: arrastar para a esquerda cresce. */}
+          {previewOpen && (
+            <>
+              <Divider {...columns.previewDivider} />
+              <div
+                style={{
+                  width: columns.previewWidth,
+                  flexShrink: 0,
+                  minWidth: 0,
+                  minHeight: 0,
+                  overflow: "hidden",
+                  display: "flex",
+                  flexDirection: "column",
+                  borderLeft: "1px solid var(--border-default)",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    gap: "var(--space-1)",
+                    padding: "var(--space-2) var(--space-3) 0",
+                  }}
+                >
+                  {/* Aproximado e autoritativo lado a lado, na mesma coluna: são a mesma pergunta
+                  ("como isto vai ficar?") respondida com precisão e custo diferentes. */}
+                  <Tabs
+                    tabs={[
+                      { id: "rapido", label: "Preview rápido" },
+                      { id: "render", label: "PDF compilado" },
+                      { id: "validacao", label: "Validação" },
+                      { id: "historico", label: "Histórico" },
+                      { id: "origem", label: "Origem" },
+                      { id: "math-derive", label: "Math Derive" },
+                    ]}
+                    value={rightTab}
+                    onChange={(id) => {
+                      const next = id as RightTab;
+                      setRightTab(next);
+                      if (next === "historico" && history.revisions === null) void history.load();
+                    }}
+                    aria-label="Modo de visualização"
                   />
-                  {autoSplit && (
-                    <div style={{ padding: "0 var(--space-4) var(--space-4)" }}>
-                      <UndoSplitControl
-                        publicationId={publicationId}
-                        questionId={questionId}
-                        disabled={blocked}
-                        // O editor semeia o texto no mount: recarregar é o que mostra o pai restaurado.
-                        onDone={() => window.location.reload()}
-                      />
-                    </div>
+                </div>
+
+                <div style={{ flex: 1, minHeight: 0 }}>
+                  {rightTab === "math-derive" ? (
+                    <MathDerivePanel />
+                  ) : rightTab === "origem" ? (
+                    // A aba estava bloqueada pela Fase 14: a âncora já guardava a página e a caixa,
+                    // e não havia porta para navegá-las.
+                    <OriginPanel
+                      questionId={questionId}
+                      onAction={(action, provenance) => {
+                        if (action === "insert-figure") insertFigure(provenance);
+                      }}
+                    />
+                  ) : rightTab === "validacao" ? (
+                    <ValidationPane
+                      publicationId={publicationId}
+                      questionId={questionId}
+                      disabled={blocked}
+                    />
+                  ) : rightTab === "historico" ? (
+                    <HistoryPanel
+                      revisions={history.revisions ?? []}
+                      changes={history.changes}
+                      selected={history.selected}
+                      onSelect={(number) => void history.select(number)}
+                      onRestore={(number) => void history.restore(number)}
+                      busy={blocked}
+                    />
+                  ) : rightTab === "rapido" ? (
+                    <PreviewPane
+                      source={previewSource}
+                      // Só enquanto um campo de texto está aberto: nas abas de alternativas, tags e
+                      // metadados não há cursor no LaTeX para acender coisa nenhuma.
+                      cursor={
+                        isField(pane)
+                          ? { field: PREVIEW_FIELD[field], offset: cursors[field] ?? 0 }
+                          : null
+                      }
+                      onPick={goToPreviewBlock}
+                      figureSrc={publicationFigureSource(publicationId)}
+                    />
+                  ) : (
+                    <RenderPanel
+                      status={renderStatus}
+                      onRender={compile}
+                      // A memória do "último render bom" é por questão: trocar de nó precisa esquecê-la.
+                      questionKey={questionId}
+                      // Só até a primeira compilação: dali em diante a aba Fonte mostra o corpo que o
+                      // servidor realmente montou, com as alternativas dentro.
+                      sourceLatex={draft.statementLatex}
+                      onGoToDiagnostic={goToDiagnostic}
+                      saida={saida}
+                      onSaidaChange={setSaida}
+                    />
                   )}
                 </div>
               </div>
-            )
-          ) : (
-            <LatexEditor
-              value={draft[field]}
-              onChange={handleChange}
-              onCursorOffset={noteCursor}
-              onSave={() => void save()}
-              onRender={compile}
-              markers={markers}
-              onReady={(api) => {
-                editor.current = api;
-                // O editor pode ter nascido **por causa** do clique no diagnóstico; sem esta
-                // chamada a primeira navegação depois de trocar de aba não rolaria para lugar
-                // nenhum, e só a segunda funcionaria.
-                flushReveal();
-              }}
-              readOnly={blocked}
-              ariaLabel={`Editor LaTeX — ${QUESTION_FIELDS.find((f) => f.id === field)?.label}`}
-            />
+            </>
           )}
-        </div>
 
-        {/* O preview divide o centro com o editor (D14/§11), e fica aberto por padrão porque é
-            o feedback que justifica a fase inteira. A divisória à esquerda dele redimensiona a
-            coluna: arrastar para a esquerda cresce. */}
-        {previewOpen && (
-          <>
-            <Divider {...columns.previewDivider} />
-            <div
-              style={{
-                width: columns.previewWidth,
-                flexShrink: 0,
-                minWidth: 0,
-                minHeight: 0,
-                overflow: "hidden",
-                display: "flex",
-                flexDirection: "column",
-                borderLeft: "1px solid var(--border-default)",
-              }}
-            >
+          {/* A fonte é a terceira coluna, e só existe com *Ver fonte* ligado (D43): o PDF do livro
+            aberto na âncora, ao lado do LaTeX e do preview — os três lados da mesma questão. */}
+          {showingSource && (
+            <>
+              <Divider {...columns.sourceDivider} />
               <div
                 style={{
-                  display: "flex",
-                  gap: "var(--space-1)",
-                  padding: "var(--space-2) var(--space-3) 0",
+                  width: columns.sourceWidth,
+                  flexShrink: 0,
+                  minWidth: 0,
+                  minHeight: 0,
+                  overflow: "hidden",
+                  borderLeft: "1px solid var(--border-default)",
                 }}
               >
-                {/* Aproximado e autoritativo lado a lado, na mesma coluna: são a mesma pergunta
-                  ("como isto vai ficar?") respondida com precisão e custo diferentes. */}
-                <Tabs
-                  tabs={[
-                    { id: "rapido", label: "Preview rápido" },
-                    { id: "render", label: "PDF compilado" },
-                    { id: "validacao", label: "Validação" },
-                    { id: "historico", label: "Histórico" },
-                    { id: "origem", label: "Origem" },
-                  ]}
-                  value={rightTab}
-                  onChange={(id) => {
-                    const next = id as RightTab;
-                    setRightTab(next);
-                    if (next === "historico" && history.revisions === null) void history.load();
-                  }}
-                  aria-label="Modo de visualização"
-                />
+                <QuestionSourcePane questionId={questionId} />
               </div>
+            </>
+          )}
 
-              <div style={{ flex: 1, minHeight: 0 }}>
-                {rightTab === "origem" ? (
-                  // A aba estava bloqueada pela Fase 14: a âncora já guardava a página e a caixa,
-                  // e não havia porta para navegá-las.
-                  <OriginPanel
-                    questionId={questionId}
-                    onAction={(action, provenance) => {
-                      if (action === "insert-figure") insertFigure(provenance);
-                    }}
-                  />
-                ) : rightTab === "validacao" ? (
-                  <ValidationPane
-                    publicationId={publicationId}
-                    questionId={questionId}
-                    disabled={blocked}
-                  />
-                ) : rightTab === "historico" ? (
-                  <HistoryPanel
-                    revisions={history.revisions ?? []}
-                    changes={history.changes}
-                    selected={history.selected}
-                    onSelect={(number) => void history.select(number)}
-                    onRestore={(number) => void history.restore(number)}
-                    busy={blocked}
-                  />
-                ) : rightTab === "rapido" ? (
-                  <PreviewPane
-                    source={{
-                      statementLatex: draft.statementLatex,
-                      solutionLatex: draft.solutionLatex,
-                      answerLatex: draft.answerLatex,
-                      complementLatex: draft.complementLatex,
-                      // A discursiva guarda as alternativas de quando foi escolha simples; o
-                      // preview mostra as do tipo, como o PDF (ARQ-05).
-                      options: visibleOptions(questionType, options),
-                      ...(subquestions.length > 0 ? { subquestions } : {}),
-                    }}
-                    // Só enquanto um campo de texto está aberto: nas abas de alternativas, tags e
-                    // metadados não há cursor no LaTeX para acender coisa nenhuma.
-                    cursor={
-                      isField(pane)
-                        ? { field: PREVIEW_FIELD[field], offset: cursors[field] ?? 0 }
-                        : null
-                    }
-                    onPick={goToPreviewBlock}
-                    figureSrc={publicationFigureSource(publicationId)}
-                  />
-                ) : (
-                  <RenderPanel
-                    status={renderStatus}
-                    onRender={compile}
-                    // A memória do "último render bom" é por questão: trocar de nó precisa esquecê-la.
-                    questionKey={questionId}
-                    // Só até a primeira compilação: dali em diante a aba Fonte mostra o corpo que o
-                    // servidor realmente montou, com as alternativas dentro.
-                    sourceLatex={draft.statementLatex}
-                    onGoToDiagnostic={goToDiagnostic}
-                    saida={saida}
-                    onSaidaChange={setSaida}
-                  />
-                )}
-              </div>
-            </div>
-          </>
-        )}
-
-        {/* A fonte é a terceira coluna, e só existe com *Ver fonte* ligado (D43): o PDF do livro
-            aberto na âncora, ao lado do LaTeX e do preview — os três lados da mesma questão. */}
-        {showingSource && (
-          <>
-            <Divider {...columns.sourceDivider} />
-            <div
+          {/* Painel, não overlay: a palette é ferramenta de trabalho contínuo, e um popover que
+            fecha a cada inserção obrigaria a reabri-lo para cada símbolo de uma equação. */}
+          {paletteOpen && (
+            <aside
+              aria-label="Símbolos LaTeX"
               style={{
-                width: columns.sourceWidth,
+                width: PALETTE_W,
                 flexShrink: 0,
-                minWidth: 0,
                 minHeight: 0,
-                overflow: "hidden",
                 borderLeft: "1px solid var(--border-default)",
               }}
             >
-              <QuestionSourcePane questionId={questionId} />
-            </div>
-          </>
-        )}
-
-        {/* Painel, não overlay: a palette é ferramenta de trabalho contínuo, e um popover que
-            fecha a cada inserção obrigaria a reabri-lo para cada símbolo de uma equação. */}
-        {paletteOpen && (
-          <aside
-            aria-label="Símbolos LaTeX"
-            style={{
-              width: PALETTE_W,
-              flexShrink: 0,
-              minHeight: 0,
-              borderLeft: "1px solid var(--border-default)",
-            }}
-          >
-            <SymbolPalette onInsert={insertSymbol} />
-          </aside>
-        )}
+              <SymbolPalette onInsert={insertSymbol} />
+            </aside>
+          )}
+        </div>
       </div>
-    </div>
+    </MathDeriveScope>
   );
 }
 

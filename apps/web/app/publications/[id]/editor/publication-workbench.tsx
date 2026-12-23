@@ -1060,6 +1060,7 @@ function NodeDetail({
                 workspaceId={workspaceId}
                 onDirtyChange={onDirtyChange}
                 questionId={node.question.id}
+                nodeId={node.id}
                 questionType={node.question.type}
                 /*
                   A troca muda a **forma** da questão — some ou volta uma aba inteira —, então
