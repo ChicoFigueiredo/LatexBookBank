@@ -1,5 +1,5 @@
 /**
- * O formato de saída das IAs na nuvem (Anthropic e OpenRouter): o formato 2.3 do Math Derive em JSON
+ * O formato de saída da IA das células: o formato 2.3 do Math Derive em JSON
  * Schema, num objeto `{itens: [...]}` (a saída estruturada não aceita um array na raiz).
  */
 

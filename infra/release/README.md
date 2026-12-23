@@ -37,7 +37,9 @@ O que faz, nesta ordem (e para na primeira falha, sem tocar na `current`):
 
 1. `git archive` do commit para `releases/<AAAAmmdd-HHMM>-<sha7>` (só o que está **commitado**:
    alteração não commitada não entra na release).
-2. `bun install --frozen-lockfile` (Node e bun do `mise.toml`).
+2. `bun install --frozen-lockfile` (Node e bun do `mise.toml`). O `@chicofigueiredo/math-derive-wasm`
+   é privado, no GitHub Packages: precisa de um token com `read:packages` em `NODE_AUTH_TOKEN`; sem a
+   variável, o script usa o `gh auth token`.
 3. Gera `apps/web/.env.production.local` (modo 600) a partir do `.env.local` (e `.env`) de
    `DADOS`, trocando `DATABASE_URL`, `STORAGE_ROOT` e **qualquer** outro valor que seja caminho
    relativo (`./…`, `file:./…`, ou chave terminada em `_ROOT/_DIR/_PATH/_FILE/_DESTINATION/CORPUS`)

@@ -14,6 +14,10 @@ import type { MathItem, TreeRow } from "@modules/math-derive/domain/item";
 import { readReviewLots, writeReviewLots } from "@modules/math-derive/infrastructure/review-files";
 
 class FakeEngine implements MathEngine {
+  async run(): Promise<never> {
+    throw new Error("a Conferência não roda célula sem gabarito");
+  }
+
   async version(): Promise<string> {
     return "fake@1";
   }

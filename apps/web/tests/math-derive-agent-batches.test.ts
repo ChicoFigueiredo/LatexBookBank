@@ -8,7 +8,7 @@ import { CacheOnlyTranscriber, checkAnswer, parseAnswerFile } from "@modules/mat
 import { planTranscription, transcribeBatches } from "@modules/math-derive/application/confer-publication";
 import type { TreeRow } from "@modules/math-derive/domain/item";
 import { exportAgentOrders, importAgentAnswers } from "@modules/math-derive/infrastructure/agent-batch-files";
-import { OpenRouterCellTranscriber } from "@modules/math-derive/infrastructure/openrouter-cell-transcriber";
+import { HubCellTranscriber } from "@modules/math-derive/infrastructure/hub-cell-transcriber";
 
 const row = (id: string, parentId: string | null, kind: string, sortKey: string, extra: Partial<TreeRow> = {}): TreeRow => ({
   id, parentId, kind, title: null, originalLabel: null, bodyLatex: "", sortKey, question: null, ...extra,
@@ -49,7 +49,7 @@ afterEach(async () => {
 });
 
 const transcriber = (cacheOnly = false) =>
-  new OpenRouterCellTranscriber({ apiKey: "x", model: "z-ai/glm-5.3-flash", instructions: "INSTRUÇÕES", cacheDir: cache, fetch: noNetwork, cacheOnly });
+  new HubCellTranscriber({ apiKey: "x", model: "z-ai/glm-5.3-flash", instructions: "INSTRUÇÕES", cacheDir: cache, fetch: noNetwork, cacheOnly });
 
 const exportOrders = (lotItems = 2, batchItems = 2) =>
   exportAgentOrders(

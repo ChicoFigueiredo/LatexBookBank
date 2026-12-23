@@ -1,22 +1,15 @@
-import { existsSync } from "node:fs";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
 import type { ConferCalcCell } from "@modules/math-derive/domain/engine";
-import { RodadaLivroEngine } from "@modules/math-derive/infrastructure/rodada-livro-engine";
+import { WasmEngine } from "@modules/math-derive/infrastructure/wasm-engine";
+import { nodeWasmEngine } from "@modules/math-derive/infrastructure/wasm-node-engine";
 
-/**
- * O motor de verdade, pelo `rodada_livro --conferir` do Math Derive. Só roda quando
- * `MATH_DERIVE_DIR` aponta para um repositório com o programa compilado: a suíte não depende do
- * Math Derive, mas quem o tem confere aqui o contrato (a mesma função que o pacote wasm exporta).
- */
-const executable = process.env["MATH_DERIVE_DIR"]
-  ? `${process.env["MATH_DERIVE_DIR"]}/target/release/examples/rodada_livro`
-  : null;
-
+/** O motor de verdade: o pacote wasm do Math Derive, na thread do lote. */
 const cell = (chave: string, fonte: string, latex: string, esperado: ConferCalcCell["esperado"]): ConferCalcCell => ({
   tipo: "calculo",
   chave,
@@ -28,9 +21,10 @@ const cell = (chave: string, fonte: string, latex: string, esperado: ConferCalcC
   suspeita: null,
 });
 
-describe.skipIf(executable === null || !existsSync(executable))("o motor do Math Derive (--conferir)", () => {
+describe("o motor wasm do Math Derive", () => {
+  const engine = nodeWasmEngine();
+
   it("dá o veredito, a paridade e a igualdade que o motor decidiu", async () => {
-    const engine = new RodadaLivroEngine(executable as string);
     const results = await engine.confer("teste", "pt-BR-escolar", [
       cell("a#1", "9 ≠ 5", "9 \\neq 5", { tipo: "verdade", valor: "V" }),
       cell("b#1", "x² − 1", "x^2 - 1", { tipo: "valor", valor: "(x − 1)(x + 1)" }),
@@ -44,11 +38,10 @@ describe.skipIf(executable === null || !existsSync(executable))("o motor do Math
     expect(results.get("c#1")?.veredito).toBe("falhou");
     expect(results.get("d#1")?.veredito).toBe("sem_gabarito");
     expect(results.get("e#0")?.veredito).toBe("figura");
-    expect(await engine.version()).toMatch(/^rodada_livro@/);
+    expect(await engine.version()).toMatch(/^0\.1\.\d+$/);
   });
 
   it("o perfil do Larson lê 2.5 como 2,5 e recusa 1,000", async () => {
-    const engine = new RodadaLivroEngine(executable as string);
     const results = await engine.confer("larson", "en-US-highschool", [
       cell("a#1", "2.5 + 1", "2.5 + 1", { tipo: "valor", valor: "7/2" }),
       cell("b#1", "1,000 + 1", "1,000 + 1", { tipo: "valor", valor: "1001" }),
@@ -56,42 +49,69 @@ describe.skipIf(executable === null || !existsSync(executable))("o motor do Math
     expect(results.get("a#1")?.veredito).toBe("ok");
     expect(results.get("b#1")?.veredito).not.toBe("ok");
   });
+
+  it("roda as células sem gabarito e devolve o notebook", async () => {
+    const out = await engine.run("t", "pt-BR-escolar", [
+      { tipo: "texto", fonte: "Proposição" },
+      { tipo: "calculo", chave: "a#1", fonte: "9 ≠ 5" },
+    ]);
+    expect(out.linhas).toMatchObject([{ chave: "a#1", selo: "V" }]);
+    expect(JSON.parse(out.ipynb)).toHaveProperty("cells");
+  });
+
+  it("entrada inválida é erro, e o motor segue atendendo", async () => {
+    const repeated = cell("a#1", "1", "1", null);
+    await expect(engine.confer("t", "pt-BR-escolar", [repeated, repeated])).rejects.toThrow(/recusou a entrada/);
+    await expect(engine.version()).resolves.toMatch(/^0\.1\./);
+  });
+
+  it("quem passa do tempo é encerrado, e a chamada seguinte ganha outra thread", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "lbb-engine-test-"));
+    try {
+      const script = join(dir, "lento.mjs");
+      await writeFile(
+        script,
+        `import { parentPort } from "node:worker_threads";
+         parentPort.on("message", ({ funcao }) => { if (funcao === "versao") parentPort.postMessage({ resultado: "ok" }); else for (;;) {} });`,
+      );
+      const slow = nodeWasmEngine(1_000, pathToFileURL(script));
+      await expect(slow.confer("t", "pt-BR-escolar", [cell("a#1", "1", "1", null)])).rejects.toThrow(/passou de 1 s/);
+      await expect(slow.version()).resolves.toBe("ok");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });
 
-/** Um executável de mentira que só guarda a `entrada.json` que recebeu, para ver o que o app manda. */
-async function captureEntrada(session?: { area?: string }): Promise<Record<string, unknown>> {
-  const dir = await mkdtemp(join(tmpdir(), "lbb-engine-test-"));
-  try {
-    const fake = join(dir, "rodada_livro");
-    const copy = join(dir, "copia.json");
-    await writeFile(fake, `#!/bin/sh\ncp "$2" "${copy}"\n`, "utf8");
-    await chmod(fake, 0o755);
-    await new RodadaLivroEngine(fake).confer("t", "en-US-highschool", [cell("a#1", "g(2)", "g(2)", null)], session);
-    return JSON.parse(await readFile(copy, "utf8")) as Record<string, unknown>;
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-}
+describe("a entrada que o app manda ao motor", () => {
+  const sent = async (session?: { area?: string }): Promise<Record<string, unknown>> => {
+    let input = "";
+    const engine = new WasmEngine(async (_funcao, entrada) => {
+      input = entrada;
+      return JSON.stringify({ resultados: [] });
+    });
+    await engine.confer("t", "en-US-highschool", [cell("a#1", "g(2)", "g(2)", null)], session);
+    return JSON.parse(input) as Record<string, unknown>;
+  };
 
-describe("a entrada.json que o app grava", () => {
   it("leva `area` no topo quando a sessão a tem", async () => {
-    const entrada = await captureEntrada({ area: "calculo" });
+    const entrada = await sent({ area: "calculo" });
     expect(entrada).toMatchObject({ formato: 1, titulo: "t", perfil: "en-US-highschool", area: "calculo" });
     expect(entrada["celulas"]).toHaveLength(1);
   });
 
   it("não leva o campo sem área, e nunca leva `letra_parenteses`", async () => {
     for (const session of [undefined, {}]) {
-      const entrada = await captureEntrada(session);
+      const entrada = await sent(session);
       expect(entrada).not.toHaveProperty("area");
       expect(entrada).not.toHaveProperty("letra_parenteses");
     }
   });
 });
 
-describe.skipIf(executable === null || !existsSync(executable))("a área no motor de verdade", () => {
+describe("a área no motor de verdade", () => {
   it("em cálculo qualquer letra vira função (p(3)); fora dela, só f/g/h", async () => {
-    const engine = new RodadaLivroEngine(executable as string);
+    const engine = nodeWasmEngine();
     const cells = [cell("a#1", "p(3) + 1", "p(3) + 1", null)];
     const semArea = (await engine.confer("t", "en-US-highschool", cells)).get("a#1");
     const calculo = (await engine.confer("t", "en-US-highschool", cells, { area: "calculo" })).get("a#1");

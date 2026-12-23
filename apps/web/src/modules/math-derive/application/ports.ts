@@ -5,7 +5,7 @@ import type { MathItem, TreeRow } from "../domain/item";
 import type { TranscriptionTopic } from "../domain/acervo";
 import type { NumericConvention } from "../domain/numeric-convention";
 
-/** A IA que monta as células. Hoje o Ollama local; o `model` e o `instructionsDigest` vão para o banco. */
+/** A IA que monta as células. Hoje o IA Hub; o `model` e o `instructionsDigest` vão para o banco. */
 export interface CellTranscriber {
   readonly model: string;
   /** Identifica as instruções que ela recebe: mudou o texto, mudou o digest, o cache não vale. */
@@ -22,7 +22,7 @@ export interface AiUsage {
   readonly cacheWriteTokens: number;
   /** Veio da Message Batches API (metade do preço). */
   readonly batch: boolean;
-  /** O custo em dólares que o provedor informou (OpenRouter: `usage.cost`); sem ele, calcula-se pela tabela de preços. */
+  /** O custo em dólares que o provedor informou (`usage.cost`); sem ele, calcula-se pela tabela de preços. */
   readonly costUsd?: number | null;
 }
 

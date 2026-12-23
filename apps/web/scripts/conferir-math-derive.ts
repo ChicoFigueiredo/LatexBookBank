@@ -1,71 +1,40 @@
 import { readFile, writeFile } from "node:fs/promises";
 
-import Anthropic from "@anthropic-ai/sdk";
-
 import { env as appEnv } from "../src/shared/config/env.ts";
-import { LocalAiLease } from "../src/modules/local-ai/application/local-ai-lease.ts";
-import { parseConsumers } from "../src/modules/local-ai/domain/consumers.ts";
-import { ProcessCommandRunner } from "../src/modules/local-ai/infrastructure/process-command-runner.ts";
 import { exportReview } from "../src/modules/math-derive/application/export-review.ts";
-import {
-  conferPublication,
-  NO_LEASE,
-  planTranscription,
-} from "../src/modules/math-derive/application/confer-publication.ts";
+import { conferPublication } from "../src/modules/math-derive/application/confer-publication.ts";
 import type { CellTranscriber } from "../src/modules/math-derive/application/ports.ts";
 import { costOf, sumUsage } from "../src/modules/math-derive/domain/ai-cost.ts";
-import {
-  DEFAULT_OPENROUTER_MODEL,
-  OpenRouterCellTranscriber,
-} from "../src/modules/math-derive/infrastructure/openrouter-cell-transcriber.ts";
-import {
-  AnthropicCellTranscriber,
-  explainError,
-  type Effort,
-  type PreparedRequest,
-} from "../src/modules/math-derive/infrastructure/anthropic-cell-transcriber.ts";
-import { collectBatch, submitBatches } from "../src/modules/math-derive/infrastructure/anthropic-batch.ts";
+import { HubCellTranscriber } from "../src/modules/math-derive/infrastructure/hub-cell-transcriber.ts";
 import { guardDatabase } from "../src/modules/math-derive/application/database-guard.ts";
-import {
-  loadInstructions,
-  OllamaCellTranscriber,
-} from "../src/modules/math-derive/infrastructure/ollama-cell-transcriber.ts";
+import { loadInstructions } from "../src/modules/math-derive/infrastructure/transcription-instructions.ts";
 import { CacheOnlyTranscriber } from "../src/modules/math-derive/application/agent-batches.ts";
 import { exportAgentOrders, importAgentAnswers, readRetranscribeItems } from "../src/modules/math-derive/infrastructure/agent-batch-files.ts";
 import { ThermalGatedTranscriber } from "../src/modules/math-derive/application/thermal-gated-transcriber.ts";
 import { ReserveCellTranscriber } from "../src/modules/math-derive/application/reserve-transcriber.ts";
 import { SplittingCellTranscriber } from "../src/modules/math-derive/application/splitting-transcriber.ts";
-import { IA_HUB_LOCAL_MODELS, isIaHubUrl, openRouterModelOf } from "../src/modules/agents/domain/ia-hub.ts";
+import { IA_HUB_BASE_URL, IA_HUB_LOCAL_MODELS, isIaHubUrl } from "../src/modules/agents/domain/ia-hub.ts";
 import { thermalGuard } from "../src/modules/thermal/infrastructure/thermal-deps.ts";
 import { PrismaConferenceStore } from "../src/modules/math-derive/infrastructure/prisma-conference-store.ts";
 import { sendQueued, type SendReport } from "../src/modules/math-derive/application/send-to-acervo.ts";
-import { topicsOfPublication, type PublicationMap } from "../src/modules/math-derive/domain/acervo.ts";
+import type { PublicationMap } from "../src/modules/math-derive/domain/acervo.ts";
 import { AcervoHttpClient } from "../src/modules/math-derive/infrastructure/acervo-http-client.ts";
 import { loadPublicationMap, readAcervoKey } from "../src/modules/math-derive/infrastructure/acervo-config.ts";
 import { PrismaAcervoStore } from "../src/modules/math-derive/infrastructure/prisma-acervo-store.ts";
 import { readReviewLots, writeReviewLots } from "../src/modules/math-derive/infrastructure/review-files.ts";
-import { RodadaLivroEngine } from "../src/modules/math-derive/infrastructure/rodada-livro-engine.ts";
+import { DEFAULT_ENGINE_TIMEOUT_MS, nodeWasmEngine } from "../src/modules/math-derive/infrastructure/wasm-node-engine.ts";
 
 /**
- * A Conferência do Math Derive em lote (ADR 0018): monta as células de cada trecho de teoria e de
- * cada questão de uma publicação (ou de um capítulo) com a IA local, roda no motor do Math Derive,
- * compara com a resposta do livro e grava o resultado como Célula Conferida.
+ * A Conferência do Math Derive em lote (ADRs 0018 e 0027): monta as células de cada trecho de teoria e de
+ * cada questão de uma publicação (ou de um capítulo) com a IA do IA Hub, confere no motor do Math Derive
+ * (o pacote `@chicofigueiredo/math-derive-wasm`), compara com a resposta do livro e grava o resultado como Célula Conferida.
  *
  *     bun --conditions=react-server run scripts/conferir-math-derive.ts <publicationId> [opções]
  *
  *     --capitulo N        só o capítulo N do livro (1 = "I"); sem ele, o livro inteiro
- *     --ia openrouter|anthropic|ollama|openai  qual IA monta as células (padrão: MATH_DERIVE_AI, depois openrouter)
- *     --modelo M          o modelo (openrouter: padrão z-ai/glm-5.3-flash; anthropic:
- *                         claude-haiku-5-5; ollama e openai: MATH_DERIVE_MODEL, depois AI_MODEL)
- *     --max-tokens N      o teto de tokens de saída por chamada (openrouter e openai; padrão:
- *                         MATH_DERIVE_MAX_TOKENS, depois 32000). Com o llama-server o teto mais o
- *                         prompt cabem no contexto dele (-c)
- *     --esforco low|medium   a profundidade do pensamento do Haiku (padrão: MATH_DERIVE_EFFORT, depois medium).
- *                         No openrouter, só vale se vier na linha de comando: vira `reasoning.effort` do pedido
- *     --enviar-lote       manda os pedidos que o cache não tem pela Message Batches API (50% mais barata)
- *                         e imprime os ids dos lotes; não confere nada
- *     --coletar-lote ID[,ID]  espera o lote terminar e grava as respostas no cache; depois, rode sem
- *                         flag de lote e a Conferência lê tudo do cache
+ *     --modelo M          a Capacidade do IA Hub (padrão: MATH_DERIVE_MODEL, depois AI_MODEL)
+ *     --modelo-reserva M  a Capacidade que assume se um `nuvem-*` responder 404 (padrão: llm-qwen3-14b)
+ *     --max-tokens N      o teto de tokens de saída por chamada (padrão: MATH_DERIVE_MAX_TOKENS, depois 32000)
  *     --estimar-itens N   para a estimativa de custo (padrão 20000, a onda 1)
  *     --cache DIR         onde guardar as respostas da IA (padrão: MATH_DERIVE_CACHE_DIR); refazer
  *                         a conferência com o mesmo cache não chama a IA
@@ -75,10 +44,8 @@ import { RodadaLivroEngine } from "../src/modules/math-derive/infrastructure/rod
  *     --timeout-motor S   segundos que o motor tem por capítulo antes de ser encerrado (padrão 600; capítulo com
  *                         muitas definições pode passar disso)
  *     --lote N            itens por chamada à IA (padrão 4)
- *     --paralelo N        chamadas à IA ao mesmo tempo (padrão 1; só para a nuvem, a placa local atende uma de cada vez)
- *     --formato json      pede só JSON válido, em vez do JSON Schema do formato 2.3
+ *     --paralelo N        chamadas à IA ao mesmo tempo (padrão 1; só para `nuvem-*`, a placa atende uma de cada vez)
  *     --relatorio ARQ     grava o relatório (JSON) neste arquivo
- *     --sem-pausa         (só ollama) não pausa os outros consumidores da IA local
  *     --exportar-revisao DIR   monta, SEM chamar a IA (só o cache em disco), os pares item + células em
  *                         DIR/lote-NN/pares.json (20 itens por lote) para o revisor da transcrição;
  *                         não roda o motor nem grava nada
@@ -88,13 +55,13 @@ import { RodadaLivroEngine } from "../src/modules/math-derive/infrastructure/rod
  *                         reprovadas (saem de Conferida; o motivo vai nas notas da célula); o relatório
  *                         ganha o placar com e sem a revisão, e `ARQ.revisado.json` sai sem as recusadas
  *
- * Transcrição por agentes (subagentes Haiku da assinatura, no lugar da API; só com --ia openrouter):
+ * Transcrição por agentes (subagentes Haiku da assinatura, lançados fora do app):
  *
  *     --exportar-pedidos DIR    SEM IA: para cada chamada que o cache ainda não tem, grava em
  *                         DIR/lote-NN/pedidos.json (uns 20 itens por lote) o system prompt, a mensagem e o formato
  *                         de saída, e o LEIA.md do agente; o agente escreve DIR/lote-NN/respostas.json
  *     --importar-respostas DIR  valida cada respostas.json com o leitor da API e grava no cache, sob a chave que o
- *                         OpenRouter usaria; o que não vale vai para DIR/invalidas.json. Não precisa de publicationId
+ *                         transcritor usaria; o que não vale vai para DIR/invalidas.json. Não precisa de publicationId
  *     --retranscrever-itens ARQ.json  junto com --exportar-pedidos: exporta os pedidos que contêm esses itens MESMO
  *                         que estejam no cache, com as células antigas, os problemas apontados e um adendo extra
  *                         (comando em célula própria; corrija o que o revisor apontou). ARQ.json: array de
@@ -115,27 +82,15 @@ import { RodadaLivroEngine } from "../src/modules/math-derive/infrastructure/rod
  *     --acervo-paralelo N pedidos ao mesmo tempo (1 ou 2; padrão 1)
  *     --acervo-saude      só consulta GET /healthz do acervo e sai (não manda célula nenhuma)
  *
- * Com o OpenRouter a chave vem de OPENROUTER_API_KEY (apps/web/.env.local), nunca é impressa; o pedido
- * exige provedor que aceite o JSON Schema e que não guarde nem treine com o texto dos livros.
+ * A IA é sempre a do IA Hub: AI_BASE_URL (o Hub, na tailnet; sem ela vale o endereço padrão) e AI_API_KEY
+ * (a chave do projeto lbb), nunca impressa nem gravada. Com um `nuvem-*`, se o Hub responder 404
+ * `model_not_available`, a rodada passa à Capacidade local de reserva. Os modos que só leem o cache
+ * (--so-cache, --exportar-pedidos, --exportar-revisao) não precisam de chave nem de rede.
  *
- * `--ia openai` com o IA Hub (AI_BASE_URL=http://100.82.105.82:4000/v1, AI_API_KEY a chave do projeto):
- * `--modelo` é a Capacidade (`llm-qwen3-14b`, `nuvem-qwen4-35b-a3b`...). Com um `nuvem-*`, se o Hub
- * responder 404 `model_not_available` (sem a chave da nuvem lá), a rodada passa à reserva: o
- * OpenRouter direto (OPENROUTER_API_KEY; o modelo vem da tabela de ia-hub.ts ou de
- * `--modelo-reserva SLUG`), ou, sem essa chave, a Capacidade local `llm-qwen3-14b`.
- *
- * `--ia openai` fala com um servidor OpenAI-compatível (o llama-server local, `lbb-llama`): a base
- * vem de AI_BASE_URL (com o /v1; ex.: http://127.0.0.1:28091/v1) e o modelo de AI_MODEL ou --modelo.
- * Ele usa a placa: rode dentro do gpu-turno.sh, com o servidor já no ar; a pausa do dag é do gpu-turno,
- * e não deste script.
- *
- * Com a Anthropic ou o OpenRouter a Conferência NÃO usa a placa: não passa pelo gpu-turno.sh nem pausa o dag. A
- * credencial vem de ANTHROPIC_API_KEY ou do perfil do `ant auth login`; nunca é impressa nem gravada.
- * O texto dos livros sai da máquina (o dono aceitou em 07/12/2026).
- *
- * Variáveis: DATABASE_URL, AI_BASE_URL (o Ollama), MATH_DERIVE_AI, MATH_DERIVE_EFFORT, MATH_DERIVE_DIR (o repositório do Math Derive, só
- * leitura), MATH_DERIVE_CACHE_DIR, MATH_DERIVE_MODEL, LOCAL_AI_CONSUMERS. Rode com o dev server
- * parado, ou numa cópia do banco.
+ * Variáveis: DATABASE_URL, AI_BASE_URL, AI_API_KEY, AI_MODEL, AI_HUB_QUEUE_URL/KEY, MATH_DERIVE_DIR (o
+ * repositório do Math Derive, só leitura: instruções de transcrição e publicacoes.json),
+ * MATH_DERIVE_CACHE_DIR, MATH_DERIVE_MODEL, MATH_DERIVE_MAX_TOKENS. Rode com o dev server parado, ou
+ * numa cópia do banco.
  */
 
 function option(args: readonly string[], name: string): string | undefined {
@@ -233,10 +188,7 @@ async function main(): Promise<void> {
   }
 
   if (env.mathDeriveDir === null) throw new Error("MATH_DERIVE_DIR não definido (a pasta do repositório do Math Derive).");
-  const ai = option(args, "--ia") ?? env.mathDeriveAi ?? "openrouter";
-  if (ai !== "openrouter" && ai !== "anthropic" && ai !== "ollama" && ai !== "openai") {
-    throw new Error(`--ia / MATH_DERIVE_AI inválido: ${ai} (openrouter, anthropic, ollama ou openai)`);
-  }
+  if (args.includes("--ia")) throw new Error("--ia saiu: a IA das células é sempre a do IA Hub (ADR 0027).");
   const maxTokensOption = option(args, "--max-tokens");
   const maxTokens = maxTokensOption !== undefined ? Number(maxTokensOption) : env.mathDeriveMaxTokens;
   if (maxTokens !== null && maxTokens !== undefined && (!Number.isInteger(maxTokens) || maxTokens <= 0)) {
@@ -250,128 +202,53 @@ async function main(): Promise<void> {
   if (redoFile !== undefined && ordersDir === undefined) throw new Error("--retranscrever-itens vai junto com --exportar-pedidos DIR.");
   if (args.includes("--sobrescrever")) throw new Error("--sobrescrever é do --importar-respostas.");
   const onlyCache = args.includes("--so-cache");
-  if ((ordersDir !== undefined || onlyCache) && ai !== "openrouter") throw new Error("--exportar-pedidos e --so-cache são do --ia openrouter.");
   if ((ordersDir !== undefined || onlyCache) && !cacheDir) throw new Error("--exportar-pedidos e --so-cache precisam do cache em disco (--cache ou MATH_DERIVE_CACHE_DIR).");
   const noNetwork = exportDir !== undefined || ordersDir !== undefined || onlyCache;
-  if (exportDir !== undefined && ai === "ollama") throw new Error("--exportar-revisao lê o cache do openrouter ou da anthropic.");
   if (exportDir !== undefined && !cacheDir) throw new Error("--exportar-revisao precisa do cache em disco (--cache ou MATH_DERIVE_CACHE_DIR).");
   const instructions = await loadInstructions(env.mathDeriveDir);
 
-  let transcriber: CellTranscriber;
-  let anthropicTranscriber: AnthropicCellTranscriber | null = null;
-  let client: Anthropic | null = null;
-  if (ai === "openrouter") {
-    const apiKey = noNetwork ? "so-cache" : process.env["OPENROUTER_API_KEY"];
-    if (apiKey === undefined || apiKey.trim() === "") {
-      throw new Error("Sem OPENROUTER_API_KEY: ponha a chave em apps/web/.env.local (OPENROUTER_API_KEY=...).");
-    }
-    const configured = option(args, "--modelo") ?? env.mathDeriveModel;
-    const effortFlag = option(args, "--esforco");
-    if (effortFlag !== undefined && effortFlag !== "low" && effortFlag !== "medium" && effortFlag !== "high") {
-      throw new Error(`--esforco inválido: ${effortFlag} (low, medium ou high)`);
-    }
-    const openrouterEffort = effortFlag as "low" | "medium" | "high" | undefined;
-    transcriber = new OpenRouterCellTranscriber({
-      apiKey: apiKey.trim(),
-      model: configured?.includes("/") ? configured : DEFAULT_OPENROUTER_MODEL,
+  const model = option(args, "--modelo") ?? env.mathDeriveModel ?? env.aiModel;
+  if (model === null || model === undefined) throw new Error("Sem modelo: use --modelo, MATH_DERIVE_MODEL ou AI_MODEL.");
+  const baseUrl = env.aiBaseUrl ?? IA_HUB_BASE_URL;
+  if (!noNetwork && !isIaHubUrl(baseUrl)) {
+    throw new Error("A Conferência só chama a IA pelo IA Hub: aponte AI_BASE_URL para o Hub (ADR 0027).");
+  }
+  const apiKey = noNetwork ? "so-cache" : (env.aiApiKey ?? "");
+  if (apiKey === "") throw new Error("Sem AI_API_KEY: ponha a chave do projeto lbb no IA Hub em apps/web/.env.local.");
+
+  const hubTranscriber = (name: string, extra: { queue?: boolean } = {}): HubCellTranscriber =>
+    new HubCellTranscriber({
+      apiKey,
+      model: name,
       instructions,
+      baseUrl,
       cacheDir: cacheDir ?? null,
-      ...(maxTokens ? { maxTokens } : {}),
-      ...(openrouterEffort ? { reasoningEffort: openrouterEffort } : {}),
-      ...(noNetwork
-        ? { cacheOnly: true, fetch: (() => Promise.reject(new Error("sem rede: só o cache"))) as unknown as typeof fetch }
+      ...(extra.queue && env.aiTuning.hubQueue !== null
+        ? { queue: { ...env.aiTuning.hubQueue, onStatus: (status: string) => console.log(`  [IA Hub] ${status}`) } }
         : {}),
-    });
-  } else if (ai === "openai") {
-    if (env.aiBaseUrl === null) throw new Error("AI_BASE_URL não definido (a base do servidor OpenAI-compatível, com o /v1).");
-    const model = option(args, "--modelo") ?? env.mathDeriveModel ?? env.aiModel;
-    if (model === null || model === undefined) throw new Error("Sem modelo: use --modelo, MATH_DERIVE_MODEL ou AI_MODEL.");
-    // A placa local esquenta: a autopausa térmica (ADR 0016; THERMAL_PAUSE=off a desliga) espera antes de cada chamada.
-    const queue = env.aiTuning.hubQueue === null ? {} : { queue: { ...env.aiTuning.hubQueue, onStatus: (status: string) => console.log(`  [IA Hub] ${status}`) } };
-    const local = new OpenRouterCellTranscriber({
-      // O llama-server local não pede chave; um servidor que peça a recebe em AI_API_KEY.
-      apiKey: env.aiApiKey ?? "local",
-      ...queue,
-      model,
-      instructions,
-      cacheDir: cacheDir ?? null,
-      baseUrl: env.aiBaseUrl,
-      openaiCompatible: true,
       ...(maxTokens ? { maxTokens } : {}),
-      ...(exportDir !== undefined ? { cacheOnly: true } : {}),
+      ...(noNetwork ? { cacheOnly: true } : {}),
     });
+  // Quem monta os pedidos (e as chaves do cache) da transcrição por agentes.
+  const primary = hubTranscriber(model, { queue: true });
+  let transcriber: CellTranscriber = primary;
+  if (!noNetwork) {
     // O teto do Hub (504 generation_timeout, 900 s): o lote que não termina é dividido ao meio.
-    let chosen: CellTranscriber = isIaHubUrl(env.aiBaseUrl) ? new SplittingCellTranscriber(local, (m) => console.log(m)) : local;
-    // O IA Hub com um `nuvem-*`: enquanto o Hub não tiver a chave da nuvem, ele responde 404
-    // `model_not_available`, e a reserva assume — o OpenRouter direto, ou a Capacidade local do Hub.
-    if (isIaHubUrl(env.aiBaseUrl) && model.startsWith("nuvem-") && exportDir === undefined) {
-      const reserveModel = option(args, "--modelo-reserva") ?? openRouterModelOf(model);
-      const openrouterKey = process.env["OPENROUTER_API_KEY"]?.trim();
-      const reserve =
-        openrouterKey && reserveModel !== null
-          ? new OpenRouterCellTranscriber({
-              apiKey: openrouterKey,
-              model: reserveModel,
-              instructions,
-              cacheDir: cacheDir ?? null,
-              ...(maxTokens ? { maxTokens } : {}),
-            })
-          : new OpenRouterCellTranscriber({
-              apiKey: env.aiApiKey ?? "",
-              model: IA_HUB_LOCAL_MODELS.text ?? "llm-qwen3-14b",
-              instructions,
-              cacheDir: cacheDir ?? null,
-              baseUrl: env.aiBaseUrl,
-              openaiCompatible: true,
-              ...(maxTokens ? { maxTokens } : {}),
-            });
+    let chosen: CellTranscriber = new SplittingCellTranscriber(primary, (m) => console.log(m));
+    // Um `nuvem-*` sem a chave da nuvem no Hub responde 404 `model_not_available`: a local assume.
+    if (model.startsWith("nuvem-")) {
+      const reserve = hubTranscriber(option(args, "--modelo-reserva") ?? IA_HUB_LOCAL_MODELS.text ?? "llm-qwen3-14b");
       console.log(`IA Hub: ${model}; reserva se a nuvem do Hub responder 404: ${reserve.model}`);
       chosen = new ReserveCellTranscriber(chosen, reserve, (m) => console.log(m));
     }
-    transcriber = exportDir !== undefined ? chosen : new ThermalGatedTranscriber(chosen, thermalGuard(), (m) => console.log(m));
-  } else if (ai === "anthropic") {
-    const effort = option(args, "--esforco") ?? env.mathDeriveEffort ?? "medium";
-    if (effort !== "low" && effort !== "medium") throw new Error(`--esforco inválido: ${effort} (low ou medium)`);
-    const configured = option(args, "--modelo") ?? env.mathDeriveModel;
-    const model = configured?.startsWith("claude-") ? configured : "claude-haiku-5-5";
-    client = exportDir !== undefined ? new Anthropic({ apiKey: "so-cache" }) : new Anthropic();
-    // Falha cedo e com mensagem clara se não há credencial (a contagem de tokens não custa nada).
-    if (exportDir === undefined) {
-      try {
-        await client.messages.countTokens({ model, messages: [{ role: "user", content: "ok" }] });
-      } catch (error) {
-        throw explainError(error);
-      }
-    }
-    anthropicTranscriber = new AnthropicCellTranscriber({
-      client,
-      model,
-      effort: effort as Effort,
-      instructions,
-      cacheDir: cacheDir ?? null,
-      ...(exportDir !== undefined ? { cacheOnly: true } : {}),
-    });
-    transcriber = anthropicTranscriber;
-  } else {
-    if (env.aiBaseUrl === null) throw new Error("AI_BASE_URL não definido (o endereço do Ollama).");
-    const model = option(args, "--modelo") ?? env.mathDeriveModel ?? env.aiModel;
-    if (model === null || model === undefined) throw new Error("Sem modelo: use --modelo ou MATH_DERIVE_MODEL.");
-    transcriber = new OllamaCellTranscriber({
-      baseUrl: env.aiBaseUrl,
-      model,
-      instructions,
-      cacheDir: cacheDir ?? null,
-      ...(option(args, "--formato") === "json" ? { format: "json" as const } : {}),
-    });
+    // A placa local esquenta: a autopausa térmica (ADR 0016; THERMAL_PAUSE=off a desliga) espera antes de cada chamada.
+    transcriber = new ThermalGatedTranscriber(chosen, thermalGuard(), (m) => console.log(m));
   }
   const engineTimeout = option(args, "--timeout-motor");
   if (engineTimeout !== undefined && (!Number.isInteger(Number(engineTimeout)) || Number(engineTimeout) < 1)) {
     throw new Error(`--timeout-motor inválido: ${engineTimeout} (segundos, inteiro a partir de 1)`);
   }
-  const engine = new RodadaLivroEngine(
-    `${env.mathDeriveDir}/target/release/examples/rodada_livro`,
-    engineTimeout !== undefined ? Number(engineTimeout) * 1000 : undefined,
-  );
+  const engine = nodeWasmEngine(engineTimeout !== undefined ? Number(engineTimeout) * 1000 : DEFAULT_ENGINE_TIMEOUT_MS);
 
   // A coleção de cada publicação (e, dela, a área do motor) vem do mesmo `publicacoes.json` do envio ao acervo.
   // Sem ele o motor roda sem área, o que muda a política de função (`g(2)` sem declaração), então avisa.
@@ -380,14 +257,6 @@ async function main(): Promise<void> {
     publications = await loadPublicationMap(env.mathDeriveDir);
   } catch (error) {
     console.warn(`${error instanceof Error ? error.message : error} O motor roda sem área.`);
-  }
-
-  // A pausa dos outros consumidores da IA local só vale com o Ollama: a Anthropic não usa a placa.
-  let lease = NO_LEASE;
-  if (ai === "ollama" && !args.includes("--sem-pausa")) {
-    const consumers = parseConsumers(env.localAiConsumers);
-    for (const problem of consumers.problems) console.warn(problem);
-    lease = new LocalAiLease({ consumers: consumers.consumers, runner: new ProcessCommandRunner(), log: (m) => console.log(m) });
   }
 
   const chapter = option(args, "--capitulo");
@@ -407,7 +276,7 @@ async function main(): Promise<void> {
   if (ordersDir !== undefined) {
     const retranscribe = redoFile === undefined ? undefined : await readRetranscribeItems(redoFile);
     const r = await exportAgentOrders(
-      { store: new PrismaConferenceStore(), preparer: transcriber as OpenRouterCellTranscriber, instructions, cacheDir: cacheDir as string, ...(publications ? { publications } : {}) },
+      { store: new PrismaConferenceStore(), preparer: primary, instructions, cacheDir: cacheDir as string, ...(publications ? { publications } : {}) },
       { ...planOptions, dir: ordersDir, ...(retranscribe === undefined ? {} : { retranscribe }) },
     );
     if (r.retranscribe !== undefined) {
@@ -452,33 +321,10 @@ async function main(): Promise<void> {
     for (const problem of review.problems) console.log(`revisão: ${problem}`);
   }
 
-  const collect = option(args, "--coletar-lote");
-  if (args.includes("--enviar-lote") || collect !== undefined) {
-    if (anthropicTranscriber === null || client === null) throw new Error("Os lotes são da API da Anthropic (--ia anthropic).");
-    const plan = await planTranscription(new PrismaConferenceStore(), planOptions);
-    const requests: PreparedRequest[] = plan.batches.map((group) =>
-      (anthropicTranscriber as AnthropicCellTranscriber).prepare(group.map((b) => b.item), plan.publication.convention, topicsOfPublication(publications, plan.publication.id)),
-    );
-    const pathOf = (key: string): string | null => (anthropicTranscriber as AnthropicCellTranscriber).cachePathOf(key);
-    if (collect === undefined) {
-      const sent = await submitBatches(client, requests, pathOf, (m) => console.log(m));
-      console.log(`${sent.submitted} pedidos enviados, ${sent.alreadyCached} já estavam no cache`);
-      console.log(`lotes: ${sent.batchIds.join(",") || "(nenhum)"}`);
-      console.log("Quando terminarem: --coletar-lote <ids>, e depois rode sem flag de lote.");
-    } else {
-      const byKey = new Map(requests.map((r) => [r.key, r]));
-      for (const id of collect.split(",")) {
-        const result = await collectBatch(client, id, byKey, anthropicTranscriber.model, pathOf, { log: (m) => console.log(m) });
-        console.log(`lote ${id}: ${result.status}, ${result.saved} respostas no cache, ${result.refused} recusadas, ${result.failed} com falha`);
-      }
-    }
-    return;
-  }
-
   const cacheOnlyRun = onlyCache ? new CacheOnlyTranscriber(transcriber) : null;
   const started = Date.now();
   const report = await conferPublication(
-    { store: new PrismaConferenceStore(), transcriber: cacheOnlyRun ?? transcriber, engine, lease, ...(publications ? { publications } : {}) },
+    { store: new PrismaConferenceStore(), transcriber: cacheOnlyRun ?? transcriber, engine, ...(publications ? { publications } : {}) },
     {
       publicationId,
       save: !simulate,
@@ -521,20 +367,10 @@ async function main(): Promise<void> {
     `IA: ${report.aiCalls} chamadas (${report.aiCached} do cache), ${(report.aiMs / 1000).toFixed(0)} s · ` +
       `motor ${(report.engineMs / 1000).toFixed(0)} s · total ${(totalMs / 1000).toFixed(0)} s`,
   );
-  if (ai === "openrouter" || ai === "anthropic") {
+  if (report.aiUsage.length > 0) {
     const usage = sumUsage(report.aiUsage);
-    const total = (batch: boolean | null): number | null => {
-      let sum = 0;
-      for (const u of report.aiUsage) {
-        const c = costOf(report.model, batch === null ? u : { ...u, batch });
-        if (c === null) return null;
-        sum += c;
-      }
-      return sum;
-    };
-    const cost = total(null);
-    const costDirect = total(false);
-    const costBatch = total(true);
+    const costs = report.aiUsage.map((u) => costOf(report.model, u));
+    const cost = costs.includes(null) ? null : (costs as number[]).reduce((n, c) => n + c, 0);
     const cachedCalls = report.aiUsage.filter((u) => u.cached).length;
     console.log(
       `uso: ${usage.inputTokens} entrada · ${usage.outputTokens} saída · ${usage.cacheReadTokens} cache lido · ` +
@@ -545,14 +381,11 @@ async function main(): Promise<void> {
       const hits = afterFirst.filter((u) => u.cacheReadTokens > 0).length;
       console.log(`cache de prompt: lido em ${hits} de ${afterFirst.length} chamadas depois da primeira`);
     }
-    if (cost !== null && costDirect !== null && (ai !== "anthropic" || costBatch !== null)) {
+    if (cost !== null) {
       const items = Math.max(report.items, 1);
       const wave = Number(option(args, "--estimar-itens") ?? "20000");
       console.log(`custo real pelo usage: US$ ${cost.toFixed(4)} (US$ ${(cost / items).toFixed(5)} por item)`);
-      console.log(
-        `estimativa para ${wave} itens: US$ ${((costDirect / items) * wave).toFixed(0)} em chamadas diretas` +
-          (ai === "anthropic" && costBatch !== null ? `, US$ ${((costBatch / items) * wave).toFixed(0)} em lote` : ""),
-      );
+      console.log(`estimativa para ${wave} itens: US$ ${((cost / items) * wave).toFixed(0)}`);
     }
     if (report.aiRefusals.length > 0) console.log(`recusados pela IA: ${report.aiRefusals.join(", ")}`);
   }

@@ -8,9 +8,9 @@ import type { CellTranscriber, TranscribeOutcome } from "./ports";
 /**
  * A transcrição pelo IA Hub, com uma reserva para quando o Hub não tem o modelo da nuvem.
  *
- * Enquanto o Hub não tiver a chave do OpenRouter, um `nuvem-*` responde 404 `model_not_available`;
- * tentar de novo não muda nada. Na primeira vez, avisa e passa a usar a reserva (o OpenRouter
- * direto) até o fim da rodada — sem gastar uma chamada ao Hub por lote para ouvir o mesmo 404.
+ * Enquanto o Hub não tiver a chave da nuvem, um `nuvem-*` responde 404 `model_not_available`;
+ * tentar de novo não muda nada. Na primeira vez, avisa e passa a usar a reserva (uma Capacidade
+ * local do Hub) até o fim da rodada — sem gastar uma chamada ao Hub por lote para ouvir o mesmo 404.
  */
 export class ReserveCellTranscriber implements CellTranscriber {
   private useReserve = false;

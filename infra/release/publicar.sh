@@ -84,7 +84,9 @@ else
 
   # ── 2. Dependências ──────────────────────────────────────────────────────────
   passo "2/6 bun install --frozen-lockfile"
-  (cd "$DEST" && m bun install --frozen-lockfile)
+  # O @chicofigueiredo/math-derive-wasm é privado (GitHub Packages): o .npmrc da raiz lê o token de
+  # NODE_AUTH_TOKEN. Sem a variável, usa o do `gh`, só para este passo; o token nunca é impresso.
+  (cd "$DEST" && NODE_AUTH_TOKEN="${NODE_AUTH_TOKEN:-$(gh auth token 2>/dev/null || true)}" m bun install --frozen-lockfile)
 
   # ── 3. O ambiente da release: os MESMOS dados do dev, por caminho absoluto ───
   passo "3/6 .env.production.local (banco e storage do dev, caminhos absolutos)"
