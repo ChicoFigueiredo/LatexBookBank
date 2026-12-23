@@ -47,6 +47,15 @@ describe("os lotes da IA", () => {
     expect(batchesOf([], 4, 100)).toEqual([]);
   });
 
+  it("exemplo e abertura de capítulo vão em pedidos próprios: os pedidos já respondidos não mudam", () => {
+    const old = [built("cap01-s01.intro"), built("cap01-s01.e1"), built("cap01-s01.e2"), built("cap01-s01.e3")];
+    const [intro, ...exercises] = old as [BuiltItem, ...BuiltItem[]];
+    const withExamples = [built("cap01-s00.intro"), intro, built("cap01-s01.x1"), built("cap01-s01.x2~2"), ...exercises];
+    const ids = batchesOf(withExamples, 2, 10_000).map((b) => b.map((x) => x.item.id));
+    expect(ids.slice(0, 2)).toEqual(batchesOf(old, 2, 10_000).map((b) => b.map((x) => x.item.id)));
+    expect(ids.slice(2)).toEqual([["cap01-s00.intro"], ["cap01-s01.x1", "cap01-s01.x2~2"]]);
+  });
+
   it("o exercício das negações vai inteiro com o que classifica as negações, senão o V/F não chega à IA", () => {
     const neg = (id: string): BuiltItem => ({
       ...built(id),

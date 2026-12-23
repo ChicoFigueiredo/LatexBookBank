@@ -131,6 +131,13 @@ export function batchesOf(
   maxItems: number,
   maxChars: number,
 ): BuiltItem[][] {
+  // O cache guarda a resposta do pedido inteiro. Exemplos e aberturas de capítulo entraram depois: em
+  // pedidos próprios, os que já estavam respondidos continuam iguais.
+  const later = items.filter((built) => /\.x|-s00\.intro$/.test(built.item.id));
+  if (later.length > 0 && later.length < items.length) {
+    const first = items.filter((built) => !later.includes(built));
+    return [...batchesOf(first, maxItems, maxChars), ...batchesOf(later, maxItems, maxChars)];
+  }
   // As unidades que não se separam: um item, ou o exercício das negações com o que as classifica.
   const units: BuiltItem[][] = [];
   for (let i = 0; i < items.length; i += 1) {
