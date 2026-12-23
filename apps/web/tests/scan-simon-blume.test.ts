@@ -78,3 +78,21 @@ describe("Simon & Blume: as respostas", () => {
     expect(simonAnswersToBlocks("and so on.\n8.11 b) 2")).toBe("and so on.\nExercises 8\n11. b) 2");
   });
 });
+
+describe("Simon & Blume: o que o OCR perde", () => {
+  const items = proposalOf("perdas", "book-simon-blume-v1");
+  const byKey = new Map(items.map((item) => [item.key, item]));
+
+  it("o título de seção que o OCR estragou é seção, e a teoria dele não entra no último exercício", () => {
+    expect(byKey.get("SECTION:5.3")?.kind).toBe("SECTION");
+    expect(items.filter((item) => item.kind === "EXERCISE").every((item) => !/^\s*5\.3\s+THE/im.test(item.text))).toBe(true);
+  });
+
+  it("o número de margem lido errado abre o exercício na sequência do capítulo", () => {
+    expect(byKey.get("QUESTION:5:11")?.parentKey).toBe("GROUP:5");
+  });
+
+  it("o número de margem lido abaixo da linha leva o enunciado junto (nada de recorte só com o número)", () => {
+    for (const key of ["QUESTION:8:22", "QUESTION:8:31"]) expect(byKey.get(key)!.text.replace(/^\W*[\d.]+\s*/, "").length).toBeGreaterThan(20);
+  });
+});

@@ -1,5 +1,5 @@
 import type { AnchorMatch, CaptureProfile, DocumentZone, DraftItem, WalkContext } from "../capture-profile";
-import type { PageModel } from "../page";
+import type { PageModel, TextLine } from "../page";
 import type { ScanKind } from "../proposal";
 import { fillGaps, mergeDangling, trimHeadRegions, withVisionCriterionEn } from "./alglin-en-kit";
 import { inkFigureGraphics } from "../ink-figures";
@@ -37,6 +37,36 @@ const CHAPTERS: readonly (readonly [number, string])[] = [
   [22, "Economic Applications"], [23, "Eigenvalues and Eigenvectors"], [24, "Ordinary Differential Equations: Scalar Equations"],
   [25, "Ordinary Differential Equations: Systems of Equations"], [26, "Determinants: The Details"], [27, "Subspaces Attached to a Matrix"],
   [28, "Applications of Linear Independence"], [29, "Limits and Compact Sets"], [30, "Calculus of Several Variables II"],
+];
+
+/**
+ * Os títulos que a camada de OCR não entrega na forma "n.m TÍTULO EM MAIÚSCULAS": os de "(optional)", os de caixa mista ("14.9 Epilogue"), o
+ * número sozinho na margem ("14.6", o título na linha de baixo), o número mal lido ("124" por "12.4", "5.38" por "5.3") e as "NOTES" do fim do
+ * capítulo 21. Sem eles o último exercício da lista anterior engole a teoria que vem depois. Página do PDF, topo da linha (pontos) e o texto
+ * que a linha começa a ter; este livro é um PDF fixo, como o sumário de `CHAPTERS`.
+ */
+const LOST_HEADS: readonly { readonly page: number; readonly y: number; readonly code: string; readonly starts: RegExp; readonly title: string }[] = [
+  { page: 65, y: 31, code: "5.3", starts: /^5\.3/, title: "Logarithms" },
+  { page: 155, y: 261, code: "8.6", starts: /^8\.6/, title: "Partitioned Matrices (optional)" },
+  { page: 158, y: 30, code: "8.7", starts: /^8\.7/, title: "Decomposing Matrices (optional)" },
+  { page: 242, y: 467, code: "12.4", starts: /^12\.?4/, title: "Closed Sets" },
+  { page: 295, y: 350, code: "14.6", starts: /^14\.6/, title: "Directional Derivatives and Gradients" },
+  { page: 309, y: 28, code: "14.9", starts: /^14\.9/, title: "Epilogue" },
+  { page: 340, y: 258, code: "15.5", starts: /^15\.5/, title: "The Inverse Function Theorem (optional)" },
+  { page: 517, y: 36, code: "notes", starts: /^NOTES$/, title: "Notes" },
+  { page: 630, y: 505, code: "24.4", starts: /^24\.4/, title: "Existence of Solutions" },
+  { page: 745, y: 481, code: "27.7", starts: /^27\.7/, title: "Appendix" },
+];
+
+/**
+ * Os exercícios cujo número a camada de OCR perdeu ("73" por "7.3", "§.11" por "5.11", nada no lugar de "25.29") ou leu errado ("11.18" por
+ * "11.15", "19.18" por "19.15", "6.1" por "6.7", "1.25" por "7.25"): página do PDF, topo da linha que o começa (pontos) e o número impresso,
+ * conferidos na imagem da página. Sem eles o exercício some (vai dentro do anterior) ou fica com o número errado, e a resposta não casa.
+ */
+const LOST_NUMBERS: readonly (readonly [page: number, y: number, chapter: number, number: number])[] = [
+  [79, 414, 5, 11], [96, 230, 6, 7], [104, 30, 7, 3], [104, 137, 7, 5], [108, 535, 7, 9], [116, 411, 7, 18], [126, 445, 7, 25],
+  [127, 29, 7, 26], [161, 289, 8, 42], [169, 364, 9, 1], [174, 173, 9, 17], [225, 383, 11, 15], [443, 92, 19, 15], [581, 78, 23, 16],
+  [683, 404, 25, 29], [683, 470, 25, 30],
 ];
 
 const wordsOf = (text: string): string[] => (text.normalize("NFC").toLowerCase().match(/[a-z]{4,}/g) ?? []);
@@ -166,6 +196,21 @@ function classify(context: WalkContext): AnchorMatch | null {
     }
   }
 
+  const lost = LOST_HEADS.find((entry) => entry.page === line.pageNumber && Math.abs(line.y0 - entry.y) <= 4 && entry.starts.test(squash(text)));
+  if (lost !== undefined && chapter !== "0") {
+    return {
+      kind: "SECTION",
+      label: lost.code,
+      number: lost.code,
+      title: lost.title,
+      extent: "heading",
+      lines: 1,
+      confidence: { pattern: 0.9, typography: 0.8, continuity: 0.9 },
+      evidence: ["título de seção que a camada não entrega em maiúsculas (lista do perfil)"],
+      closes: ["EXERCISE_GROUP"],
+    };
+  }
+
   const group = [...context.open].reverse().find((element) => element.kind === "EXERCISE_GROUP");
   const open = context.open.at(-1)?.kind;
 
@@ -209,6 +254,25 @@ function classify(context: WalkContext): AnchorMatch | null {
         confidence: { pattern: 0.9, typography: 0.8, continuity: 0.9 },
         evidence: ["título da seção em maiúsculas, na sequência do capítulo", `seção ${code}`],
         closes: ["EXERCISE_GROUP"],
+      };
+    }
+  }
+
+  // O exercício de número perdido ou mal lido (lista do perfil).
+  if (group !== undefined && (open === "EXERCISE_GROUP" || open === "EXERCISE" || open === "ITEM")) {
+    const fixed = LOST_NUMBERS.find(([p, y, c]) => p === line.pageNumber && Math.abs(line.y0 - y) <= 6 && String(c) === chapter);
+    const before = Number.parseInt(context.lastSibling("EXERCISE")?.number ?? "0", 10);
+    if (fixed !== undefined && fixed[3] > before) {
+      return {
+        kind: "EXERCISE",
+        label: `${fixed[3]}.`,
+        number: String(fixed[3]),
+        title: null,
+        extent: "until-boundary",
+        lines: 1,
+        confidence: { pattern: 0.8, continuity: 0.9, typography: 0.7 },
+        evidence: [`número ${chapter}.${fixed[3]} da lista do perfil (a camada o perdeu ou leu errado)`],
+        metadata: { printed: `${chapter}.${fixed[3]}` },
       };
     }
   }
@@ -267,6 +331,22 @@ function classify(context: WalkContext): AnchorMatch | null {
   return null;
 }
 
+/**
+ * O número do exercício fica numa linha própria na margem, um ou dois pontos **abaixo** da primeira linha do enunciado: lida na ordem da página, a
+ * primeira linha do enunciado vinha antes do número e ficava no exercício anterior (o recorte saía só com o número, e a visão inventava o
+ * enunciado). A linha do número sobe até o topo da linha de texto ao lado dela.
+ */
+export function alignMarginNumbers(page: PageModel): PageModel {
+  const marks = page.lines.filter((line) => line.x0 < page.width * 0.25 && line.x1 - line.x0 < page.width * 0.1 && /^\W{0,2}\d{1,2}[.,]?\d{0,3}$/.test(squash(line.text)));
+  if (marks.length === 0) return page;
+  const moved = new Map<TextLine, number>();
+  for (const mark of marks) {
+    const beside = page.lines.filter((line) => line !== mark && line.x0 >= mark.x1 && line.y0 < mark.y0 && mark.y0 - line.y0 <= 5);
+    if (beside.length > 0) moved.set(mark, Math.min(...beside.map((line) => line.y0)));
+  }
+  return moved.size === 0 ? page : { ...page, lines: page.lines.map((line) => (moved.has(line) ? { ...line, y0: moved.get(line)! } : line)) };
+}
+
 /** Antes do capítulo 1 (capa, sumário, prefácio) e depois do último capítulo (respostas, índice) não há estrutura a propor. */
 export function zonesOf(pages: readonly PageModel[]): DocumentZone[] {
   const isChapterOne = (page: PageModel) => page.lines.some((line) => line.y0 <= page.height * 0.35 && /^C\s*H\s*A\s*P\s*T\s*E\s*R\s*[1lI|]$/i.test(line.text.replace(/\s+/g, " ").trim()));
@@ -316,6 +396,7 @@ export const bookSimonBlumeV1: CaptureProfile = {
   settings: { defaultQuestionType: "DISCURSIVE", emitContent: false, autoAcceptThreshold: 0.8 },
 
   zones: zonesOf,
+  prepare: (pages) => pages.map(alignMarginNumbers),
 
   // A página é uma imagem só: o gráfico está nos pixels, não em traços do PDF (como no Ross).
   pixelGraphics: { dpi: 100, analyze: inkFigureGraphics },
@@ -346,7 +427,8 @@ export const bookSimonBlumeV1: CaptureProfile = {
       if (draft.kind === "ITEM") return parent !== null && draft.number !== null ? `${parent.key}:${draft.number}` : null;
       return null;
     });
-    const { drafts: filled, gapped } = fillGaps(trimHeadRegions(mergeDangling(keyed)), context.pages);
+    // As "NOTES" só servem para fechar o exercício anterior.
+    const { drafts: filled, gapped } = fillGaps(trimHeadRegions(mergeDangling(keyed.filter((draft) => draft.key !== "SECTION:notes"))), context.pages);
     return filled.map((draft) => withVisionCriterionEn(draft, draft.kind === "EXERCISE" ? "simon-item" : null, gapped.has(draft.key) ? ["display formula (gap)"] : [], { allToVision: true }));
   },
 
