@@ -12,6 +12,8 @@ concurrency:
 
 permissions:
   contents: read
+  # O @chicofigueiredo/math-derive-wasm é privado (GitHub Packages); ver o .npmrc da raiz.
+  packages: read
 
 jobs:
   verify:
@@ -37,6 +39,9 @@ jobs:
       # que foi commitado, não uma árvore de dependências que ele mesmo decidiu.
       - name: Install
         run: bun install --frozen-lockfile
+        env:
+          # O pacote precisa dar acesso a este repositório; senão, o segredo com `read:packages`.
+          NODE_AUTH_TOKEN: ${{ secrets.PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
 
       # O client do Prisma é gerado, não versionado. Sem isto, typecheck e testes não acham
       # os tipos e a falha aparece como erro de import, escondendo a causa.
@@ -102,6 +107,9 @@ jobs:
 
       - name: Install
         run: bun install --frozen-lockfile
+        env:
+          # O pacote precisa dar acesso a este repositório; senão, o segredo com `read:packages`.
+          NODE_AUTH_TOKEN: ${{ secrets.PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Test renderer
         run: bun run test

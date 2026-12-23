@@ -15,7 +15,7 @@ sem que nenhuma regra de negócio saiba qual infraestrutura está por trás.
 ## Começando
 
 ```bash
-bun install
+bun install     # com NODE_AUTH_TOKEN=$(gh auth token): há um pacote privado no GitHub Packages (.npmrc)
 bun run setup       # .env.local, migrations, seed e verificação de dependências
 bun run dev         # http://localhost:28080
 ```
