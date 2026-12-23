@@ -128,6 +128,30 @@ describe("o item (formato 2.2)", () => {
     expect(buildItems(changed)[2]?.item.hash).not.toBe(before);
   });
 
+  it("trecho sem seções: exercícios direto no capítulo, e o grupo solto antes do primeiro é o fim do anterior", () => {
+    const row = (id: string, parentId: string | null, kind: string, originalLabel: string, sortKey: string): TreeRow => ({
+      id,
+      parentId,
+      kind,
+      title: null,
+      originalLabel,
+      bodyLatex: "",
+      sortKey,
+      question: kind === "QUESTION" ? { statementLatex: id, answerLatex: "", solutionLatex: "", correctOptions: [] } : null,
+    });
+    const book = [
+      row("g13", null, "QUESTION_GROUP", "13", "a0"),
+      row("q1", "g13", "QUESTION", "13.1", "a0"),
+      row("q2", "g13", "QUESTION", "13.2", "a1"),
+      row("q2a", "q2", "QUESTION", "(a)", "a0"),
+      row("c14", null, "CHAPTER", "14", "a1"),
+      row("g14", "c14", "QUESTION_GROUP", "14", "a0"),
+      row("q3", "g14", "QUESTION", "14.1", "a0"),
+    ];
+    expect(buildItems(book).map((b) => b.item.id)).toEqual(["cap13-s00.e13.1", "cap13-s00.e13.2a", "cap14-s00.e14.1"]);
+    expect(buildItems(book)[1]?.item.rotulo).toBe("Exercício 13.2(a)");
+  });
+
   it("subtítulo sem rótulo ganha a ordem na seção, e nenhum id se repete (o motor recusa chave repetida)", () => {
     const stewart: TreeRow[] = [
       row("c1", null, "CHAPTER", "a0", { originalLabel: "1" }),
