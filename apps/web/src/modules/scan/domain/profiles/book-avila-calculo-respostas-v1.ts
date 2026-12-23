@@ -35,7 +35,7 @@ function buildItems(pages: readonly PageModel[]): DraftItem[] {
       confidence: 0,
       confidenceParts: { pattern: 0.9, layout: 0.85 },
       evidence: [`respostas da seção ${block.section}: a visão lê cada faixa e a aprovação reparte por número`],
-      metadata: { answerGroup: block.section, answerBlock: 1, answersTo: "QUESTION", visionPrompt: "avila-resposta", captureNeedsVision: 1 },
+      metadata: { answerGroup: block.section, answerBlock: 1, answersTo: "QUESTION", visionPrompt: "avila-resposta", visionDpi: 250, captureNeedsVision: 1 },
       lines: [],
     });
   }
