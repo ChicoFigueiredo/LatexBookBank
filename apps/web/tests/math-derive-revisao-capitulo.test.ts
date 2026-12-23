@@ -115,13 +115,22 @@ const result = (chave: string, veredito: EngineResult["veredito"]) =>
   ({ chave, item: "", veredito, saida_unicode: "4", saida_latex: "4", selo_unicode: null, selo_latex: null, paridade: true, notas: [] }) as unknown as EngineResult;
 
 describe("o que segura o envio", () => {
-  const base = { verdict: "ok", parity: true, level: null, cause: null };
+  const base = { verdict: "ok", parity: true, level: null, cause: null, proposed: false, output: "4", suspected: false };
   it("falha, gabarito suspeito, paridade falsa, recusada e sem veredito, enquanto sem causa", () => {
     expect(needsCause(base)).toBe(false);
     for (const over of [{ verdict: "falhou" }, { verdict: "gabarito_suspeito" }, { parity: false }, { level: "RECUSADA" }, { verdict: null }]) {
       expect(needsCause({ ...base, ...over })).toBe(true);
       expect(needsCause({ ...base, ...over, cause: "MOTOR" })).toBe(false);
     }
+  });
+
+  it("causa proposta, e sem gabarito com erro do motor ou suspeita, também faltam decidir", () => {
+    const sem = { ...base, verdict: "sem_gabarito" };
+    expect(needsCause(sem)).toBe(false);
+    expect(needsCause({ ...base, proposed: true })).toBe(true);
+    expect(needsCause({ ...sem, output: "Erro: equação fora das classes" })).toBe(true);
+    expect(needsCause({ ...sem, suspected: true })).toBe(true);
+    expect(needsCause({ ...sem, suspected: true, cause: "MOTOR" })).toBe(false);
   });
 
   it("confirmar uma célula da amostra não muda o sorteio", () => {
@@ -154,6 +163,14 @@ describe("a tela do capítulo", () => {
       stored(2, { storedVerdict: "falhou", level: null, cause: "MOTOR" }),
     ]);
     expect((await loadChapterReview(deps, "p", 1))!.board).toMatchObject({ ready: true, missing: [] });
+  });
+
+  it("capítulo sem resposta nenhuma avisa que nada foi comparado", async () => {
+    const semGabarito = { storedVerdict: "sem_gabarito" as const, level: null, expected: null };
+    const { deps } = world([stored(1, semGabarito), stored(2, { ...semGabarito, storedOutput: "Erro: x" })]);
+    const data = (await loadChapterReview(deps, "p", 1))!;
+    expect(data.board).toMatchObject({ noAnswers: true, checked: 0, uncaused: 1, ready: false });
+    expect(data.divergent).toEqual(["cap01-s01.e1#2"]);
   });
 
   it("confirma e marca em lote só células do capítulo", async () => {

@@ -21,6 +21,7 @@ export interface CauseCell {
   readonly cellJson: string;
   readonly verdict: string | null;
   readonly parity: boolean | null;
+  readonly suspicion: string | null;
   readonly level: string | null;
   readonly engineUnicode: string | null;
   readonly engineLatex: string | null;

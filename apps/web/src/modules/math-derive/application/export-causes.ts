@@ -44,7 +44,9 @@ export interface ExportCausesOptions {
 }
 
 function select(cells: readonly CauseCell[], options: ExportCausesOptions): CauseCell[] {
-  if (options.selection === "divergencias") return cells.filter(needsCause);
+  if (options.selection === "divergencias") return cells.filter((cell) =>
+    needsCause({ ...cell, proposed: cell.proposal !== null, output: cell.unicodeOutput, suspected: cell.suspicion !== null }),
+  );
   const byChapter = new Map<number, CauseCell[]>();
   for (const cell of cells) {
     const chapter = chapterOfKey(cell.chave);

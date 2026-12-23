@@ -28,6 +28,7 @@ const KINDS: readonly { readonly id: string; readonly label: string; test(cell: 
   { id: "suspeito", label: "gabarito suspeito", test: (c) => c.storedVerdict === "gabarito_suspeito" },
   { id: "paridade", label: "paridade falsa", test: (c) => c.parity === false },
   { id: "recusada", label: "recusada", test: (c) => c.level === "RECUSADA" },
+  { id: "sem_gabarito", label: "sem gabarito", test: (c) => c.storedVerdict === "sem_gabarito" },
 ];
 
 const matches = (cell: PanelCell, filter: string): boolean => {
@@ -112,13 +113,18 @@ function Board({ data }: { readonly data: ChapterReviewData }) {
     ["células", board.cells],
     ["conferidas", board.checked],
     ["confirmadas", board.confirmed],
-    ["divergentes sem causa", board.uncaused],
+    ["a decidir, sem causa", board.uncaused],
     ["com proposta", board.proposed],
     ["sem fórmula", board.withoutFormula],
     ["itens sem célula", board.withoutCells],
   ];
   return (
     <section aria-label="Placar do capítulo" style={card}>
+      {board.noAnswers && (
+        <Banner tone="warn" title="Capítulo sem gabarito: nada aqui está conferido">
+          Sem gabarito: o motor calculou, mas não há resposta do livro para comparar.
+        </Banner>
+      )}
       <div style={row}>
         {board.ready ? (
           <Badge tone="ok">capítulo pronto para enviar</Badge>
@@ -312,7 +318,7 @@ export function ChapterReview({
           setTab(id as Tab);
         }}
         tabs={[
-          { id: "divergencias", label: "Divergências sem causa", count: lists.divergencias.length },
+          { id: "divergencias", label: "A decidir", count: lists.divergencias.length },
           { id: "amostra", label: "Amostra de 5%", count: lists.amostra.length },
           { id: "reconferir", label: "Reconferir", count: lists.reconferir.length },
         ]}

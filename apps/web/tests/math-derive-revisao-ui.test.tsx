@@ -47,7 +47,7 @@ const data: ChapterReviewData = {
   sample: ["cap01-s01.e1#3"],
   board: {
     cells: 3, checked: 1, confirmed: 0, uncaused: 2, proposed: 1, caused: 0, withoutFormula: 0,
-    withoutCells: 0, outdated: 1, sampleSize: 1, sampleConfirmed: 0, ready: false, missing: ["2 divergência(s) sem causa"],
+    withoutCells: 0, noAnswers: false, outdated: 1, sampleSize: 1, sampleConfirmed: 0, ready: false, missing: ["2 divergência(s) sem causa"],
   },
 };
 

@@ -92,23 +92,34 @@ export function chapterOfKey(key: string): number | null {
   return found ? Number(found[1]) : null;
 }
 
+/** A Saída é um erro ou uma recusa do motor, e não uma conta feita. */
+export const engineRefused = (output: string | null): boolean =>
+  output !== null && /^\s*(Erro|inválida)|\(inconclusivo\)/i.test(output);
+
 /**
- * A divergência sem causa que segura o envio do notebook do capítulo: não bateu, o gabarito é
- * suspeito, as duas escritas discordam (paridade), o revisor recusou ou não há veredito.
+ * O que falta uma pessoa decidir, e segura o envio do notebook: a célula sem causa marcada que não
+ * bateu, tem o gabarito suspeito, escritas que discordam (paridade), foi recusada pelo revisor, não
+ * tem veredito, tem causa **proposta**, ou não tem gabarito e o motor não fez a conta (ou há suspeita).
+ * A mesma regra na tela, na exportação para o ajudante e no gerador do notebook.
  */
 export function needsCause(cell: {
   readonly verdict: string | null;
   readonly parity: boolean | null;
   readonly level: string | null;
-  readonly cause: Cause | null;
+  readonly cause: Cause | string | null;
+  readonly proposed: boolean;
+  readonly output: string | null;
+  readonly suspected: boolean;
 }): boolean {
   if (cell.cause !== null) return false;
   return (
+    cell.proposed ||
     cell.level === "RECUSADA" ||
     cell.parity === false ||
     cell.verdict === null ||
     cell.verdict === "falhou" ||
-    cell.verdict === "gabarito_suspeito"
+    cell.verdict === "gabarito_suspeito" ||
+    (cell.verdict === "sem_gabarito" && (cell.suspected || engineRefused(cell.output)))
   );
 }
 

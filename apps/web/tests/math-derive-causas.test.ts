@@ -31,6 +31,7 @@ const cell = (chave: string, over: Partial<CauseCell> = {}): CauseCell => ({
   cellJson: JSON.stringify({ papel: "calculo", latex: "1+1", unicode: "1+1", esperado: { tipo: "valor", valor: "3" }, origem: "" }),
   verdict: "falhou",
   parity: null,
+  suspicion: null,
   level: null,
   engineUnicode: "1+1",
   engineLatex: "1+1",

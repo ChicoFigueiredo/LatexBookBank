@@ -54,6 +54,7 @@ export class PrismaNotebookStore implements NotebookStore {
           confirmedAt: row.confirmedAt,
           cause: row.cause !== null && isCause(row.cause) ? row.cause : null,
           causeNote: row.causeNote,
+          proposedCause: row.proposedCause !== null && isCause(row.proposedCause) ? row.proposedCause : null,
         },
         stored: {
           verdict: row.verdict,

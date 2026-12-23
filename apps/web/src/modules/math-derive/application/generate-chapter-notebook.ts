@@ -177,7 +177,7 @@ export async function generateChapterNotebooks(deps: GenerateDeps, options: Gene
         textCells: cells.filter((c) => c.cell_type === "markdown").length,
         calcCells: cells.filter((c) => c.cell_type === "code").length,
         byVerdict,
-        uncaused: rows.filter((r) => isDivergence(r) && r.causa === null).map((r) => r.chave),
+        uncaused: rows.filter((r) => isDivergence(r, plan.reviews.get(r.chave))).map((r) => r.chave),
         motorCauses: rows.filter((r) => r.causa === "motor"),
       },
       files,

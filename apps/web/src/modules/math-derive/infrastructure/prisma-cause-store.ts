@@ -50,6 +50,7 @@ export class PrismaCauseStore implements CauseStore {
           cellJson: row.cellJson,
           verdict: row.verdict,
           parity: row.parity,
+          suspicion: row.suspicion,
           level: row.level,
           engineUnicode: row.engineUnicode,
           engineLatex: row.engineLatex,

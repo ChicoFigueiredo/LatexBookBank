@@ -1,8 +1,8 @@
-import { chapterSample, needsCause } from "../domain/cause-proposal";
+import { chapterSample } from "../domain/cause-proposal";
 import { buildItems, chapterNumber, type BuiltItem, type TreeRow } from "../domain/item";
 import { profileOf } from "../domain/numeric-convention";
 import type { PanelCell } from "../domain/panel";
-import { chapterBoard, type ChapterReviewData } from "../domain/chapter-review";
+import { chapterBoard, toDecide, type ChapterReviewData } from "../domain/chapter-review";
 import { toPanelCell, type PanelDeps } from "./load-panel";
 
 /** A Revisão de fórmulas de um capítulo (ADR 0027): o placar, as divergências e a amostra. Só lê. */
@@ -60,9 +60,7 @@ export async function loadChapterReview(
     cells,
     errata,
     sample,
-    divergent: cells
-      .filter((c) => c.role === "calculo" && needsCause({ ...c, verdict: c.storedVerdict }))
-      .map((c) => c.chave),
+    divergent: cells.filter((c) => toDecide(c)).map((c) => c.chave),
     board: chapterBoard(items, transcribed, cells, sample),
   };
 }

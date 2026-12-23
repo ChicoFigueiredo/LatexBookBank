@@ -1,4 +1,5 @@
 import type { Cause } from "./cause";
+import { needsCause } from "./cause-proposal";
 import { isCalc, isFigure, type CalcCell, type Expected, type MathCell } from "./cell";
 import type { EngineProfile, EngineResult } from "./engine";
 import type { BuiltItem, MathItem } from "./item";
@@ -16,6 +17,8 @@ export interface CellReview {
   readonly confirmedAt: Date | null;
   readonly cause: Cause | null;
   readonly causeNote: string | null;
+  /** A causa que o ajudante propôs e ninguém marcou ainda. */
+  readonly proposedCause?: Cause | null;
 }
 
 /** O veredito que o banco guarda, para quando não há motor. */
@@ -259,13 +262,17 @@ export function resultRows(plan: NotebookPlan, results: readonly EngineResult[])
   });
 }
 
-/** A Saída não bateu (ou as duas escritas discordam): só segue com a causa marcada. */
-export const isDivergence = (row: ResultRow): boolean =>
-  row.paridade === false ||
-  row.veredito === "falhou" ||
-  row.veredito === "gabarito_suspeito" ||
-  row.veredito === "recusada_pelo_revisor" ||
-  row.veredito === null;
+/** A linha segura o PR: a mesma regra da tela da Revisão de fórmulas (`needsCause`). */
+export const isDivergence = (row: ResultRow, review?: CellReview): boolean =>
+  needsCause({
+    verdict: row.veredito === "recusada_pelo_revisor" ? null : row.veredito,
+    parity: row.paridade,
+    level: row.veredito === "recusada_pelo_revisor" ? "RECUSADA" : null,
+    cause: row.causa,
+    proposed: Boolean(review?.proposedCause),
+    output: row.saida_unicode,
+    suspected: Boolean(row.suspeita),
+  });
 
 /** O `falhas.json`, na regra do `rodada.py`. */
 export function failures(rows: readonly ResultRow[]): (ResultRow & { motivo: string })[] {
