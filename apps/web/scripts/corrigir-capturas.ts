@@ -6,7 +6,7 @@
  *
  *   O arquivo é uma lista de `{ node, campo, de, para, motivo }`: `node` é o id do nó da questão na árvore,
  *   `campo` é statementLatex, answerLatex, solutionLatex ou complementLatex, e `de` tem de aparecer uma
- *   única vez. Se `de` sumiu e `para` já está lá, a correção já foi feita e nada muda.
+ *   única vez; `de` vazio só preenche um campo que está vazio. Se `de` sumiu e `para` já está lá, a correção já foi feita e nada muda.
  *
  *   Grava numa cópia do banco (nome com "copia"); no banco real, só com --aplicar, backup antes e app
  *   parado. Uma correção que não casa não impede as outras, mas o processo sai com erro.
@@ -27,7 +27,7 @@ const Corrections = z.array(
   z.object({
     node: z.string().min(1),
     campo: z.enum(["statementLatex", "answerLatex", "solutionLatex", "complementLatex"]),
-    de: z.string().min(1),
+    de: z.string(),
     para: z.string(),
     motivo: z.string().min(1),
   }),
@@ -62,13 +62,14 @@ for (const fix of Corrections.parse(JSON.parse(readFileSync(file, "utf8")))) {
     continue;
   }
   const text = current[fix.campo] ?? "";
-  const times = text.split(fix.de).length - 1;
+  const fills = fix.de === "" && fix.para !== "" && text.trim() === "";
+  const times = fix.de === "" ? Number(fills) : text.split(fix.de).length - 1;
   if (times === 0 && fix.para !== "" && text.includes(fix.para)) {
     console.log(`já feita  ${fix.node} ${fix.campo}`);
     continue;
   }
   if (times !== 1) {
-    refuse(`o trecho aparece ${times} vezes`);
+    refuse(fix.de === "" ? "`de` vazio, mas o campo já tem texto" : `o trecho aparece ${times} vezes`);
     continue;
   }
   if (guard.allowed) {
@@ -84,7 +85,7 @@ for (const fix of Corrections.parse(JSON.parse(readFileSync(file, "utf8")))) {
       {
         questionId: current.id,
         expectedUpdatedAt: current.updatedAt,
-        edit: { [fix.campo]: text.replace(fix.de, () => fix.para) },
+        edit: { [fix.campo]: fills ? fix.para : text.replace(fix.de, () => fix.para) },
       },
       validation,
     );
