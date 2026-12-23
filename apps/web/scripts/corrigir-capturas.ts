@@ -5,8 +5,8 @@
  *   bun --conditions=react-server run scripts/corrigir-capturas.ts <arquivo.json> [--aplicar]
  *
  *   O arquivo é uma lista de `{ node, campo, de, para, motivo }`: `node` é o id do nó da questão na árvore,
- *   `campo` é statementLatex, answerLatex, solutionLatex ou complementLatex, e `de` tem de aparecer uma
- *   única vez; `de` vazio só preenche um campo que está vazio. Se `de` sumiu e `para` já está lá, a correção já foi feita e nada muda.
+ *   `campo` é statementLatex, answerLatex, solutionLatex ou complementLatex (nó de questão) ou bodyLatex
+ *   (nó de teoria: capítulo, seção, exemplo), e `de` tem de aparecer uma única vez; `de` vazio só preenche um campo que está vazio. Se `de` sumiu e `para` já está lá, a correção já foi feita e nada muda.
  *
  *   Grava numa cópia do banco (nome com "copia"); no banco real, só com --aplicar, backup antes e app
  *   parado. Uma correção que não casa não impede as outras, mas o processo sai com erro.
@@ -19,6 +19,9 @@ import { z } from "zod";
 import { appendQuestionRevision } from "../src/infrastructure/agent/prisma-question-state.ts";
 import { prisma } from "../src/infrastructure/database/sqlite/client.ts";
 import { guardDatabase } from "../src/modules/math-derive/application/database-guard.ts";
+import { canHaveBody } from "../src/modules/document-tree/domain/node-body.ts";
+import { isNodeKind } from "../src/modules/document-tree/domain/node-kind.ts";
+import { appendNodeRevision } from "../src/modules/document-tree/infrastructure/prisma-node-body.ts";
 import { saveQuestion } from "../src/modules/questions/application/save-question.ts";
 import { PrismaQuestionRepository } from "../src/modules/questions/infrastructure/prisma-question-repository.ts";
 import { PrismaValidationWriter } from "../src/modules/questions/infrastructure/prisma-validation-writer.ts";
@@ -26,14 +29,23 @@ import { PrismaValidationWriter } from "../src/modules/questions/infrastructure/
 const Corrections = z.array(
   z.object({
     node: z.string().min(1),
-    campo: z.enum(["statementLatex", "answerLatex", "solutionLatex", "complementLatex"]),
+    campo: z.enum([
+      "statementLatex",
+      "answerLatex",
+      "solutionLatex",
+      "complementLatex",
+      "bodyLatex",
+    ]),
     de: z.string(),
     para: z.string(),
     motivo: z.string().min(1),
   }),
 );
 
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { aplicar: { type: "boolean" } } });
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: { aplicar: { type: "boolean" } },
+});
 const [file] = positionals;
 if (!file) throw new Error("uso: corrigir-capturas.ts <arquivo.json> [--aplicar]");
 const guard = guardDatabase(process.env["DATABASE_URL"] ?? "", values.aplicar === true);
@@ -50,18 +62,31 @@ for (const fix of Corrections.parse(JSON.parse(readFileSync(file, "utf8")))) {
   };
   const node = await prisma.documentNode.findUnique({
     where: { id: fix.node },
-    select: { questionId: true, deletedAt: true },
+    select: {
+      questionId: true,
+      deletedAt: true,
+      kind: true,
+      title: true,
+      bodyLatex: true,
+      updatedAt: true,
+    },
   });
-  if (!node?.questionId || node.deletedAt !== null) {
-    refuse("o nó não existe ou não é de questão");
+  if (!node || node.deletedAt !== null) {
+    refuse("o nó não existe");
     continue;
   }
-  const current = await questions.findById(node.questionId);
-  if (current === null) {
-    refuse("a questão não existe");
+  const theory = fix.campo === "bodyLatex";
+  if (theory && !(isNodeKind(node.kind) && canHaveBody(node.kind))) {
+    refuse("este nó não tem corpo de teoria");
     continue;
   }
-  const text = current[fix.campo] ?? "";
+  const current =
+    theory || node.questionId === null ? null : await questions.findById(node.questionId);
+  if (!theory && current === null) {
+    refuse("o nó não é de questão");
+    continue;
+  }
+  const text = (fix.campo === "bodyLatex" ? node.bodyLatex : current?.[fix.campo]) ?? "";
   const fills = fix.de === "" && fix.para !== "" && text.trim() === "";
   const times = fix.de === "" ? Number(fills) : text.split(fix.de).length - 1;
   if (times === 0 && fix.para !== "" && text.includes(fix.para)) {
@@ -69,15 +94,35 @@ for (const fix of Corrections.parse(JSON.parse(readFileSync(file, "utf8")))) {
     continue;
   }
   if (times !== 1) {
-    refuse(fix.de === "" ? "`de` vazio, mas o campo já tem texto" : `o trecho aparece ${times} vezes`);
+    refuse(
+      fix.de === "" ? "`de` vazio, mas o campo já tem texto" : `o trecho aparece ${times} vezes`,
+    );
     continue;
   }
-  if (guard.allowed) {
+  const corrected = fills ? fix.para : text.replace(fix.de, () => fix.para);
+  const summary = `Correção de captura pela Revisão de fórmulas: ${fix.motivo}`;
+  if (guard.allowed && theory) {
+    // A revisão sai como AGENT, e não USER como no editor: o corpo corrigido por ajudante continua *a revisar*.
+    await prisma.$transaction(async (tx) => {
+      const written = await tx.documentNode.updateMany({
+        where: { id: fix.node, updatedAt: node.updatedAt },
+        data: { bodyLatex: corrected },
+      });
+      if (written.count !== 1) throw new Error(`${fix.node} mudou durante a correção`);
+      await appendNodeRevision(tx, {
+        nodeId: fix.node,
+        origin: "AGENT",
+        summary,
+        snapshot: { title: node.title, bodyLatex: node.bodyLatex },
+      });
+    });
+  }
+  if (guard.allowed && current !== null) {
     await prisma.$transaction((tx) =>
       appendQuestionRevision(tx, {
         questionId: current.id,
         origin: "AGENT",
-        summary: `Correção de captura pela Revisão de fórmulas: ${fix.motivo}`,
+        summary,
       }),
     );
     await saveQuestion(
@@ -85,12 +130,14 @@ for (const fix of Corrections.parse(JSON.parse(readFileSync(file, "utf8")))) {
       {
         questionId: current.id,
         expectedUpdatedAt: current.updatedAt,
-        edit: { [fix.campo]: fills ? fix.para : text.replace(fix.de, () => fix.para) },
+        edit: { [fix.campo]: corrected },
       },
       validation,
     );
   }
-  console.log(`${guard.allowed ? "corrigida" : "corrigiria"} ${fix.node} ${fix.campo}: ${fix.motivo}`);
+  console.log(
+    `${guard.allowed ? "corrigida" : "corrigiria"} ${fix.node} ${fix.campo}: ${fix.motivo}`,
+  );
 }
 
 await prisma.$disconnect();
