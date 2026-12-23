@@ -54,6 +54,7 @@ const hash = buildItems(rows).find((b) => b.nodeId === "q")!.item.hash;
 const stored = (over: Partial<StoredPanelCell> = {}): StoredPanelCell => ({
   id: "cell-1",
   itemHash: hash,
+  itemJson: "{}",
   cellJson: JSON.stringify({
     papel: "calculo",
     latex: "x^2",
@@ -73,6 +74,8 @@ const stored = (over: Partial<StoredPanelCell> = {}): StoredPanelCell => ({
   suspicion: null,
   storedVerdict: "falhou",
   storedOutput: null,
+  parity: null,
+  redo: false,
   level: null,
   confirmedBy: null,
   cause: null,
@@ -99,6 +102,10 @@ function deps(cells: StoredPanelCell[] = [stored()]) {
     panel: {
       cellsOf: async (ids) => cells.filter((c) => ids.includes(c.nodeId)),
       errataOf: async () => [],
+      errataOfPublication: async () => [],
+      cellsOfChapter: async () => cells,
+      transcribedNodes: async () => new Map(),
+      saveReconference: async () => undefined,
       saveEditedCell: async (edit) => void saved.push(edit),
     },
     send: async () => ({

@@ -1,5 +1,5 @@
 import { isCalc, type MathCell } from "../domain/cell";
-import { chapterOfKey, sampleOf } from "../domain/cause-proposal";
+import { chapterOfKey, chapterSample, needsCause } from "../domain/cause-proposal";
 import { buildItems, type BuiltItem, type TreeRow } from "../domain/item";
 import type { CauseCell, CauseStore, PageCrops, PageImage } from "./cause-ports";
 
@@ -43,20 +43,18 @@ export interface ExportCausesOptions {
   readonly onProgress?: (message: string) => void;
 }
 
-export const isUncausedDivergence = (cell: CauseCell): boolean =>
-  cell.cause === null && (cell.verdict === "falhou" || cell.verdict === "gabarito_suspeito");
-
 function select(cells: readonly CauseCell[], options: ExportCausesOptions): CauseCell[] {
-  if (options.selection === "divergencias") return cells.filter(isUncausedDivergence);
+  if (options.selection === "divergencias") return cells.filter(needsCause);
   const byChapter = new Map<number, CauseCell[]>();
   for (const cell of cells) {
     const chapter = chapterOfKey(cell.chave);
-    if (chapter === null || cell.level !== "CONFERIDA") continue;
+    if (chapter === null) continue;
     byChapter.set(chapter, [...(byChapter.get(chapter) ?? []), cell]);
   }
   return [...byChapter].flatMap(([chapter, list]) => {
-    const drawn = new Set(sampleOf(`${options.publicationId}:cap${chapter}`, list));
-    return list.filter((cell) => drawn.has(cell));
+    const drawn = new Set(chapterSample(options.publicationId, chapter, list));
+    // As já confirmadas não saem de novo.
+    return list.filter((cell) => drawn.has(cell) && cell.level === "CONFERIDA");
   });
 }
 

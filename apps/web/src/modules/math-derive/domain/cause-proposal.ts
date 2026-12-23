@@ -92,6 +92,39 @@ export function chapterOfKey(key: string): number | null {
   return found ? Number(found[1]) : null;
 }
 
+/**
+ * A divergência sem causa que segura o envio do notebook do capítulo: não bateu, o gabarito é
+ * suspeito, as duas escritas discordam (paridade), o revisor recusou ou não há veredito.
+ */
+export function needsCause(cell: {
+  readonly verdict: string | null;
+  readonly parity: boolean | null;
+  readonly level: string | null;
+  readonly cause: Cause | null;
+}): boolean {
+  if (cell.cause !== null) return false;
+  return (
+    cell.level === "RECUSADA" ||
+    cell.parity === false ||
+    cell.verdict === null ||
+    cell.verdict === "falhou" ||
+    cell.verdict === "gabarito_suspeito"
+  );
+}
+
+/**
+ * A amostra do capítulo, sorteada entre as células que bateram (Conferidas e as que já foram
+ * Confirmadas): confirmar uma não muda o sorteio das outras.
+ */
+export function chapterSample<
+  T extends { readonly chave: string; readonly verdict: string | null; readonly level: string | null },
+>(publicationId: string, chapter: number, cells: readonly T[]): T[] {
+  const matched = cells.filter(
+    (cell) => cell.level === "CONFERIDA" || (cell.level === "CONFIRMADA" && cell.verdict === "ok"),
+  );
+  return sampleOf(`${publicationId}:cap${chapter}`, matched);
+}
+
 export interface ProofCase {
   readonly book: string;
   readonly chapter: number;

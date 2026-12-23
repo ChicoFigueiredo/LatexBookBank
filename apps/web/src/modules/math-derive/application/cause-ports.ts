@@ -20,6 +20,7 @@ export interface CauseCell {
   readonly itemHash: string;
   readonly cellJson: string;
   readonly verdict: string | null;
+  readonly parity: boolean | null;
   readonly level: string | null;
   readonly engineUnicode: string | null;
   readonly engineLatex: string | null;

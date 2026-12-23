@@ -33,6 +33,10 @@ export interface PanelCell {
   readonly suspicion: string | null;
   readonly storedVerdict: Verdict | null;
   readonly storedOutput: string | null;
+  /** `false`: a escrita em Unicode e a em LaTeX deram Saídas diferentes. */
+  readonly parity: boolean | null;
+  /** A célula está na fila de refazer. */
+  readonly redo: boolean;
   readonly level: CellLevel | null;
   readonly confirmedBy: string | null;
   readonly cause: Cause | null;

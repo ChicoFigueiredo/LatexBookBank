@@ -58,14 +58,63 @@ export async function confirmCells(
   target: Target,
   keys: readonly string[],
 ): Promise<ConfirmOutcome> {
-  const cells = await cellsByKey(deps, target, keys);
+  return confirmFound(deps, await cellsByKey(deps, target, keys), target.by);
+}
+
+/** As células de um capítulo, escolhidas pela chave: a tela da Revisão de fórmulas. */
+export interface ChapterTarget {
+  readonly publicationId: string;
+  readonly chapter: number;
+  readonly by: string;
+}
+
+async function chapterCells(
+  deps: ActDeps,
+  target: ChapterTarget,
+  keys: readonly string[],
+): Promise<StoredPanelCell[]> {
+  if (!target.by.trim()) throw new PanelRequestError("Diga quem está confirmando ou marcando");
+  if (keys.length === 0) throw new PanelRequestError("Nenhuma célula escolhida");
+  const cells = new Map(
+    (await deps.panel.cellsOfChapter(target.publicationId, target.chapter)).map((c) => [c.chave, c]),
+  );
+  return keys.map((key) => {
+    const cell = cells.get(key);
+    if (cell === undefined) throw new PanelRequestError(`${key}: célula que não é deste capítulo`);
+    return cell;
+  });
+}
+
+export async function confirmChapterCells(
+  deps: ActDeps,
+  target: ChapterTarget,
+  keys: readonly string[],
+): Promise<ConfirmOutcome> {
+  return confirmFound(deps, await chapterCells(deps, target, keys), target.by);
+}
+
+export async function markChapterCells(
+  deps: ActDeps,
+  target: ChapterTarget,
+  keys: readonly string[],
+  choice: MarkChoice,
+): Promise<readonly MarkOutcome[]> {
+  await chapterCells(deps, target, keys);
+  return markKeys(deps, target, keys, choice);
+}
+
+async function confirmFound(
+  deps: ActDeps,
+  cells: readonly StoredPanelCell[],
+  by: string,
+): Promise<ConfirmOutcome> {
   const send = await deps.send();
   let confirmed = 0;
   let notSent = 0;
   const errors: string[] = [];
   for (const nodeId of new Set(cells.map((cell) => cell.nodeId))) {
     const positions = cells.filter((c) => c.nodeId === nodeId).map((c) => c.position);
-    const result = await confirmarCelulas(send, { nodeId, positions, by: target.by });
+    const result = await confirmarCelulas(send, { nodeId, positions, by });
     confirmed += result.confirmed;
     notSent += result.notSent;
     errors.push(...result.errors);
@@ -85,6 +134,15 @@ export async function markCells(
   choice: MarkChoice,
 ): Promise<readonly MarkOutcome[]> {
   await cellsByKey(deps, target, keys);
+  return markKeys(deps, target, keys, choice);
+}
+
+async function markKeys(
+  deps: ActDeps,
+  target: { readonly publicationId: string; readonly by: string },
+  keys: readonly string[],
+  choice: MarkChoice,
+): Promise<readonly MarkOutcome[]> {
   const report = await markCauses(deps.mark, {
     ...choice,
     publicationId: target.publicationId,

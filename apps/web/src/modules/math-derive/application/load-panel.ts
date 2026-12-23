@@ -1,6 +1,6 @@
-import { buildItems, type TreeRow } from "../domain/item";
+import { buildItems, type MathItem, type TreeRow } from "../domain/item";
 import { profileOf } from "../domain/numeric-convention";
-import type { PanelData } from "../domain/panel";
+import type { PanelCell, PanelData } from "../domain/panel";
 import type { PanelStore, StoredPanelCell } from "./panel-ports";
 import type { ConferenceStore, LoadedPublication } from "./ports";
 
@@ -44,6 +44,15 @@ export async function panelScope(
   return { publication, rows, cells: await deps.panel.cellsOf(rows.map((row) => row.id)) };
 }
 
+export function toPanelCell(stored: StoredPanelCell, item: MathItem | undefined): PanelCell {
+  const { id: _id, itemHash, itemJson: _item, cellJson: _json, ...cell } = stored;
+  return {
+    ...cell,
+    bookAnswer: item?.resposta ?? item?.resposta_geral ?? "",
+    stale: item?.hash !== itemHash,
+  };
+}
+
 export async function loadPanel(
   deps: PanelDeps,
   publicationId: string,
@@ -59,14 +68,7 @@ export async function loadPanel(
     convention: scope.publication.convention,
     profile: profileOf(scope.publication.convention),
     area: (await deps.areaOf?.(publicationId)) ?? null,
-    cells: scope.cells.map(({ id: _id, itemHash, cellJson: _json, ...cell }) => {
-      const item = items.get(cell.nodeId);
-      return {
-        ...cell,
-        bookAnswer: item?.resposta ?? item?.resposta_geral ?? "",
-        stale: item?.hash !== itemHash,
-      };
-    }),
+    cells: scope.cells.map((cell) => toPanelCell(cell, items.get(cell.nodeId))),
     errata: await deps.panel.errataOf(scope.rows.map((row) => row.id)),
   };
 }
