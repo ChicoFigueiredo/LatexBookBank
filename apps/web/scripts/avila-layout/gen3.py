@@ -42,7 +42,7 @@ def head(l):
     if re.match(r'^Exerc[ií]cios\.?$', t) and l['s'] >= 9.3: return 'ex'
     if re.match(r'^Respostas(,? sugest\w+( e solu\w+)?| e sugest\w+)?\.?$', t) and l['s'] >= 9.3: return 'resp'
     if re.match(r'^Sugest[õo]es( e solu\w+)?\.?$', t) and l['s'] >= 9.3: return 'resp'
-    if re.match(r'^\d\.\d{1,2}\s+\D{3,}', t) and 9.3 <= l['s'] <= 14 and l['top'] > 45: return 'sec'
+    if re.match(r'^\d\.\d{1,2}\s+\D{3,}', t) and 9.3 <= l['s'] <= 14.5 and l['top'] > 45: return 'sec'
     if re.match(r'^Cap[ií]tulo\s+\d+$', t) and l['s'] >= 12: return 'cap'
     return None
 
