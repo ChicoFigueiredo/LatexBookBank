@@ -86,9 +86,9 @@ describe("Ávila vol. 1: o reconhecimento", () => {
 describe("Ávila vol. 1: a planta de página", () => {
   const lists = AVILA_LAYOUT.lists;
 
-  it("46 listas, 1.309 exercícios numerados em sequência dentro de cada seção, e as seções sem repetição", () => {
+  it("46 listas, 1.311 exercícios numerados em sequência dentro de cada seção, e as seções sem repetição", () => {
     expect(lists).toHaveLength(46);
-    expect(lists.flatMap((list) => list.exercises)).toHaveLength(1309);
+    expect(lists.flatMap((list) => list.exercises)).toHaveLength(1311);
     expect(new Set(lists.map((list) => list.section)).size).toBe(46);
     for (const list of lists) expect(list.exercises.map((exercise) => exercise.n)).toEqual(list.exercises.map((_, at) => at + 1));
   });

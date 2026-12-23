@@ -105,8 +105,12 @@ const option = (name: string): string | undefined => {
 };
 /** O número do exercício do Ávila na primeira linha da leitura ("12. Mostre que…"): só o número com ponto, e o resto é o enunciado. */
 function plainLead(reading: string): { readonly number: string; readonly body: string } | null {
-  const lead = /^\s*\$?\s*\*?\s*(\d{1,3})\s*[.,]\s*\$?\s*/.exec(reading);
-  return lead === null ? null : { number: String(Number.parseInt(lead[1]!, 10)), body: reading.slice(lead[0].length).trim() };
+  const lead = /^\s*(\$\s*)?\*?\s*(\d{1,3})\s*[.,]\s*/.exec(reading);
+  if (lead === null) return null;
+  let body = reading.slice(lead[0].length);
+  // Só o "$" que abriu em volta do número é consumido: o que vem depois do número abre a fórmula do enunciado.
+  if (lead[1] !== undefined) body = body.startsWith("$") ? body.slice(1) : `$${body}`;
+  return { number: String(Number.parseInt(lead[2]!, 10)), body: body.trim() };
 }
 
 const log = (...parts: unknown[]) => console.log(new Date().toISOString().slice(11, 19), ...parts);
@@ -318,7 +322,7 @@ if (mode === "rodar") {
     }
     if (answersStage) {
       // Cada faixa do bloco é lida inteira, uma resposta por linha com o número impresso; o bloco é a junção das faixas, e a seção vai na frente.
-      const block = cleanReading(`Exercícios ${String(item.metadata["answerGroup"] ?? item.number ?? "")}\n${parts.map((part) => part!.trim()).join("\n")}`);
+      const block = cleanReading(`Exercícios ${String(item.metadata["answerGroup"] ?? item.number ?? "")}\n${parts.map((part) => part!.trim()).filter((part) => !/^\\fbox\{\?\}$/.test(part)).join("\n")}`);
       if (block === null) missing.push(item.key);
       else out.push({ ...item, mathResult: { latex: block, confidence: null, alternatives: [], providerId: "leitor-claude", model: "claude", durationMs: 0, recognizedAt: new Date().toISOString() } });
       continue;
