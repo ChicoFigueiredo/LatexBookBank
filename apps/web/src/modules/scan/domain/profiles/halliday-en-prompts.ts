@@ -39,7 +39,7 @@ export function hallidayEnItemPrompt(number: string | null): string {
 export function hallidayEnTeoriaPrompt(): string {
   return [
     "The image is a crop of ONE passage from a university physics textbook (Halliday, Resnick and Walker), in English: prose with formulas in the middle of the sentence and displayed equations numbered on the right, such as `(2-7)`.",
-    "Transcribe ONLY what is in the crop, in the order it is printed, in LaTeX. The prose stays as text. A displayed equation goes on its own lines between `\\[ … \\]` and its number `(2-7)` goes at its end as `\\tag{2-7}`. A heading in the crop is part of the text. Do not copy the running head or the page number.",
+    "Transcribe ONLY what is in the crop, in the order it is printed, in LaTeX. The prose stays as text. A displayed equation goes on its own lines between `\\[ … \\]`; copy a number printed beside it into `\\tag{…}`; with no printed number, use no `\\tag`. A heading in the crop is part of the text. Do not copy the running head or the page number.",
     NOTATION,
     ...COMMON,
   ].join(" ");

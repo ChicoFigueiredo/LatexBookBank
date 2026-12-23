@@ -41,7 +41,7 @@ export function toledoItemPrompt(number: string | null): string {
 export function toledoTeoriaPrompt(): string {
   return [
     "A imagem é o recorte de UM trecho de um livro de estatística, em português: prosa com fórmula no meio da frase, uma definição, uma fórmula numerada, uma tabela, um exemplo resolvido (`Exemplo 3:` e `Solução:`) ou uma sequência de contas.",
-    "Transcreva SOMENTE o que está no recorte, na ordem em que está impresso, em LaTeX. A prosa fica como texto, sem `$`. Uma conta em destaque, com várias linhas, vira uma linha por linha. A palavra `Solução` (em itálico) fica SOZINHA numa linha. Um quadro com a fórmula numerada `(11)` fica como `$$ … \\tag{11} $$`.",
+    "Transcreva SOMENTE o que está no recorte, na ordem em que está impresso, em LaTeX. A prosa fica como texto, sem `$`. Uma conta em destaque, com várias linhas, vira uma linha por linha. A palavra `Solução` (em itálico) fica SOZINHA numa linha. Um quadro com uma fórmula fica como `$$ … $$`; se houver um número impresso ao lado dela, copie-o em `\\tag{…}`; sem número impresso, não use `\\tag`.",
     TABLES,
     NOTATION,
     ...COMMON,

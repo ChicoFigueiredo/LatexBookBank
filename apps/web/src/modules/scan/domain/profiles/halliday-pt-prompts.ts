@@ -36,7 +36,7 @@ export function fisItemPrompt(number: string | null): string {
 export function fisTeoriaPrompt(): string {
   return [
     "A imagem é o recorte de UM trecho de um livro de Física, em português: prosa com fórmulas no meio da frase, uma definição, uma equação em destaque com o número `(2-3)` à direita, uma lista de grandezas ou um resumo de capítulo.",
-    "Transcreva SÓ o que está no recorte, na ordem impressa, em LaTeX. A prosa fica como texto, sem `$`. A equação em destaque vai em linha própria, com o número da equação impresso à direita escrito como `\\tag{2-3}`. NÃO copie a cabeça corrente (`CAPÍTULO 2`, `MEDIÇÃO 7`) nem o número da página.",
+    "Transcreva SÓ o que está no recorte, na ordem impressa, em LaTeX. A prosa fica como texto, sem `$`. A equação em destaque vai em linha própria; se houver um número impresso ao lado dela, copie-o em `\\tag{…}`; sem número impresso, não use `\\tag`. NÃO copie a cabeça corrente (`CAPÍTULO 2`, `MEDIÇÃO 7`) nem o número da página.",
     NOTATION,
     ...COMMON,
   ].join(" ");
@@ -46,7 +46,7 @@ export function fisTeoriaPrompt(): string {
 export function fisExemploPrompt(): string {
   return [
     "A imagem é o recorte de UM Exemplo de um livro de Física, em português: o rótulo `Exemplo`, o título, o enunciado, a `IDEIA-CHAVE` (às vezes mais de uma), os `Cálculos` com as equações em destaque, `(Resposta)` e um comentário final. A caixa pode ter duas colunas: leia a da esquerda inteira e depois a da direita, e uma fórmula que ocupa a largura toda vem na ordem em que está impressa.",
-    "Transcreva SÓ o que está no recorte, em LaTeX: o título numa linha (`\\textbf{…}`), depois o texto como impresso, as palavras `Ideia-chave` e `Cálculos` em `\\textbf{}`, cada equação em destaque em linha própria com o número impresso à direita como `\\tag{2-3}`, e `(Resposta)` no fim da linha em que está. NÃO copie a cabeça corrente nem o número da página.",
+    "Transcreva SÓ o que está no recorte, em LaTeX: o título numa linha (`\\textbf{…}`), depois o texto como impresso, as palavras `Ideia-chave` e `Cálculos` em `\\textbf{}`, cada equação em destaque em linha própria; se houver um número impresso ao lado dela, copie-o em `\\tag{…}`; sem número impresso, não use `\\tag`; e `(Resposta)` no fim da linha em que está. NÃO copie a cabeça corrente nem o número da página.",
     NOTATION,
     ...COMMON,
   ].join(" ");

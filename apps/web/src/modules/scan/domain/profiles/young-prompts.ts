@@ -37,7 +37,7 @@ export function youngItemPrompt(number: string | null): string {
 export function youngTeoriaPrompt(): string {
   return [
     "The image is a crop of ONE passage of a university physics textbook, in English: prose with formulas inside the sentence, a displayed equation with its number `(2.3)` at the right, a definition, a table or a short list.",
-    "Transcribe ONLY what is in the crop, in the order it is printed, in LaTeX. The prose stays as text, without `$`; a displayed equation goes on its own lines, with its printed number as `\\tag{2.3}`. Do not copy the running head, the page number, margin notes, figure captions or the `CAUTION` side labels of other passages.",
+    "Transcribe ONLY what is in the crop, in the order it is printed, in LaTeX. The prose stays as text, without `$`; a displayed equation goes on its own lines, and copy a number printed beside it into `\\tag{…}`; with no printed number, use no `\\tag`. Do not copy the running head, the page number, margin notes, figure captions or the `CAUTION` side labels of other passages.",
     NOTATION,
     COMMON,
   ].join(" ");

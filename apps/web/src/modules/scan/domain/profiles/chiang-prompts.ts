@@ -33,7 +33,7 @@ export function chiangItemPrompt(number: string | null): string {
 export function chiangTeoriaPrompt(): string {
   return [
     "A imagem é o recorte de UM trecho de um livro de matemática para economistas, em português: prosa com fórmula no meio da frase, uma definição, um teorema, ou uma sequência de contas em destaque.",
-    "Transcreva SOMENTE o que está no recorte, na ordem em que está impresso, em LaTeX. A prosa fica como texto, sem `$`. Uma fórmula ou equação em destaque (centralizada, às vezes numerada, como `(3.1)`) vira uma linha própria em `\\[ … \\]`; mantenha o número da equação à direita com `\\tag{3.1}`.",
+    "Transcreva SOMENTE o que está no recorte, na ordem em que está impresso, em LaTeX. A prosa fica como texto, sem `$`. Uma fórmula ou equação em destaque (centralizada, às vezes numerada) vira uma linha própria em `\\[ … \\]`; se houver um número impresso ao lado dela, copie-o em `\\tag{…}`; sem número impresso, não use `\\tag`.",
     MATH,
     ...COMMON,
   ].join(" ");

@@ -15,7 +15,7 @@
 const MATH_EN = [
   "Write every expression between `$`: derivative (`y'`, `y''`, `y^{(4)}`, `\\frac{dy}{dx}`, `\\frac{d^2y}{dx^2}`, `\\dot{y}`), partial derivative (`\\frac{\\partial u}{\\partial t}`), integral (`\\int_a^b f(x)\\,dx`), sum (`\\sum_{n=0}^{\\infty}`), limit, fraction (`\\frac{a}{b}`), root, power, subscript (`c_1`, `y_n`), Greek letter (`\\pi`, `\\lambda`, `\\theta`, `\\omega`), `\\infty`, the real numbers `\\mathbb{R}`, interval (`(0, \\infty)`), Laplace transform (`\\mathcal{L}\\{f(t)\\}`), absolute value, determinant and matrix (`\\begin{bmatrix} a & b \\\\ c & d \\end{bmatrix}`), vector (`\\mathbf{x}`) and set.",
   "Where the text layer in the crop shows a symbol missing, read the symbol from the image (for example a blank before `= (0, \\infty)` is `I` or `\\mathbb{R}`, a lone `p` in `y(p)` is `\\pi`).",
-  "Keep the English words, the decimal point and the thousands comma exactly as printed, and the letters `(a)`, `(b)` of the parts. Equation numbers at the right margin, such as `(3.1)`, may stay at the end of the line.",
+  "Keep the English words, the decimal point and the thousands comma exactly as printed, and the letters `(a)`, `(b)` of the parts. An equation number printed at the right margin may stay at the end of the line; never add one that is not printed.",
   "Computer code (Mathematica, spreadsheet formulas) is written in `\\texttt{…}` with the characters as printed.",
   "Graphs, plots, tables drawn as pictures and diagrams are NOT text: do not describe or transcribe them (a caption like `Fig. 2-1` may stay).",
   "Do not solve, simplify, explain, invent anything that is not in the image, or complete what is cut off.",
