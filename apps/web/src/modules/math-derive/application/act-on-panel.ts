@@ -119,7 +119,8 @@ async function confirmFound(
     notSent += result.notSent;
     errors.push(...result.errors);
   }
-  return { confirmed, notSent, errors };
+  // O mesmo aviso vale para o livro inteiro: uma vez só.
+  return { confirmed, notSent, errors: [...new Set(errors)] };
 }
 
 export type MarkChoice = Pick<

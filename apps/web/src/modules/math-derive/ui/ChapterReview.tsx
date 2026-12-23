@@ -82,7 +82,7 @@ function PageCrop({ api, nodeId }: { readonly api: ChapterApi; readonly nodeId: 
   }, [near, api, nodeId]);
 
   return (
-    <div ref={box} style={{ minHeight: 24 }}>
+    <div ref={box} style={{ minHeight: 24, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "var(--space-2)" }}>
       {images === null ? (
         <span style={muted}>recortando a página…</span>
       ) : typeof images === "string" ? (
@@ -282,6 +282,7 @@ export function ChapterReview({
       <div style={row}>
         <Select
           aria-label="Capítulo"
+          style={{ maxWidth: "28rem" }}
           value={current}
           onChange={(e) => {
             const next = Number(e.target.value);
@@ -321,6 +322,7 @@ export function ChapterReview({
         {tab === "divergencias" && (
           <Select
             aria-label="Filtro"
+            style={{ maxWidth: "20rem" }}
             value={filter}
             onChange={(e) => {
               restart();
