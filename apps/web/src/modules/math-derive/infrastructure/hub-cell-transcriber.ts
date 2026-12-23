@@ -180,6 +180,8 @@ export class HubCellTranscriber implements CellTranscriber {
           headers: { "content-type": "application/json", authorization: `Bearer ${this.options.apiKey}` },
           body: JSON.stringify(body),
           signal: AbortSignal.timeout(timeoutMs),
+          // O fetch do Bun corta sozinho em 5 min, antes do prazo acima e do teto do Hub (900 s); no Node, é ignorado.
+          ...({ timeout: false } as object),
         });
       } catch (error) {
         stopWatching();

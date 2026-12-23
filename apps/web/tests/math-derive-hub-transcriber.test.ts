@@ -110,6 +110,17 @@ describe("a IA pelo IA Hub", () => {
     expect(second.body["messages"][1]).not.toEqual(first.body["messages"][1]);
   });
 
+  it("desliga o prazo padrão de 5 min do fetch do Bun: quem manda é o sinal", async () => {
+    let init: (RequestInit & { timeout?: boolean }) | undefined;
+    const fn = (async (_url: string, sent: RequestInit) => {
+      init = sent;
+      return json(completion("a"));
+    }) as unknown as typeof fetch;
+    await make(fn).transcribe([item("a", "1+1")], BRAZILIAN_CONVENTION);
+    expect(init?.timeout).toBe(false);
+    expect(init?.signal).toBeDefined();
+  });
+
   it("respeita a base pedida e o teto de saída", async () => {
     const { sent, fn } = fakeFetch((s) => json(completion(JSON.parse(String(s.body.messages[1].content))[0].id)));
     const other = new HubCellTranscriber({
