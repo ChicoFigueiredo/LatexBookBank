@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 
 import type { ConferCalcCell } from "@modules/math-derive/domain/engine";
 import { WasmEngine } from "@modules/math-derive/infrastructure/wasm-engine";
-import { nodeWasmEngine } from "@modules/math-derive/infrastructure/wasm-node-engine";
+import { nodeWasmCall, nodeWasmEngine } from "@modules/math-derive/infrastructure/wasm-node-engine";
+import { WasmNotebookEngine } from "@modules/math-derive/infrastructure/wasm-notebook-engine";
 
 /** O motor de verdade: o pacote wasm do Math Derive, na thread do lote. */
 const cell = (chave: string, fonte: string, latex: string, esperado: ConferCalcCell["esperado"]): ConferCalcCell => ({
@@ -52,6 +53,16 @@ describe("o motor wasm do Math Derive", () => {
     expect([...results.values()].map((r) => [r.chave, r.paridade])).toEqual(
       ["a#1", "b#1", "c#1", "d#1", "e#1"].map((chave) => [chave, true]),
     );
+  });
+
+  it("o notebook lê o decimal sem comando como a conferência", async () => {
+    const { results } = await new WasmNotebookEngine(nodeWasmCall()).run({
+      formato: 1,
+      titulo: "sem comando",
+      perfil: "pt-BR-escolar",
+      celulas: [{ ...cell("a#1", "1450/0,05", "1450/0{,}05", { tipo: "valor", valor: "29000" }) }],
+    });
+    expect(results).toMatchObject([{ chave: "a#1", veredito: "ok", paridade: true }]);
   });
 
   it("o perfil do Larson lê 2.5 como 2,5 e recusa 1,000", async () => {

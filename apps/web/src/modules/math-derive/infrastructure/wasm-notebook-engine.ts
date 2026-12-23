@@ -1,7 +1,7 @@
 import type { NotebookEngine } from "../application/generate-chapter-notebook";
 import type { ConferenceInput } from "../domain/chapter-notebook";
 import type { EngineResult } from "../domain/engine";
-import type { EngineCall } from "./wasm-engine";
+import { readable, type EngineCall } from "./wasm-engine";
 
 /**
  * A porta do notebook pelo pacote wasm do Math Derive (ADR 0027): `conferirCelulas` devolve os
@@ -15,7 +15,8 @@ export class WasmNotebookEngine implements NotebookEngine {
   }
 
   async run(input: ConferenceInput): Promise<{ results: EngineResult[]; ipynb: string }> {
-    const output = JSON.parse(await this.call("conferirCelulas", JSON.stringify(input))) as {
+    const engineInput = { ...input, celulas: input.celulas.map(readable) };
+    const output = JSON.parse(await this.call("conferirCelulas", JSON.stringify(engineInput))) as {
       resultados: EngineResult[];
       ipynb: string;
     };

@@ -62,7 +62,8 @@ export function readableLatex(latex: string): string {
 
 type WithLatex = { readonly latex?: unknown; readonly esperado?: unknown };
 
-function readable(cell: unknown): unknown {
+/** A célula com a fonte e o esperado em LaTeX que o motor lê. */
+export function readable(cell: unknown): unknown {
   const { latex, esperado } = cell as WithLatex;
   const expected = esperado as WithLatex | null | undefined;
   return {
