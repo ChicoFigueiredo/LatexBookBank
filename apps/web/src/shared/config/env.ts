@@ -110,18 +110,14 @@ export interface AppEnv {
    */
   readonly localAiConsumers: string | null;
   /**
-   * A Conferência do Math Derive (ADR 0018): a pasta do repositório do Math Derive (o programa
-   * `rodada_livro` e as instruções de transcrição moram nela), onde guardar as respostas da IA, e o
+   * A Conferência do Math Derive (ADR 0018): a pasta do repositório do Math Derive (as
+   * instruções de transcrição e o `publicacoes.json` moram nela), onde guardar as respostas da IA, e o
    * modelo que monta as células. Endereço de máquina, por isso aqui e não no código.
    */
   readonly mathDeriveDir: string | null;
   readonly mathDeriveCacheDir: string | null;
   readonly mathDeriveModel: string | null;
-  /** Qual IA monta as células: `anthropic` (padrão, Haiku pela API) ou `ollama` (local, com a pausa do `dag`). */
-  readonly mathDeriveAi: string | null;
-  /** A profundidade do pensamento do Haiku: `low` ou `medium` (padrão). */
-  readonly mathDeriveEffort: string | null;
-  /** O teto de tokens de saída por chamada (openrouter e openai); sem ele, o padrão do transcritor. */
+  /** O teto de tokens de saída por chamada à IA do Hub; sem ele, o padrão do transcritor. */
   readonly mathDeriveMaxTokens: number | null;
   /**
    * O Acervo de Células do Math Derive (o registro central na VPS do dono): a origem do serviço e a
@@ -294,8 +290,6 @@ export function loadEnv(source: EnvSource = process.env): AppEnv {
     mathDeriveDir: get("MATH_DERIVE_DIR"),
     mathDeriveCacheDir: get("MATH_DERIVE_CACHE_DIR"),
     mathDeriveModel: get("MATH_DERIVE_MODEL"),
-    mathDeriveAi: get("MATH_DERIVE_AI"),
-    mathDeriveEffort: get("MATH_DERIVE_EFFORT"),
     mathDeriveMaxTokens: positiveInteger(get("MATH_DERIVE_MAX_TOKENS")),
     mathAcervoUrl,
     mathAcervoKey: get("MATH_ACERVO_KEY"),

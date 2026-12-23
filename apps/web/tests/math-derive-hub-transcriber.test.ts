@@ -4,16 +4,17 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { costOf } from "@modules/math-derive/domain/ai-cost";
+import { costOf, sumUsage } from "@modules/math-derive/domain/ai-cost";
 import type { MathItem } from "@modules/math-derive/domain/item";
 import { BRAZILIAN_CONVENTION } from "@modules/math-derive/domain/numeric-convention";
 import { OUTPUT_FORMAT } from "@modules/math-derive/infrastructure/structured-output";
-import { OpenRouterCellTranscriber } from "@modules/math-derive/infrastructure/openrouter-cell-transcriber";
+import { HubCellTranscriber } from "@modules/math-derive/infrastructure/hub-cell-transcriber";
 import { ReserveCellTranscriber } from "@modules/math-derive/application/reserve-transcriber";
 import { SplittingCellTranscriber } from "@modules/math-derive/application/splitting-transcriber";
-import { IaHubGenerationTimeout, IaHubModelUnavailable, openRouterModelOf } from "@modules/agents/domain/ia-hub";
+import { IaHubGenerationTimeout, IaHubModelUnavailable } from "@modules/agents/domain/ia-hub";
 
-const KEY = "sk-or-chave-secreta-de-teste";
+const KEY = "sk-hub-chave-secreta-de-teste";
+const HUB = "http://100.82.105.82:4000/v1";
 
 const item = (id: string, latex: string): MathItem =>
   ({ id, tipo: "exercicio", rotulo: id, latex, hash: "0000" }) as unknown as MathItem;
@@ -57,14 +58,14 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "lbb-openrouter-"));
+  dir = await mkdtemp(join(tmpdir(), "lbb-hub-"));
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
 const make = (fetchFn: typeof fetch, model = "deepseek/deepseek-v4.1-flash-1017", cacheDir: string | null = dir) =>
-  new OpenRouterCellTranscriber({ apiKey: KEY, model, instructions: "INSTRUÇÕES", cacheDir, fetch: fetchFn, wait: async () => undefined });
+  new HubCellTranscriber({ apiKey: KEY, model, instructions: "INSTRUÇÕES", cacheDir, fetch: fetchFn, wait: async () => undefined });
 
 describe("o schema da saída estruturada", () => {
   it("a célula de cálculo não pode omitir o esperado (null é a resposta de quem não tem)", () => {
@@ -86,68 +87,39 @@ describe("o schema da saída estruturada", () => {
   });
 });
 
-describe("a IA pelo OpenRouter", () => {
-  it("pede o schema estrito, só provedor que o aceita e não guarda os dados, com a instrução primeiro", async () => {
+describe("a IA pelo IA Hub", () => {
+  it("pede o schema estrito ao Hub, sem campos de provedor, com a instrução primeiro", async () => {
     const { sent, fn } = fakeFetch((s) => json(completion(JSON.parse(String(s.body.messages[1].content))[0].id)));
     const transcriber = make(fn);
     await transcriber.transcribe([item("a.e1", "1 + 1")], BRAZILIAN_CONVENTION);
     await transcriber.transcribe([item("a.e2", "2 + 2")], BRAZILIAN_CONVENTION);
 
     const [first, second] = sent as [Sent, Sent];
-    expect(first.url).toBe("https://openrouter.ai/api/v1/chat/completions");
+    expect(first.url).toBe(`${HUB}/chat/completions`);
     expect(first.headers["authorization"]).toBe(`Bearer ${KEY}`);
     expect(first.body["model"]).toBe("deepseek/deepseek-v4.1-flash-1017");
     expect(first.body["response_format"]).toMatchObject({
       type: "json_schema",
       json_schema: { name: expect.any(String), strict: true, schema: { type: "object", additionalProperties: false } },
     });
-    expect(first.body["provider"]).toEqual({ require_parameters: true, data_collection: "deny" });
-    // Fora do Anthropic, o system é texto simples e idêntico entre chamadas (o prefixo que o provedor cacheia).
+    expect(first.body).not.toHaveProperty("provider");
+    // O system é texto simples e idêntico entre chamadas (o prefixo que o provedor cacheia).
     expect(typeof first.body["messages"][0].content).toBe("string");
     expect(first.body["messages"][0].content.startsWith("INSTRUÇÕES")).toBe(true);
     expect(second.body["messages"][0]).toEqual(first.body["messages"][0]);
     expect(second.body["messages"][1]).not.toEqual(first.body["messages"][1]);
   });
 
-  it("no modelo da Anthropic o texto do system leva cache_control", async () => {
+  it("respeita a base pedida e o teto de saída", async () => {
     const { sent, fn } = fakeFetch((s) => json(completion(JSON.parse(String(s.body.messages[1].content))[0].id)));
-    await make(fn, "anthropic/claude-haiku-5.5").transcribe([item("a.e1", "x")], BRAZILIAN_CONVENTION);
-    expect(sent[0]?.body["messages"][0].content).toEqual([
-      { type: "text", text: expect.stringMatching(/^INSTRUÇÕES/), cache_control: { type: "ephemeral" } },
-    ]);
-  });
-
-  it("num servidor OpenAI-compatível (llama-server) vai para a base dele, sem provider nem cache_control, e respeita o teto", async () => {
-    const { sent, fn } = fakeFetch((s) => json(completion(JSON.parse(String(s.body.messages[1].content))[0].id)));
-    const local = new OpenRouterCellTranscriber({
-      apiKey: "local", model: "qwen4-35b-a3b", instructions: "INSTRUÇÕES", cacheDir: dir, fetch: fn,
-      baseUrl: "http://127.0.0.1:28091/v1/", openaiCompatible: true, maxTokens: 12_000,
+    const other = new HubCellTranscriber({
+      apiKey: KEY, model: "llm-qwen3-14b", instructions: "INSTRUÇÕES", cacheDir: null, fetch: fn,
+      baseUrl: "http://cerebro.tailaf0880.ts.net:4000/v1/", maxTokens: 12_000,
     });
-    const outcome = await local.transcribe([item("a.e1", "1 + 1")], BRAZILIAN_CONVENTION);
+    const outcome = await other.transcribe([item("a.e1", "1 + 1")], BRAZILIAN_CONVENTION);
     expect(outcome.parsed.items).toHaveLength(1);
-    const [call] = sent as [Sent];
-    expect(call.url).toBe("http://127.0.0.1:28091/v1/chat/completions");
-    expect(call.body["model"]).toBe("qwen4-35b-a3b");
-    expect(call.body["max_tokens"]).toBe(12_000);
-    expect(call.body).not.toHaveProperty("provider");
-    expect(call.body["response_format"]).toMatchObject({ type: "json_schema" });
-    // Mesmo com nome de modelo da Anthropic, o system segue texto simples.
-    const anthropicNamed = new OpenRouterCellTranscriber({
-      apiKey: "local", model: "anthropic/x", instructions: "INSTRUÇÕES", cacheDir: null, fetch: fn, baseUrl: "http://127.0.0.1:28091/v1", openaiCompatible: true,
-    });
-    await anthropicNamed.transcribe([item("a.e2", "2")], BRAZILIAN_CONVENTION);
-    expect(typeof sent[1]?.body["messages"][0].content).toBe("string");
-  });
-
-  it("o esforço de raciocínio vai no pedido e na chave do cache; sem ele, nada muda", () => {
-    const { fn } = fakeFetch(() => json({}));
-    const base = { apiKey: KEY, model: "qwen/qwen4-35b-a3b", instructions: "INSTRUÇÕES", cacheDir: null, fetch: fn } as const;
-    const items = [item("a.e1", "x")];
-    const plain = new OpenRouterCellTranscriber(base).prepare(items, BRAZILIAN_CONVENTION);
-    const low = new OpenRouterCellTranscriber({ ...base, reasoningEffort: "low" }).prepare(items, BRAZILIAN_CONVENTION);
-    expect(plain.body).not.toHaveProperty("reasoning");
-    expect(low.body["reasoning"]).toEqual({ effort: "low" });
-    expect(low.key).not.toBe(plain.key);
+    expect(sent[0]?.url).toBe("http://cerebro.tailaf0880.ts.net:4000/v1/chat/completions");
+    expect(sent[0]?.body["max_tokens"]).toBe(12_000);
   });
 
   it("lê o {itens}, o usage e o custo em dólares, e guarda tudo no cache sem a chave", async () => {
@@ -173,8 +145,8 @@ describe("a IA pelo OpenRouter", () => {
   it("a chave do cache muda com o modelo e com o texto das instruções", () => {
     const { fn } = fakeFetch(() => json({}));
     const items = [item("a.e1", "x")];
-    const key = (t: OpenRouterCellTranscriber) => t.prepare(items, BRAZILIAN_CONVENTION).key;
-    const other = new OpenRouterCellTranscriber({ apiKey: KEY, model: "deepseek/deepseek-v4.1-flash-1017", instructions: "OUTRAS", cacheDir: dir, fetch: fn });
+    const key = (t: HubCellTranscriber) => t.prepare(items, BRAZILIAN_CONVENTION).key;
+    const other = new HubCellTranscriber({ apiKey: KEY, model: "deepseek/deepseek-v4.1-flash-1017", instructions: "OUTRAS", cacheDir: dir, fetch: fn });
     expect(new Set([key(make(fn)), key(make(fn, "z-ai/glm-5.3-flash")), key(other)]).size).toBe(3);
   });
 
@@ -202,11 +174,9 @@ describe("a IA pelo OpenRouter", () => {
     await expect(failure).rejects.not.toThrow(KEY);
   });
 
-  it("chave recusada (401) e sem crédito (402) dizem o que fazer", async () => {
+  it("chave recusada (401) diz o que fazer", async () => {
     const unauthorized = fakeFetch(() => json({ error: { message: "No auth" } }, 401));
-    await expect(make(unauthorized.fn).transcribe([item("a.e1", "x")], BRAZILIAN_CONVENTION)).rejects.toThrow(/OPENROUTER_API_KEY.*\.env\.local/);
-    const broke = fakeFetch(() => json({ error: { message: "Insufficient credits" } }, 402));
-    await expect(make(broke.fn).transcribe([item("a.e1", "x")], BRAZILIAN_CONVENTION)).rejects.toThrow(/sem crédito/);
+    await expect(make(unauthorized.fn).transcribe([item("a.e1", "x")], BRAZILIAN_CONVENTION)).rejects.toThrow(/AI_API_KEY.*\.env\.local/);
   });
 
   it("em modo só-cache lê o que há no disco e falha, sem chamar a IA, quando não há", async () => {
@@ -214,7 +184,7 @@ describe("a IA pelo OpenRouter", () => {
     await make(fn).transcribe([item("a.e1", "1 + 1")], BRAZILIAN_CONVENTION);
     expect(sent).toHaveLength(1);
 
-    const cacheOnly = new OpenRouterCellTranscriber({
+    const cacheOnly = new HubCellTranscriber({
       apiKey: "so-cache", model: "deepseek/deepseek-v4.1-flash-1017", instructions: "INSTRUÇÕES", cacheDir: dir, cacheOnly: true, fetch: fn,
     });
     const hit = await cacheOnly.transcribe([item("a.e1", "1 + 1")], BRAZILIAN_CONVENTION);
@@ -224,12 +194,11 @@ describe("a IA pelo OpenRouter", () => {
   });
 });
 
-describe("o IA Hub na Conferência", () => {
-  const HUB = "http://100.82.105.82:4000/v1";
+describe("os erros do IA Hub na Conferência", () => {
   const hub = (fetchFn: typeof fetch, model = "nuvem-qwen4-35b-a3b") =>
-    new OpenRouterCellTranscriber({
+    new HubCellTranscriber({
       apiKey: "sk-hub-teste", model, instructions: "INSTRUÇÕES", cacheDir: null, fetch: fetchFn,
-      baseUrl: HUB, openaiCompatible: true, wait: async () => undefined,
+      wait: async () => undefined,
     });
   const hubError = (status: number, code: string) =>
     json({ error: { message: `erro ${code}`, code: String(status), provider_specific_fields: { code } } }, status);
@@ -240,7 +209,7 @@ describe("o IA Hub na Conferência", () => {
     expect(sent).toHaveLength(1);
   });
 
-  it("403 é falta de permissão no Hub, e não a chave do OpenRouter", async () => {
+  it("403 é falta de permissão no Hub, e não a chave", async () => {
     const { fn } = fakeFetch(() => hubError(403, "cloud_not_allowed"));
     await expect(hub(fn).transcribe([item("a.e1", "x")], BRAZILIAN_CONVENTION)).rejects.toThrow(/IA Hub recusou.*permissão/);
   });
@@ -291,10 +260,14 @@ describe("o IA Hub na Conferência", () => {
     const alone = fakeFetch(() => hubError(504, "generation_timeout"));
     await expect(new SplittingCellTranscriber(hub(alone.fn, "llm-qwen3-14b")).transcribe([item("a.e1", "1")], BRAZILIAN_CONVENTION)).rejects.toBeInstanceOf(IaHubGenerationTimeout);
   });
+});
 
-  it("o modelo do OpenRouter de cada nuvem-* conhecido", () => {
-    expect(openRouterModelOf("nuvem-qwen4-35b-a3b")).toBe("qwen/qwen4-35b-a3b");
-    expect(openRouterModelOf("nuvem-glm-5-3-flash")).toBe("z-ai/glm-5.3-flash");
-    expect(openRouterModelOf("nuvem-desconhecido")).toBeNull();
+describe("o custo pelo usage", () => {
+  const usage = { inputTokens: 1_000_000, outputTokens: 1_000_000, cacheReadTokens: 1_000_000, cacheWriteTokens: 1_000_000, batch: false };
+  it("pela tabela, com o cache lido a 0,1x e o escrito a 1,25x; o custo informado vale mais", () => {
+    expect(costOf("claude-haiku-5-5", usage)).toBeCloseTo(0.1 + 0.5 + 0.01 + 0.125, 6);
+    expect(costOf("outro-modelo", usage)).toBeNull();
+    expect(costOf("outro-modelo", { ...usage, costUsd: 0.5 })).toBe(0.5);
+    expect(sumUsage([usage, usage]).outputTokens).toBe(2_000_000);
   });
 });

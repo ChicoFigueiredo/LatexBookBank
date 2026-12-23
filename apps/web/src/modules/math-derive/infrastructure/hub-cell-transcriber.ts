@@ -2,12 +2,12 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 
 import {
+  IA_HUB_BASE_URL,
   IA_HUB_PAUSED_RETRIES,
   IA_HUB_TIMEOUT_MS,
   IaHubGenerationTimeout,
   IaHubModelUnavailable,
   iaHubErrorKind,
-  isIaHubUrl,
   pausedWaitMs,
 } from "@modules/agents/domain/ia-hub";
 import { watchHubQueue, type HubQueueWatch } from "@infrastructure/ai/ia-hub-queue";
@@ -18,47 +18,34 @@ import type { NumericConvention } from "../domain/numeric-convention";
 import { CacheMissError } from "../application/agent-batches";
 import type { AiUsage, CellTranscriber, TranscribeOutcome } from "../application/ports";
 import type { TranscriptionTopic } from "../domain/acervo";
-import { conventionAddendum } from "./ollama-cell-transcriber";
+import { conventionAddendum } from "./transcription-instructions";
 import { topicAddendum, topicKeyPart } from "./topic-addendum";
 import { OUTPUT_FORMAT, SCHEMA_VERSION, unwrapItems } from "./structured-output";
 import { readCache, writeCache } from "./transcription-cache";
 
 /**
- * A IA que monta as células pelo OpenRouter (decisão do dono em 08/12/2026, pelo custo). A API é a de
- * chat completions da OpenAI, em `https://openrouter.ai/api/v1`.
+ * A IA que monta as células, sempre pelo IA Hub (ADR 0027): chat completions compatível com a OpenAI
+ * na tailnet. O `model` é o nome de uma Capacidade do Hub.
  *
  * - Saída estruturada: `response_format: {type: "json_schema", json_schema: {name, strict, schema}}`.
- * - `provider: {require_parameters: true, data_collection: "deny"}`: só roteia para quem aceita o schema
- *   e não guarda nem treina com o texto dos livros.
- * - Cache de prompt: as instruções vão primeiro e estáveis (DeepSeek e GLM cacheiam sozinhos pelo
- *   prefixo). Nos modelos `anthropic/*` o texto do system leva `cache_control: {type: "ephemeral"}`.
- * - O `usage` da resposta (inclusive `cost`, em dólares) vai para o relatório e para o cache em disco.
+ * - As instruções vão primeiro e estáveis (o prefixo que o provedor cacheia).
+ * - O `usage` da resposta (e o `cost`, quando vem) vai para o relatório e para o cache em disco.
  *
- * A chave vem de `OPENROUTER_API_KEY` e só viaja no cabeçalho `Authorization`: nunca entra em log,
- * mensagem de erro nem cache.
+ * A chave do projeto só viaja no cabeçalho `Authorization`: nunca entra em log, mensagem de erro nem cache.
  */
 
-export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
-export const DEFAULT_OPENROUTER_MODEL = "z-ai/glm-5.3-flash";
-
-export interface OpenRouterTranscriberOptions {
+export interface HubTranscriberOptions {
   readonly apiKey: string;
   readonly model: string;
   readonly instructions: string;
   readonly cacheDir: string | null;
   /** Só lê o cache em disco: faltando a resposta, falha em vez de chamar a IA (exportar a revisão). */
   readonly cacheOnly?: boolean;
+  /** A base do IA Hub, com o `/v1`. Sem ela, a padrão da tailnet. */
   readonly baseUrl?: string;
-  /**
-   * Servidor OpenAI-compatível qualquer (o llama-server local): o pedido sai sem os campos do
-   * OpenRouter (`provider`, `cache_control`), que outros servidores não conhecem.
-   */
-  readonly openaiCompatible?: boolean;
   readonly maxTokens?: number;
-  /** O esforço de raciocínio que o OpenRouter repassa ao modelo (`reasoning.effort`); sem ele, o padrão do modelo. */
-  readonly reasoningEffort?: "low" | "medium" | "high";
   readonly timeoutMs?: number;
-  /** No IA Hub: a fila consultada enquanto o pedido espera ("na fila (N à frente)", "carregando o modelo"). */
+  /** A fila consultada enquanto o pedido espera ("na fila (N à frente)", "carregando o modelo"). */
   readonly queue?: HubQueueWatch;
   readonly fetch?: typeof fetch;
   /** Espera entre tentativas (o teste troca por uma que não espera). */
@@ -79,7 +66,7 @@ interface ChatCompletion {
   readonly error?: { readonly code?: number | string; readonly message?: string };
 }
 
-export interface OpenRouterRequest {
+export interface HubRequest {
   readonly key: string;
   readonly ids: readonly string[];
   readonly body: Record<string, unknown>;
@@ -89,37 +76,34 @@ export interface OpenRouterRequest {
 export const DEFAULT_MAX_TOKENS = 32_000;
 const MAX_ATTEMPTS = 3;
 
-export class OpenRouterCellTranscriber implements CellTranscriber {
+export class HubCellTranscriber implements CellTranscriber {
   readonly model: string;
   readonly instructionsDigest: string;
   private readonly doFetch: typeof fetch;
 
-  constructor(private readonly options: OpenRouterTranscriberOptions) {
+  constructor(private readonly options: HubTranscriberOptions) {
     this.model = options.model;
     this.instructionsDigest = createHash("sha256").update(options.instructions).digest("hex").slice(0, 12);
     this.doFetch = options.fetch ?? fetch;
   }
 
   /** O pedido e a chave dele no cache (inclui o modelo e o hash das instruções). */
-  prepare(items: readonly MathItem[], convention: NumericConvention, topics?: readonly TranscriptionTopic[]): OpenRouterRequest {
+  prepare(items: readonly MathItem[], convention: NumericConvention, topics?: readonly TranscriptionTopic[]): HubRequest {
     const ids = items.map((item) => item.id);
     const userMessage = JSON.stringify(items.map(({ hash: _hash, ...rest }) => rest));
-    const system = this.options.instructions + conventionAddendum(convention, "itens") + topicAddendum(topics);
+    const system = this.options.instructions + conventionAddendum(convention) + topicAddendum(topics);
     const key = createHash("sha256")
       .update(JSON.stringify([
+          // Rótulo histórico: mantém válido o cache já gravado (a chave não muda com o provedor).
           "openrouter",
           SCHEMA_VERSION,
           this.model,
-          ...(this.options.reasoningEffort ? [`reasoning:${this.options.reasoningEffort}`] : []),
           this.instructionsDigest,
           convention,
           userMessage,
           ...topicKeyPart(topics),
         ]))
       .digest("hex");
-    const systemContent = !this.options.openaiCompatible && /^anthropic\//.test(this.model)
-      ? [{ type: "text", text: system, cache_control: { type: "ephemeral" } }]
-      : system;
     return {
       key,
       ids,
@@ -127,15 +111,13 @@ export class OpenRouterCellTranscriber implements CellTranscriber {
         model: this.model,
         max_tokens: this.options.maxTokens ?? DEFAULT_MAX_TOKENS,
         messages: [
-          { role: "system", content: systemContent },
+          { role: "system", content: system },
           { role: "user", content: userMessage },
         ],
         response_format: {
           type: "json_schema",
           json_schema: { name: "celulas_math_derive", strict: true, schema: OUTPUT_FORMAT.schema },
         },
-        ...(this.options.reasoningEffort ? { reasoning: { effort: this.options.reasoningEffort } } : {}),
-        ...(this.options.openaiCompatible ? {} : { provider: { require_parameters: true, data_collection: "deny" } }),
       },
     };
   }
@@ -182,17 +164,16 @@ export class OpenRouterCellTranscriber implements CellTranscriber {
   /** Uma chamada, com novas tentativas para limite de taxa, erro do provedor e rede. */
   private async send(body: Record<string, unknown>): Promise<ChatCompletion> {
     const wait = this.options.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-    const base = this.options.baseUrl ?? OPENROUTER_BASE_URL;
+    const base = this.options.baseUrl ?? IA_HUB_BASE_URL;
     const url = `${base.replace(/\/+$/, "")}/chat/completions`;
-    // O IA Hub (na tailnet) segura a chamada enquanto carrega o modelo — até ~2 min na primeira
-    // depois de trocar — e espera até 1800 s; responde com códigos próprios (ver ia-hub.ts).
-    const hub = isIaHubUrl(base);
-    const timeoutMs = this.options.timeoutMs ?? (hub ? IA_HUB_TIMEOUT_MS : 10 * 60_000);
+    // O Hub segura a chamada enquanto carrega o modelo — até ~2 min na primeira depois de trocar —
+    // e espera até 1800 s; responde com códigos próprios (ver ia-hub.ts).
+    const timeoutMs = this.options.timeoutMs ?? IA_HUB_TIMEOUT_MS;
     let pausedWaits = 0;
     let lastProblem = "";
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
       let response: Response;
-      const stopWatching = hub && this.options.queue ? watchHubQueue(this.options.queue, String(body["model"])) : () => undefined;
+      const stopWatching = this.options.queue ? watchHubQueue(this.options.queue, String(body["model"])) : () => undefined;
       try {
         response = await this.doFetch(url, {
           method: "POST",
@@ -207,7 +188,7 @@ export class OpenRouterCellTranscriber implements CellTranscriber {
         continue;
       }
       stopWatching();
-      if (hub && (response.status === 403 || response.status === 404 || response.status === 503 || response.status === 504)) {
+      if ([403, 404, 503, 504].includes(response.status)) {
         const text = await response.clone().text().catch(() => "");
         const kind = iaHubErrorKind(response.status, text);
         // O teto do Hub (900 s): o mesmo pedido de novo bate no mesmo teto; quem chama divide o lote.
@@ -224,12 +205,7 @@ export class OpenRouterCellTranscriber implements CellTranscriber {
         }
       }
       if (response.status === 401 || response.status === 403) {
-        throw new Error(
-          "O OpenRouter recusou a chave (OPENROUTER_API_KEY inválida ou sem permissão). Confira o apps/web/.env.local.",
-        );
-      }
-      if (response.status === 402) {
-        throw new Error("O OpenRouter respondeu 402: sem crédito na conta. Recarregue em openrouter.ai/credits.");
+        throw new Error("O IA Hub recusou a chave (AI_API_KEY inválida ou sem permissão). Confira o apps/web/.env.local.");
       }
       const text = await response.text();
       if (response.status === 429 || response.status >= 500) {
@@ -241,18 +217,18 @@ export class OpenRouterCellTranscriber implements CellTranscriber {
       try {
         parsed = JSON.parse(text) as ChatCompletion;
       } catch {
-        throw new Error(`OpenRouter respondeu ${response.status} sem JSON: ${text.slice(0, 200)}`);
+        throw new Error(`O IA Hub respondeu ${response.status} sem JSON: ${text.slice(0, 200)}`);
       }
       if (!response.ok || (parsed.error !== undefined && parsed.choices === undefined)) {
-        throw new Error(`OpenRouter respondeu ${response.status}: ${parsed.error?.message ?? text.slice(0, 200)}`);
+        throw new Error(`O IA Hub respondeu ${response.status}: ${parsed.error?.message ?? text.slice(0, 200)}`);
       }
       return parsed;
     }
-    throw new Error(`OpenRouter falhou depois de ${MAX_ATTEMPTS} tentativas (${lastProblem})`);
+    throw new Error(`O IA Hub falhou depois de ${MAX_ATTEMPTS} tentativas (${lastProblem})`);
   }
 }
 
-/** O `usage` do OpenRouter. `prompt_tokens` inclui o que veio do cache, então ele sai da entrada. */
+/** O `usage` da resposta. `prompt_tokens` inclui o que veio do cache, então ele sai da entrada. */
 export function usageOf(completion: ChatCompletion): AiUsage | null {
   const u = completion.usage;
   if (u === undefined || u === null) return null;

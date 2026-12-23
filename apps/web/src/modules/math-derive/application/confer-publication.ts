@@ -83,7 +83,7 @@ export interface ConferenceReport {
   readonly aiCalls: number;
   readonly aiCached: number;
   readonly aiMs: number;
-  /** O gasto de cada chamada à IA na nuvem (vazio no Ollama), na ordem em que foram feitas. */
+  /** O gasto de cada chamada à IA na nuvem (vazio se o provedor não informa o `usage`), na ordem em que foram feitas. */
   readonly aiUsage: readonly AiCallUsage[];
   readonly aiRefusals: readonly string[];
   /** As chaves das células que a revisão da transcrição recusou. */

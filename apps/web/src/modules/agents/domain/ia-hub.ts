@@ -112,19 +112,6 @@ export class IaHubModelUnavailable extends Error {
   }
 }
 
-/**
- * O modelo do OpenRouter que um `nuvem-*` do Hub serve, para chamar o OpenRouter direto enquanto o
- * Hub não tem a chave da nuvem. `null` quando não se sabe: quem chama pede `--modelo-reserva`.
- */
-const OPENROUTER_OF_HUB: Readonly<Record<string, string>> = {
-  "nuvem-qwen4-35b-a3b": "qwen/qwen4-35b-a3b",
-  "nuvem-glm-5-3-flash": "z-ai/glm-5.3-flash",
-  "nuvem-gpt-4o": "openai/gpt-4o",
-  "nuvem-gpt-4o-mini": "openai/gpt-4o-mini",
-  "nuvem-gemini-2-5-flash": "google/gemini-2.5-flash",
-};
-export const openRouterModelOf = (hubModel: string): string | null => OPENROUTER_OF_HUB[hubModel] ?? null;
-
 /** O Hub parou a geração no teto dele (504 `generation_timeout`, 900 s): o mesmo pedido de novo bate no mesmo teto. */
 export class IaHubGenerationTimeout extends Error {
   constructor(readonly model: string) {

@@ -28,7 +28,7 @@ export class CacheMissError extends Error {
   }
 }
 
-/** O pedido de uma chamada à IA, como o transcritor o monta (o do OpenRouter cabe aqui). */
+/** O pedido de uma chamada à IA, como o transcritor o monta (o do IA Hub cabe aqui). */
 export interface PreparedOrder {
   readonly key: string;
   readonly ids: readonly string[];
@@ -72,7 +72,7 @@ export interface AgentLot {
 
 export const AGENT_LOT_ITEMS = 20;
 
-/** O texto do system do pedido (a mensagem pode vir em partes, nos modelos `anthropic/*`). */
+/** O texto do system do pedido (nos pedidos antigos a mensagem podia vir em partes). */
 export function systemTextOf(body: Record<string, unknown>): string {
   const messages = body["messages"] as readonly { role: string; content: unknown }[] | undefined;
   const content = messages?.find((m) => m.role === "system")?.content;
@@ -433,7 +433,7 @@ export type AnswerCheck =
  * A mesma validação que a resposta da API passa: o texto vira `parseItemCells` e só vale com item
  * aproveitável. A diferença é a exigência de que TODOS os itens do pedido venham (a rodada comum
  * pediria o item que faltou sozinho, com outra chave; aqui o pedido inteiro é refeito).
- * O texto guardado é o array `itens`, como o transcritor do OpenRouter o guarda.
+ * O texto guardado é o array `itens`, como o transcritor o guarda.
  */
 export function checkAnswer(order: Pick<AgentOrder, "itens">, itens: unknown): AnswerCheck {
   if (!Array.isArray(itens)) return { ok: false, reasons: ["`itens` não é um array"] };
