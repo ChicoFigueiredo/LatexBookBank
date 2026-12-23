@@ -249,6 +249,8 @@ describe("isolamento por workspace", () => {
       MathDeriveItem: "publicationId",
       MathDeriveCell: "itemId",
       MathDeriveAcervoEnvio: "publicationId",
+      // Nota de errata (ADR 0027): é da questão, e a questão alcança o workspace pelo nó.
+      ErrataNote: "questionId",
       // "A inclui B" (ADR 0024): as duas pontas são bibliotecas; a que inclui é a dona da linha.
       WorkspaceInclusion: "parentId",
     };

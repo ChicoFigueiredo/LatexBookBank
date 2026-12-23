@@ -173,6 +173,8 @@ describe("a chave de IA não chega ao browser", () => {
     expect([...mentions].sort()).toEqual([
       // Cita o nome na mensagem de credencial ausente — para o erro dizer o que fazer.
       "src/infrastructure/ai/openai-compatible/openai-compatible-provider.ts",
+      // Idem: o transcritor da Conferência (ADR 0027) diz qual variável conferir quando o Hub recusa.
+      "src/modules/math-derive/infrastructure/hub-cell-transcriber.ts",
       "src/shared/config/env.ts",
     ]);
   });
