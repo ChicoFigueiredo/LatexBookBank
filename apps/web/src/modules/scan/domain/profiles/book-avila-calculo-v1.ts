@@ -106,7 +106,8 @@ function listItems(list: LayoutList, pages: ReadonlyMap<number, PageModel>, chap
         visionPrompt: "avila-item",
         // O recorte de um exercício é pequeno (uma fórmula de 12 pt): a 300 dpi o limite com o índice embaixo e o expoente ficam legíveis.
         visionDpi: 300,
-        ...(instructionRegion === null ? {} : { instructionRegions: 1, instruction: instruction!.layer }),
+        // A instrução entra pela leitura do recorte dela; em `metadata.instruction` iria de novo na frente, com o texto ruim do OCR.
+        ...(instructionRegion === null ? {} : { instructionRegions: 1 }),
         visionReasons: ["toda a lista vai à visão (enunciado de conta)"],
       },
       lines: [],
