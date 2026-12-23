@@ -1,0 +1,96 @@
+/**
+ * Correções de captura em lote (ADR 0027): troca um trecho exato do texto da questão pelo que está na
+ * página do livro. O estado anterior vai para o Histórico e a gravação passa pelo mesmo caminho do editor.
+ *
+ *   bun --conditions=react-server run scripts/corrigir-capturas.ts <arquivo.json> [--aplicar]
+ *
+ *   O arquivo é uma lista de `{ node, campo, de, para, motivo }`: `node` é o id do nó da questão na árvore,
+ *   `campo` é statementLatex, answerLatex, solutionLatex ou complementLatex, e `de` tem de aparecer uma
+ *   única vez. Se `de` sumiu e `para` já está lá, a correção já foi feita e nada muda.
+ *
+ *   Grava numa cópia do banco (nome com "copia"); no banco real, só com --aplicar, backup antes e app
+ *   parado. Uma correção que não casa não impede as outras, mas o processo sai com erro.
+ */
+import { readFileSync } from "node:fs";
+import { parseArgs } from "node:util";
+
+import { z } from "zod";
+
+import { appendQuestionRevision } from "../src/infrastructure/agent/prisma-question-state.ts";
+import { prisma } from "../src/infrastructure/database/sqlite/client.ts";
+import { guardDatabase } from "../src/modules/math-derive/application/database-guard.ts";
+import { saveQuestion } from "../src/modules/questions/application/save-question.ts";
+import { PrismaQuestionRepository } from "../src/modules/questions/infrastructure/prisma-question-repository.ts";
+import { PrismaValidationWriter } from "../src/modules/questions/infrastructure/prisma-validation-writer.ts";
+
+const Corrections = z.array(
+  z.object({
+    node: z.string().min(1),
+    campo: z.enum(["statementLatex", "answerLatex", "solutionLatex", "complementLatex"]),
+    de: z.string().min(1),
+    para: z.string(),
+    motivo: z.string().min(1),
+  }),
+);
+
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { aplicar: { type: "boolean" } } });
+const [file] = positionals;
+if (!file) throw new Error("uso: corrigir-capturas.ts <arquivo.json> [--aplicar]");
+const guard = guardDatabase(process.env["DATABASE_URL"] ?? "", values.aplicar === true);
+if (!guard.allowed) console.log(`ENSAIO, nada gravado: ${guard.reason}`);
+
+const questions = new PrismaQuestionRepository();
+const validation = new PrismaValidationWriter();
+let failed = 0;
+
+for (const fix of Corrections.parse(JSON.parse(readFileSync(file, "utf8")))) {
+  const refuse = (why: string): void => {
+    failed += 1;
+    console.log(`NÃO       ${fix.node} ${fix.campo}: ${why}`);
+  };
+  const node = await prisma.documentNode.findUnique({
+    where: { id: fix.node },
+    select: { questionId: true, deletedAt: true },
+  });
+  if (!node?.questionId || node.deletedAt !== null) {
+    refuse("o nó não existe ou não é de questão");
+    continue;
+  }
+  const current = await questions.findById(node.questionId);
+  if (current === null) {
+    refuse("a questão não existe");
+    continue;
+  }
+  const text = current[fix.campo] ?? "";
+  const times = text.split(fix.de).length - 1;
+  if (times === 0 && fix.para !== "" && text.includes(fix.para)) {
+    console.log(`já feita  ${fix.node} ${fix.campo}`);
+    continue;
+  }
+  if (times !== 1) {
+    refuse(`o trecho aparece ${times} vezes`);
+    continue;
+  }
+  if (guard.allowed) {
+    await prisma.$transaction((tx) =>
+      appendQuestionRevision(tx, {
+        questionId: current.id,
+        origin: "AGENT",
+        summary: `Correção de captura pela Revisão de fórmulas: ${fix.motivo}`,
+      }),
+    );
+    await saveQuestion(
+      questions,
+      {
+        questionId: current.id,
+        expectedUpdatedAt: current.updatedAt,
+        edit: { [fix.campo]: text.replace(fix.de, () => fix.para) },
+      },
+      validation,
+    );
+  }
+  console.log(`${guard.allowed ? "corrigida" : "corrigiria"} ${fix.node} ${fix.campo}: ${fix.motivo}`);
+}
+
+await prisma.$disconnect();
+process.exit(failed === 0 ? 0 : 1);
