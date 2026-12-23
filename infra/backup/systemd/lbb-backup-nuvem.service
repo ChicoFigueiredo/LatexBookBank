@@ -1,0 +1,10 @@
+[Unit]
+Description=Backup do LatexBookBank na nuvem (restic local + GoogleDrive + DriveSpeakMaxx)
+After=network-online.target
+
+[Service]
+Type=oneshot
+Nice=15
+IOSchedulingClass=idle
+ExecStart=/mnt/d/Chico/LatexBookBank/infra/backup/backup-nuvem.sh diario
+TimeoutStartSec=12h
