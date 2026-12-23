@@ -78,6 +78,16 @@ export const BOOKS: Readonly<Record<string, Book>> = {
       { id: "respostas", profile: "book-avila-calculo-respostas-v1", from: 16, to: 318 },
     ],
   },
+  // Ávila vol. 3 (Calibre 3375): a planta `avila-calculo3-layout.json`, mesma estrutura do vol. 1.
+  avila3: {
+    publicationId: "b82ed238-d055-41c5-8e36-b71d31378da4",
+    language: "por",
+    pages: 238,
+    stages: [
+      { id: "principal", profile: "book-avila-calculo3-v1", from: 12, to: 238 },
+      { id: "respostas", profile: "book-avila-calculo3-respostas-v1", from: 12, to: 238 },
+    ],
+  },
   // O Hadley não tem respostas; o índice começa na p. 293.
   hadley: {
     publicationId: "20011de2-90b9-4416-8cc2-58b70940f547",
