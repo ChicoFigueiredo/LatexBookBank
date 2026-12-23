@@ -75,6 +75,9 @@ const ESCOPO: Readonly<Record<string, Readonly<Record<string, Escopo>>>> = {
     externalId: { proprio: "id do catálogo Calibre, de fora do acervo" },
   },
   "catalog/route.ts": { libraryId: { proprio: "a biblioteca consultada é o escopo" } },
+  "publications/[id]/math-derive/route.ts": {
+    nodeId: { guarda: "PanelRequestError", porque: "o nó e as células têm de ser do livro da URL" },
+  },
   "publications/[id]/questions/from-recognition/route.ts": {
     anchorId: {
       guarda: "RecognitionProvenanceError",

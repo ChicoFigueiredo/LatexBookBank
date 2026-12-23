@@ -31,6 +31,8 @@ export interface MarkOptions {
   /** A pessoa discorda da proposta (ou não há proposta) e marca esta causa. */
   readonly cause?: Cause;
   readonly note?: string;
+  /** Errata marcada sem proposta (ou contra ela): o que o certo seria. */
+  readonly correctAnswer?: string;
   readonly by: string;
   /** `false`: só mostra o que aconteceria. */
   readonly apply: boolean;
@@ -93,7 +95,7 @@ async function destinationOf(deps: MarkDeps, options: MarkOptions, cell: CauseCe
   if (cause === "TRANSCRICAO") return { ok: true, message: "célula na fila de refazer" };
   if (cause === "MOTOR") return { ok: true, message: "vira Caso de Prova" };
 
-  const correct = cell.proposal?.fix.respostaCerta;
+  const correct = options.correctAnswer?.trim() || cell.proposal?.fix.respostaCerta;
   if (correct === undefined) return { ok: false, message: "errata sem o que o certo seria (respostaCerta)" };
   if (cell.questionId === null) return { ok: false, message: "errata em célula de teoria: não há questão para a nota" };
   if (options.apply) {

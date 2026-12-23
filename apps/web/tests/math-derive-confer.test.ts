@@ -246,6 +246,30 @@ describe("a Conferência em lote", () => {
     expect(again.cells[1]).toMatchObject({ level: "CONFIRMADA", carried: { confirmedBy: "ana@x" } });
   });
 
+  it("a fonte que a pessoa editou e confirmou não é trocada pela da IA ao reconferir", async () => {
+    const store = new FakeStore(rows);
+    const transcriber = new FakeTranscriber(cells);
+    await conferPublication({ store, transcriber, engine: new FakeEngine() }, { publicationId: "p1", save: true });
+    const first = store.saved.find((s) => s.item.id === "cap01-s01.e1") as ItemRecord;
+    const edited = { ...calc("2 + 0", { tipo: "valor", valor: "2" }), editada: true };
+    store.previous.set(first.nodeId, {
+      itemHash: first.item.hash,
+      cells: [
+        {
+          position: 1,
+          cellJson: JSON.stringify(edited),
+          confirmedBy: "ana@x",
+          confirmedAt: new Date("2026-12-23"),
+          cause: null, causeNote: null, causeBy: null, causeAt: null,
+        },
+      ],
+    });
+    store.saved = [];
+    await conferPublication({ store, transcriber, engine: new FakeEngine() }, { publicationId: "p1", save: true });
+    const again = store.saved.find((s) => s.item.id === "cap01-s01.e1") as ItemRecord;
+    expect(again.cells[1]).toMatchObject({ engineUnicode: "2 + 0", level: "CONFIRMADA", carried: { confirmedBy: "ana@x" } });
+  });
+
   it("com --paralelo as chamadas à IA se sobrepõem, e o resultado é o mesmo", async () => {
     const transcriber = new FakeTranscriber(cells);
     const original = transcriber.transcribe.bind(transcriber);

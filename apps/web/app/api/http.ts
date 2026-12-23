@@ -28,6 +28,7 @@ import {
   CropOwnerNotFoundError,
   CropSourceNotFoundError,
 } from "@modules/assets/application/save-crop";
+import { PanelRequestError } from "@modules/math-derive/application/act-on-panel";
 import { UploadRejectedError } from "@modules/assets/domain/asset-ingestion";
 import { InvalidAnchorError } from "@modules/assets/domain/source-anchor";
 import { DeletedAncestorError } from "@modules/document-tree/application/mutate-tree";
@@ -250,6 +251,9 @@ let table: readonly ErrorRule[] | null = null;
 const rules = (): readonly ErrorRule[] =>
   (table ??= [
     on(BadRequestError, 400, "bad_request"),
+
+    // Painel do Math Derive: célula ou nó que não é do livro, fonte que não se guarda.
+    on(PanelRequestError, 400, "bad_request"),
 
     // Árvore. Ciclo e ancestral excluído são estado, não pedido mal formado.
     on(NodeNotFoundError, 404, "not_found"),
