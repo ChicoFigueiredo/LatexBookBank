@@ -119,6 +119,24 @@ describe("a Conferência no banco", () => {
     expect(previous.get(node.id)).toMatchObject({ itemHash: "abc123" });
     expect(previous.get(node.id)?.cells[1]).toMatchObject({ confirmedBy: "ana@exemplo" });
 
+    // A causa (#299): proposta, marca e Nota de errata; reconferir a célula igual não perde a proposta.
+    const { PrismaCauseStore } = await import("@modules/math-derive/infrastructure/prisma-cause-store");
+    const causes = new PrismaCauseStore();
+    const [calc] = await causes.loadCells(publication.id, 1);
+    expect(calc).toMatchObject({ chave: "cap01-s01.e1#1", questionId: question.id, proposal: null });
+    await causes.saveProposal(calc!.id, { cause: "ERRATA", reason: "r", fix: { respostaCerta: "4" }, by: "a" }, new Date());
+    await causes.markCause(calc!.id, { cause: "TRANSCRICAO", note: "", by: "Chico", at: new Date(), redo: true });
+    const errata = { questionId: question.id, chave: calc!.chave, bookAnswer: "3.5", correctAnswer: "4", note: "n", by: "Chico" };
+    await causes.saveErrata(errata);
+    await causes.saveErrata(errata);
+    expect(await prisma.errataNote.count()).toBe(1);
+    const carried = (await store.previousItems(publication.id)).get(node.id)!.cells[1]!;
+    expect(carried).toMatchObject({ proposedCause: "ERRATA", cause: "TRANSCRICAO" });
+    const again = record("ok");
+    await store.saveItem({ ...again, cells: again.cells.map((c) => (c.position === 1 ? { ...c, carried } : c)) });
+    expect((await causes.loadCells(publication.id))[0]).toMatchObject({ proposal: { fix: { respostaCerta: "4" } } });
+    expect((await prisma.mathDeriveCell.findFirst({ where: { position: 1 } }))?.redoRequestedAt).not.toBeNull();
+
     // Apagar o livro leva os itens e as células junto.
     await prisma.publication.delete({ where: { id: publication.id } });
     expect(await prisma.mathDeriveItem.count()).toBe(0);
