@@ -280,6 +280,9 @@ export function BookOverviewScreen({
                     Escanear o livro
                   </Button>
                 )}
+                <Button variant="ghost" icon="list-checks" href={`/publications/${book.id}/revisao-de-formulas`}>
+                  Revisão de fórmulas
+                </Button>
                 <Button variant="ghost" icon="settings-2" href={editorCom("metadados=1")}>
                   Metadados
                 </Button>

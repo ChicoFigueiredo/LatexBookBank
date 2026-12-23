@@ -25,6 +25,7 @@ const calc = (cell: PanelCell) => cell.role === "calculo";
 export function MathDerivePanel() {
   const { data, loadError, engine, by, setBy, busy, message, load, confirm, mark, open } =
     useMathDerive();
+  const { reconfer } = useMathDerive();
   const outputs = useOutputs(engine, data);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   useEffect(load, [load]);
@@ -77,6 +78,19 @@ export function MathDerivePanel() {
       }}
     >
       <WhoField by={by} setBy={setBy} />
+      {cells.some((cell) => cell.stale) && (
+        <Banner
+          tone="warn"
+          title="A questão mudou depois da Conferência"
+          actions={
+            <Button size="sm" disabled={busy} onClick={() => void reconfer()}>
+              Reconferir a questão
+            </Button>
+          }
+        >
+          Roda as células de novo, sem IA. A que já não estiver no texto vai para a fila de refazer.
+        </Banner>
+      )}
       <div
         style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)", alignItems: "center" }}
       >

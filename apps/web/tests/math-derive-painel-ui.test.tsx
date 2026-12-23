@@ -29,6 +29,8 @@ const data: PanelData = {
       suspicion: null,
       storedVerdict: "falhou",
       storedOutput: null,
+      parity: null,
+      redo: false,
       level: null,
       confirmedBy: null,
       cause: null,
@@ -68,6 +70,7 @@ const fakeApi = (): PanelApi => ({
   confirm: vi.fn(async () => ({ confirmed: 1, notSent: 0, errors: [] })),
   mark: vi.fn(async () => ({ outcomes: [] })),
   save: vi.fn(async () => ({ confirmed: 1, notSent: 0, errors: [] })),
+  reconfer: vi.fn(async () => ({ updated: 1, redo: [] })),
 });
 
 afterEach(() => {

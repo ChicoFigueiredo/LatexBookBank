@@ -13,6 +13,7 @@ import {
   type PanelErrata,
 } from "../domain/panel";
 import type { EngineResult, Verdict } from "../domain/engine";
+import { ErrataList } from "./ErrataNotes";
 
 export const muted = { color: "var(--text-secondary)", fontSize: "var(--text-body-sm)" } as const;
 export const mono = {
@@ -94,6 +95,8 @@ export function CellFacts({
         )}
         {cell.cause !== null && <Badge tone="warn">causa: {CAUSE_LABELS[cell.cause]}</Badge>}
         {cell.stale && <Badge tone="warn">a questão mudou depois da Conferência</Badge>}
+        {cell.redo && <Badge tone="warn">na fila de refazer</Badge>}
+        {cell.parity === false && <Badge tone="warn">paridade falsa</Badge>}
       </div>
       {cell.bookLatex !== "" && (
         <PreviewBlocks blocks={[{ kind: "displayMath", latex: cell.bookLatex }]} />
@@ -133,18 +136,7 @@ export function CellFacts({
       {cell.cause === null && cell.proposal === null && cell.suggestedCause !== null && (
         <div style={muted}>O app sugere: {CAUSE_LABELS[cell.suggestedCause]}</div>
       )}
-      {errata
-        .filter((note) => note.chave === cell.chave)
-        .map((note) => (
-          <div
-            key={note.chave}
-            role="note"
-            style={{ borderLeft: "3px solid var(--border-strong)", paddingLeft: "var(--space-3)" }}
-          >
-            <strong>Nota de errata.</strong> O livro diz {note.bookAnswer || "(nada)"}; o certo
-            seria {note.correctAnswer}.{note.note && <div style={muted}>{note.note}</div>}
-          </div>
-        ))}
+      <ErrataList errata={errata.filter((note) => note.chave === cell.chave)} />
     </>
   );
 }

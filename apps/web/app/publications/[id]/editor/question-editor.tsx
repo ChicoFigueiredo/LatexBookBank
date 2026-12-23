@@ -30,6 +30,7 @@ import {
 } from "@modules/preview/domain/build-preview-model";
 import { formulasOf } from "@modules/math-derive/domain/panel";
 import { browserMathEngine } from "@modules/math-derive/infrastructure/browser-engine";
+import { ErrataNotes } from "@modules/math-derive/ui/ErrataNotes";
 import { MathDerivePanel } from "@modules/math-derive/ui/MathDerivePanel";
 import { FormulasButton, MathDeriveScope } from "@modules/math-derive/ui/MathDeriveScope";
 import { ValidationPane } from "@modules/questions/ui/ValidationPane";
@@ -604,23 +605,28 @@ export function QuestionEditor({
                 </div>
               )
             ) : (
-              <LatexEditor
-                value={draft[field]}
-                onChange={handleChange}
-                onCursorOffset={noteCursor}
-                onSave={() => void save()}
-                onRender={compile}
-                markers={markers}
-                onReady={(api) => {
-                  editor.current = api;
-                  // O editor pode ter nascido **por causa** do clique no diagnóstico; sem esta
-                  // chamada a primeira navegação depois de trocar de aba não rolaria para lugar
-                  // nenhum, e só a segunda funcionaria.
-                  flushReveal();
-                }}
-                readOnly={blocked}
-                ariaLabel={`Editor LaTeX — ${QUESTION_FIELDS.find((f) => f.id === field)?.label}`}
-              />
+              <div style={{ height: "100%", display: "flex", flexDirection: "column" }}>
+                {field === "answerLatex" && <ErrataNotes publicationId={publicationId} nodeId={nodeId} />}
+                <div style={{ flex: 1, minHeight: 0 }}>
+                  <LatexEditor
+                    value={draft[field]}
+                    onChange={handleChange}
+                    onCursorOffset={noteCursor}
+                    onSave={() => void save()}
+                    onRender={compile}
+                    markers={markers}
+                    onReady={(api) => {
+                      editor.current = api;
+                      // O editor pode ter nascido **por causa** do clique no diagnóstico; sem esta
+                      // chamada a primeira navegação depois de trocar de aba não rolaria para lugar
+                      // nenhum, e só a segunda funcionaria.
+                      flushReveal();
+                    }}
+                    readOnly={blocked}
+                    ariaLabel={`Editor LaTeX — ${QUESTION_FIELDS.find((f) => f.id === field)?.label}`}
+                  />
+                </div>
+              </div>
             )}
           </div>
 
@@ -698,18 +704,23 @@ export function QuestionEditor({
                       busy={blocked}
                     />
                   ) : rightTab === "rapido" ? (
-                    <PreviewPane
-                      source={previewSource}
-                      // Só enquanto um campo de texto está aberto: nas abas de alternativas, tags e
-                      // metadados não há cursor no LaTeX para acender coisa nenhuma.
-                      cursor={
-                        isField(pane)
-                          ? { field: PREVIEW_FIELD[field], offset: cursors[field] ?? 0 }
-                          : null
-                      }
-                      onPick={goToPreviewBlock}
-                      figureSrc={publicationFigureSource(publicationId)}
-                    />
+                    <div style={{ height: "100%", display: "flex", flexDirection: "column" }}>
+                      <ErrataNotes publicationId={publicationId} nodeId={nodeId} />
+                      <div style={{ flex: 1, minHeight: 0 }}>
+                        <PreviewPane
+                          source={previewSource}
+                          // Só enquanto um campo de texto está aberto: nas abas de alternativas, tags e
+                          // metadados não há cursor no LaTeX para acender coisa nenhuma.
+                          cursor={
+                            isField(pane)
+                              ? { field: PREVIEW_FIELD[field], offset: cursors[field] ?? 0 }
+                              : null
+                          }
+                          onPick={goToPreviewBlock}
+                          figureSrc={publicationFigureSource(publicationId)}
+                        />
+                      </div>
+                    </div>
                   ) : (
                     <RenderPanel
                       status={renderStatus}

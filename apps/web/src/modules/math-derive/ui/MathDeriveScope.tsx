@@ -9,6 +9,7 @@ import type { MathEngine } from "../domain/engine";
 import type { PanelData } from "../domain/panel";
 import { MathDerivePopup, type PopupTarget } from "./MathDerivePopup";
 import { panelApi, type MarkRequest, type PanelApi } from "./panel-client";
+import { reconferMessage, rewriteQuestion, runCells, textRewrites } from "./run-reconfer";
 
 /**
  * O Math Derive de um nó aberto: as células (lidas só quando alguém pede), o que a pessoa faz com
@@ -29,6 +30,8 @@ export interface MathDeriveState {
   mark(request: MarkRequest): Promise<void>;
   save(cell: Parameters<PanelApi["save"]>[1]): Promise<void>;
   open(target: PopupTarget): void;
+  /** A questão mudou depois da Conferência: roda as células de novo, sem IA. */
+  reconfer(): Promise<void>;
 }
 
 const Context = createContext<MathDeriveState | null>(null);
@@ -129,20 +132,26 @@ export function MathDeriveScope({
       },
       confirm: (keys) => act(async () => confirmed(await client.confirm(by.trim(), keys))),
       save: (cell) => act(async () => confirmed(await client.save(by.trim(), cell))),
+      reconfer: async () => {
+        setBusy(true);
+        setMessage(null);
+        try {
+          if (data !== null) {
+            const done = await client.reconfer(nodeId, await runCells(engine, data));
+            setMessage(reconferMessage(done));
+          }
+        } catch (error) {
+          setMessage(messageOf(error));
+        }
+        await reload();
+        setBusy(false);
+      },
       mark: (request) =>
         act(async () => {
-          const corrects = (data?.cells ?? []).filter(
-            (cell) =>
-              request.keys.includes(cell.chave) &&
-              cell.proposal?.cause === "CAPTURA" &&
-              cell.proposal.fix.textoCorrigido !== undefined &&
-              (request.cause === undefined || request.cause === "CAPTURA"),
-          );
+          const rewrites = textRewrites(data?.cells ?? [], request);
           let confirmTextChanges = false;
-          if (corrects.length > 0) {
-            confirmTextChanges = window.confirm(
-              `A causa captura reescreve o texto da questão em ${corrects.length} célula(s). Reescrever?`,
-            );
+          if (rewrites > 0) {
+            confirmTextChanges = rewriteQuestion(rewrites);
             if (!confirmTextChanges) return "Nada foi marcado.";
           }
           const { outcomes } = await client.mark(by.trim(), { ...request, confirmTextChanges });
@@ -153,7 +162,7 @@ export function MathDeriveScope({
           ].join(" ");
         }),
     }),
-    [data, loadError, engine, by, setBy, busy, message, load, act, client, onTextChanged],
+    [data, loadError, engine, by, setBy, busy, message, load, act, client, onTextChanged, nodeId, reload],
   );
 
   const openFormula = useCallback(
