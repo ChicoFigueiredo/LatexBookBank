@@ -55,6 +55,19 @@ describe("o motor wasm do Math Derive", () => {
     );
   });
 
+  it("letra grega com índice em LaTeX também tem paridade", async () => {
+    const results = await engine.confer("grego", "pt-BR-escolar", [
+      cell("a#1", "2·λ_1 + 1", "2 \\cdot \\lambda_1 + 1", null),
+      cell("b#1", "λ_32 := 36/5", "\\lambda_{32} := 36/5", null),
+      cell("c#1", "β_2/σ_1", "\\frac{\\beta_{2}}{\\sigma_{1}}", null),
+      cell("d#1", "sen(θ_1)", "\\sin\\theta_1", null),
+      cell("e#1", "2·λ + 1", "2\\lambda + 1", null),
+    ]);
+    expect([...results.values()].map((r) => [r.chave, r.paridade])).toEqual(
+      ["a#1", "b#1", "c#1", "d#1", "e#1"].map((chave) => [chave, true]),
+    );
+  });
+
   it("o notebook lê o decimal sem comando como a conferência", async () => {
     const { results } = await new WasmNotebookEngine(nodeWasmCall()).run({
       formato: 1,
