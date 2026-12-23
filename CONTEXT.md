@@ -562,9 +562,17 @@ _Avoid_: plugin, verificação, correção automática
 O motivo, marcado por uma pessoa, de uma célula não bater com a resposta: **captura** (o texto do
 acervo está errado), **errata** (o livro está errado), **transcrição** (a célula foi mal montada) ou
 **motor** (o Math Derive não entende ou erra a conta). Um capítulo só segue para o Math Derive quando
-toda divergência tem causa. O app pode **sugerir** a causa de uma divergência já conhecida, mas
-quem a marca é sempre uma pessoa, uma a uma ou em lote.
+toda divergência tem causa. O app pode **sugerir** a causa de uma divergência já conhecida, e um
+ajudante pode **propor** uma causa olhando a página do livro, com a justificativa; mas quem a marca é
+sempre uma pessoa, uma a uma ou em lote. Cada causa marcada tem um destino: a **captura** corrige o
+texto da questão, a **errata** vira Nota de errata, a **transcrição** refaz a célula e o **motor** vira
+Caso de Prova no Math Derive.
 _Avoid_: erro, falha (sem dizer de quem)
+
+**Nota de errata**:
+A marca, numa questão, de que o próprio livro erra a resposta, com o que o certo seria. A resposta do
+livro continua como o livro a imprime; a nota fica ao lado dela.
+_Avoid_: correção, erro do livro (sem a nota)
 
 **Convenção numérica**:
 Como um livro escreve os números: qual sinal separa os decimais e qual separa os milhares. O Larson em
@@ -595,3 +603,28 @@ a célula fica pendente e vai depois, e o pedido é idempotente. O acervo regist
 notebook no repositório do Math Derive. O livro só é enviado se estiver no `publicacoes.json` do Math
 Derive.
 _Avoid_: banco do Math Derive, nuvem
+
+**Notebook de Capítulo**:
+O notebook de um capítulo de livro, no formato do Math Derive e no repositório dele: a teoria do capítulo,
+com as fórmulas dela testadas, e uma célula para cada conta das questões, com a Saída e a resposta do
+livro. O padrão é o do FME. O LBB o gera e o envia ao Math Derive, e o capítulo só é enviado quando toda
+divergência tem causa.
+_Avoid_: caderno, ipynb, relatório
+
+**Revisão de fórmulas**:
+O trabalho de passar cada livro do acervo, do mais recente ao mais antigo, para Notebooks de Capítulo e
+pela Conferência do Math Derive, até toda divergência ter causa. Revisa os dois produtos ao mesmo tempo:
+a divergência de captura aponta erro do LBB, e a de motor aponta lacuna do Math Derive. Questão sem conta
+fica marcada **sem fórmula** e não vira célula; um livro só com elas não ganha notebook.
+_Avoid_: auditoria, validação, verificação
+
+**Painel do Math Derive**:
+A área, na questão aberta no editor, que mostra as células da questão e a Saída de cada uma, e onde uma
+pessoa confirma a célula ou marca a causa da divergência.
+_Avoid_: plugin, aba do Math Derive
+
+**Pop-up do Math Derive**:
+O que abre ao clicar numa fórmula, no editor ou na leitura: a célula daquela fórmula e a Saída, para
+rodar, editar e rodar de novo e, se a pessoa quiser, guardar como Célula Confirmada ou marcar a causa. O
+motor roda no navegador.
+_Avoid_: plugin, calculadora

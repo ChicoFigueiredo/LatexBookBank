@@ -109,3 +109,8 @@ acervo continua certo; o que muda é que sobram mais divergências para uma pess
   com `esperado` e `origem`) e as instruções 0.1.1308 do Math Derive, ele fez **123/128**. As instruções novas
   trazem o V/F calculado pelo transcritor na teoria e as constantes `v`/`f`. O custo fica em ~US$ 0,001 por item,
   o que dá ~US$ 20 para 20 mil itens.
+
+## Revisão de 23/12/2026: ver ADR 0027
+
+A IA das células passa a ser a do IA Hub, o motor passa a ser o pacote wasm, o LBB gera o Notebook de
+Capítulo e um ajudante propõe a causa da divergência. Detalhes no ADR 0027.
