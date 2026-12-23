@@ -1,6 +1,6 @@
 import { Worker } from "node:worker_threads";
 
-import { WasmEngine, type EngineFunction } from "./wasm-engine";
+import { WasmEngine, type EngineCall, type EngineFunction } from "./wasm-engine";
 
 export const DEFAULT_ENGINE_TIMEOUT_MS = 10 * 60_000;
 
@@ -18,6 +18,14 @@ export function nodeWasmEngine(
   timeoutMs = DEFAULT_ENGINE_TIMEOUT_MS,
   script: URL = new URL("./wasm-node-worker.mjs", import.meta.url),
 ): WasmEngine {
+  return new WasmEngine(nodeWasmCall(timeoutMs, script));
+}
+
+/** A chamada crua ao wasm numa thread, uma por vez: serve ao `WasmEngine` e ao `WasmNotebookEngine`. */
+export function nodeWasmCall(
+  timeoutMs = DEFAULT_ENGINE_TIMEOUT_MS,
+  script: URL = new URL("./wasm-node-worker.mjs", import.meta.url),
+): EngineCall {
   let worker: Worker | null = null;
   let queue: Promise<unknown> = Promise.resolve();
 
@@ -62,9 +70,9 @@ export function nodeWasmEngine(
       current.postMessage({ funcao, entrada });
     });
 
-  return new WasmEngine((funcao, entrada) => {
+  return (funcao, entrada) => {
     const result = queue.then(() => send(funcao, entrada));
     queue = result.catch(() => undefined);
     return result;
-  });
+  };
 }

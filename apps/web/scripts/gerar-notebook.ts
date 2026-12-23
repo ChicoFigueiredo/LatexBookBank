@@ -8,15 +8,13 @@
  *     --pr --dry-run   prepara a branch num clone próprio do math-derive e mostra o que o PR teria;
  *                      não faz push nem abre PR (o envio real não existe ainda)
  *     --clone DIR      o clone do LBB (padrão: ~/lbb-ensaios/math-derive-envio)
- *     --motor BIN      o `rodada_livro` (padrão: o do clone, se compilado); `--sem-motor` usa os
- *                      vereditos do banco e gera o notebook sem Saídas
+ *     --sem-motor      sem o motor wasm: usa os vereditos do banco e gera o notebook sem Saídas
  *     --celulas A,B    células de arquivos (`transcricao.json` ou `resultados.json`) em vez das do banco
  *     --pasta c/vNN    a pasta do livro que ainda não está no `publicacoes.json`
  *     --editor QUEM    vai no `envio.json`
  *
  * O banco é o de DATABASE_URL.
  */
-import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -28,7 +26,8 @@ import { profileOf } from "../src/modules/math-derive/domain/numeric-convention.
 import { addPublication, publicationEntry, type PublicationEntry } from "../src/modules/math-derive/domain/publications-file.ts";
 import { MathDeriveClone, readIfExists, writeFiles } from "../src/modules/math-derive/infrastructure/math-derive-clone.ts";
 import { PrismaNotebookStore } from "../src/modules/math-derive/infrastructure/prisma-notebook-store.ts";
-import { RodadaLivroNotebookEngine } from "../src/modules/math-derive/infrastructure/rodada-livro-notebook-engine.ts";
+import { nodeWasmCall } from "../src/modules/math-derive/infrastructure/wasm-node-engine.ts";
+import { WasmNotebookEngine } from "../src/modules/math-derive/infrastructure/wasm-notebook-engine.ts";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -38,7 +37,6 @@ const { values, positionals } = parseArgs({
     pr: { type: "boolean" },
     "dry-run": { type: "boolean" },
     clone: { type: "string" },
-    motor: { type: "string" },
     "sem-motor": { type: "boolean" },
     celulas: { type: "string" },
     pasta: { type: "string" },
@@ -71,8 +69,8 @@ if (entry === null) {
   added = true;
 }
 
-const binary = values.motor ?? path.join(clone.dir, "target/release/examples/rodada_livro");
-const engine = values["sem-motor"] || !existsSync(binary) ? null : new RodadaLivroNotebookEngine(binary);
+// O motor é o pacote wasm do Math Derive, o mesmo da Conferência (ADR 0027).
+const engine = values["sem-motor"] ? null : new WasmNotebookEngine(nodeWasmCall());
 if (engine === null) console.log("Sem motor: notebook sem Saídas, vereditos do banco.");
 
 const sourcesByItem = values.celulas
