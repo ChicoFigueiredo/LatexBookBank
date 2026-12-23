@@ -280,6 +280,12 @@ export async function writeImportedWorkspace(
           });
           options += created.optionIds.length;
 
+          if (question.errataNotes?.length) {
+            await client.errataNote.createMany({
+              data: question.errataNotes.map((note) => ({ ...note, questionId })),
+            });
+          }
+
           // A figura da questão é da questão, e o livro é o contexto: `publicationId` junto.
           for (const asset of question.assets) {
             const id = await record(asset, { publicationId: createdPublication.id, questionId });

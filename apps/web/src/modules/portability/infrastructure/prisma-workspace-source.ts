@@ -543,6 +543,10 @@ const NODE_SELECT = {
       validationStatus: true,
       legacyId: true,
       tags: { select: { tag: { select: { name: true } } } },
+      errataNotes: {
+        orderBy: { chave: "asc" },
+        select: { chave: true, bookAnswer: true, correctAnswer: true, note: true, createdBy: true },
+      },
       options: {
         orderBy: { sortKey: "asc" },
         select: {

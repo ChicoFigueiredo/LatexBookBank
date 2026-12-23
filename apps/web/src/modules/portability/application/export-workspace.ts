@@ -195,6 +195,7 @@ export interface RuntimeQuestion {
   readonly tags: readonly string[];
   readonly options: readonly RuntimeOption[];
   readonly assets: readonly RuntimeAsset[];
+  readonly errataNotes?: PortableQuestion["errataNotes"];
 }
 
 export interface RuntimeOption {
@@ -520,6 +521,7 @@ function toQuestion(question: RuntimeQuestion, mint: RefMinter): PortableQuestio
     options: question.options.map((option) => toOption(option, mint)),
     // Por hash, e ordenados: o mesmo asset em duas questões aponta para o mesmo arquivo.
     assets: sortAssets(question.assets),
+    ...(question.errataNotes?.length ? { errataNotes: question.errataNotes } : {}),
   };
 }
 

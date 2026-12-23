@@ -88,6 +88,9 @@ const question = z.object({
   tags: z.array(text),
   options: z.array(option),
   assets: z.array(asset),
+  errataNotes: z
+    .array(z.object({ chave: text, bookAnswer: text, correctAnswer: text, note: text, createdBy: text }))
+    .optional(),
 });
 
 const node = z.object({

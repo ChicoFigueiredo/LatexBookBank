@@ -241,6 +241,7 @@ export function toRuntime(
                   legacyId: question.legacyId,
                   tags: question.tags,
                   assets: question.assets,
+                  errataNotes: question.errataNotes,
                   options: question.options.map((option) => ({
                     id: newId(option.ref),
                     sortKey: option.sortKey,

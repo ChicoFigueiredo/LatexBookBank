@@ -375,6 +375,20 @@ export interface PortableQuestion {
   readonly options: readonly PortableOption[];
   /** Os arquivos da questão, descritos — o `sha256` é o endereço, **nunca** caminho. */
   readonly assets: readonly PortableAsset[];
+  /**
+   * As Notas de errata (ADR 0027). Opcional, sem subir a versão: o app de antes ignora o campo, e o
+   * arquivo sem ele é de uma questão sem nota.
+   */
+  readonly errataNotes?: readonly PortableErrata[] | undefined;
+}
+
+export interface PortableErrata {
+  /** A célula que mostrou a errata. */
+  readonly chave: string;
+  readonly bookAnswer: string;
+  readonly correctAnswer: string;
+  readonly note: string;
+  readonly createdBy: string;
 }
 
 export interface PortableOption {

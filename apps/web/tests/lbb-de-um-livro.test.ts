@@ -93,6 +93,9 @@ beforeAll(async () => {
       type: "DISCURSIVE",
       statementLatex: "Um bloco desliza num plano inclinado.",
       tags: { create: [{ tagId: usada.id }] },
+      errataNotes: {
+        create: [{ chave: "cap01-s01.e1#1", bookAnswer: "3", correctAnswer: "2", note: "n", createdBy: "dono" }],
+      },
     },
   });
   await prisma.documentNode.create({
@@ -246,6 +249,13 @@ describe("o .lbb de um livro", () => {
       select: { tag: { select: { name: true, workspaceId: true } } },
     });
     expect(tagged).toEqual([{ tag: { name: "cinemática", workspaceId: ids.matsup } }]);
+
+    // A Nota de errata viaja com a questão (campo opcional, sem subir a versão).
+    const errata = await prisma.errataNote.findMany({
+      where: { question: { node: { publicationId: copia.id } } },
+      select: { chave: true, correctAnswer: true },
+    });
+    expect(errata).toEqual([{ chave: "cap01-s01.e1#1", correctAnswer: "2" }]);
 
     // O PDF fonte mora no prefixo da biblioteca de destino.
     const pdf = await prisma.asset.findFirst({ where: { publicationId: copia.id, kind: "SOURCE_PDF" } });
