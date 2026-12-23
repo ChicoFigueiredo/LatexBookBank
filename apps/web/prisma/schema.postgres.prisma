@@ -356,6 +356,7 @@ model Question {
   renderJobs      RenderJob[]
   agentRuns       AgentRun[]
   assessmentItems AssessmentItem[]
+  errataNotes     ErrataNote[]
 
   @@index([type])
   /// A fila de captura conta os recortes sem questão — um `NOT EXISTS` por âncora. Sem índice, o
@@ -1340,6 +1341,17 @@ model MathDeriveCell {
   causeAt        DateTime?
   suggestedCause String?
 
+  /// A causa que um ajudante **propôs** olhando a página (ADR 0027): nunca vale como marcada.
+  proposedCause   String?
+  proposedReason  String?
+  /// JSON: `campo`, `textoCorrigido`, `textoAnterior`, `respostaCerta`.
+  proposedFixJson String?
+  proposedBy      String?
+  proposedAt      DateTime?
+
+  /// Causa de transcrição marcada: a célula espera ser montada de novo.
+  redoRequestedAt DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -1354,6 +1366,26 @@ model MathDeriveCell {
 /// Amarrada ao `cellId` do acervo (`lbb-` + a chave), e não à linha de `math_derive_cells`: reconferir
 /// um item apaga e recria as células, e o estado de envio tem de sobreviver a isso. O que decide se há
 /// o que enviar é o `payloadHash` (o pedido da célula, sem a data) contra o `sentHash`.
+/// Nota de errata (CONTEXT.md): o livro erra a resposta. A resposta da questão continua como o livro
+/// a imprime; o que o certo seria fica aqui, ao lado.
+model ErrataNote {
+  id         String   @id @default(uuid())
+  questionId String
+  question   Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  /// A célula que mostrou a errata (`capNN-sRR.e9a#1`).
+  chave         String
+  bookAnswer    String
+  correctAnswer String
+  note          String
+  createdBy     String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([questionId, chave])
+  @@map("errata_notes")
+}
+
 model MathDeriveAcervoEnvio {
   id            String      @id @default(uuid())
   publicationId String
