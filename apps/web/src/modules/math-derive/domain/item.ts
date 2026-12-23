@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 export type ItemKind = "teoria" | "exercicio";
 
 export interface MathItem {
-  /** `capNN-sRR.e<num><letra>` · `.t<rótulo>` · `.intro`. */
+  /** `capNN-sRR.e<num><letra>` · `.t<rótulo>` · `.x<exemplo>` · `.intro`. */
   readonly id: string;
   readonly tipo: ItemKind;
   readonly rotulo: string;
@@ -114,6 +114,7 @@ export function buildItems(rows: readonly TreeRow[], options: { readonly onlyCha
   let sectionId: string | null = null;
   /** Subtítulo sem rótulo (Stewart): `.ts<ordem na seção>`, para não virar `.t` repetido. */
   let unlabeledCount = 0;
+  let unlabeledExamples = 0;
   /** O motor recusa chave repetida: um id que já saiu ganha `~2`, `~3`… */
   const usedIds = new Map<string, number>();
 
@@ -159,9 +160,14 @@ export function buildItems(rows: readonly TreeRow[], options: { readonly onlyCha
       sectionCount = 0;
       sectionId = null;
       unlabeledCount = 0;
+      unlabeledExamples = 0;
+      if (chapter !== null && row.bodyLatex.trim()) {
+        push(row, { id: `cap${pad2(chapter)}-s00.intro`, tipo: "teoria", rotulo: `Capítulo ${chapter}`, latex: row.bodyLatex });
+      }
     } else if (chapter !== null && row.kind === "SECTION") {
       sectionCount += 1;
       unlabeledCount = 0;
+      unlabeledExamples = 0;
       const roman = (row.originalLabel ?? "").trim();
       sectionId = `cap${pad2(chapter)}-s${pad2(ROMAN[roman.toUpperCase()] ?? sectionCount)}`;
       if (row.bodyLatex.trim()) {
@@ -175,6 +181,16 @@ export function buildItems(rows: readonly TreeRow[], options: { readonly onlyCha
         tipo: "teoria",
         rotulo: `Item ${lab}`,
         ...(row.title ? { titulo: row.title } : {}),
+        latex: row.bodyLatex,
+      });
+    } else if (chapter !== null && row.kind === "EXAMPLE" && row.bodyLatex.trim()) {
+      // O exemplo resolvido traz a conta e o resultado impressos. O rótulo pode vir com a seção (`5.4:3`).
+      const lab = label(row).split(":").pop()?.trim() ?? "";
+      if (!lab) unlabeledExamples += 1;
+      push(row, {
+        id: `${sectionId ?? `cap${pad2(chapter)}-s00`}.x${(lab || `s${unlabeledExamples}`).replace(/\s+/g, "")}`,
+        tipo: "teoria",
+        rotulo: `Exemplo ${lab}`.trim(),
         latex: row.bodyLatex,
       });
     } else if (chapter !== null && row.kind === "QUESTION" && row.question) {

@@ -167,6 +167,31 @@ describe("o item (formato 2.2)", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
+  it("o exemplo resolvido e a abertura do capítulo também são teoria, sem mexer na numeração do resto", () => {
+    const line = (id: string, parentId: string | null, kind: string, originalLabel: string, sortKey: string, bodyLatex: string): TreeRow => ({
+      id, parentId, kind, title: null, originalLabel, bodyLatex, sortKey, question: null,
+    });
+    const items = buildItems([
+      line("c5", null, "CHAPTER", "5", "a", "Abertura $x$"),
+      line("solto", "c5", "EXAMPLE", "1", "a", "$1 + 1 = 2$"),
+      line("s4", "c5", "SECTION", "5.4", "b", "Matriz inversa $A$"),
+      line("e3", "s4", "EXAMPLE", "5.4:3", "a", "$B^{-1}$"),
+      line("t1", "s4", "SUBSECTION", "", "b", "Regra de Cramer"),
+      line("r26", "t1", "EXAMPLE", "R.26", "a", "$v = 3$"),
+      line("sem", "t1", "EXAMPLE", "", "b", "$w = 4$"),
+      line("vazio", "t1", "EXAMPLE", "9", "c", " "),
+    ]);
+    expect(items.map((i) => [i.nodeId, i.item.id, i.item.tipo, i.item.rotulo])).toEqual([
+      ["c5", "cap05-s00.intro", "teoria", "Capítulo 5"],
+      ["solto", "cap05-s00.x1", "teoria", "Exemplo 1"],
+      ["s4", "cap05-s01.intro", "teoria", "Seção 5.4"],
+      ["e3", "cap05-s01.x3", "teoria", "Exemplo 3"],
+      ["t1", "cap05-s01.ts1", "teoria", "Item "],
+      ["r26", "cap05-s01.xR.26", "teoria", "Exemplo R.26"],
+      ["sem", "cap05-s01.xs1", "teoria", "Exemplo"],
+    ]);
+  });
+
   it("filtra por capítulo e ignora apresentação e apêndice", () => {
     expect(buildItems(tree, { onlyChapter: 2 }).map((b) => b.item.id)).toEqual(["cap02-s01.e1"]);
     expect(chapterNumber("APÊNDICE I")).toBeNull();
