@@ -10,6 +10,7 @@ import type { ProposedFix } from "../domain/cause-proposal";
 import type { Expected } from "../domain/cell";
 import type { Verdict } from "../domain/engine";
 import type { PanelErrata } from "../domain/panel";
+import { ruleMatchOfNotes } from "../domain/numeric-rules";
 
 const causeOrNull = (value: string | null): Cause | null =>
   value !== null && isCause(value) ? value : null;
@@ -45,6 +46,7 @@ function storedCell(item: ItemRow, row: MathDeriveCell): StoredPanelCell {
     suspicion: row.suspicion,
     storedVerdict: row.verdict as Verdict | null,
     storedOutput: row.unicodeOutput,
+    matchedBy: row.notesJson ? ruleMatchOfNotes(JSON.parse(row.notesJson) as string[]) : null,
     parity: row.parity,
     redo: row.redoRequestedAt !== null,
     level: row.level as CellLevel | null,

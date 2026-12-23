@@ -4,7 +4,8 @@ import type { Expected } from "./cell";
  * A porta do motor de cálculo (Math Derive) **e do veredito dele**. O LBB não compara a Saída com a
  * resposta do livro: pergunta à Conferência do próprio Math Derive (`math_notebook::rodada::conferir`,
  * issue #93 do Math Derive), que roda Unicode, LaTeX e o esperado em sessões separadas, decide o
- * veredito e confere a paridade. O motor é o pacote `@chicofigueiredo/math-derive-wasm`
+ * veredito e confere a paridade. A única releitura do LBB são as regras numéricas sobre o `falhou`
+ * (`numeric-rules.ts`: unidade, arredondamento, outra escrita). O motor é o pacote `@chicofigueiredo/math-derive-wasm`
  * (`conferirCelulas` e `rodarCelulas`), o mesmo no lote e no navegador (ADR 0027).
  */
 

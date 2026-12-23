@@ -33,6 +33,8 @@ export interface PanelCell {
   readonly suspicion: string | null;
   readonly storedVerdict: Verdict | null;
   readonly storedOutput: string | null;
+  /** Por que o veredito `ok` veio das regras numéricas e não do motor ("bate por arredondamento"). */
+  readonly matchedBy?: string | null;
   /** `false`: a escrita em Unicode e a em LaTeX deram Saídas diferentes. */
   readonly parity: boolean | null;
   /** A célula está na fila de refazer. */

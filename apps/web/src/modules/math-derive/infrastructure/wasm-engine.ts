@@ -7,6 +7,7 @@ import type {
   RunCell,
   RunOutcome,
 } from "../domain/engine";
+import { applyNumericRules } from "../domain/numeric-rules";
 
 /** As funções do `@chicofigueiredo/math-derive-wasm` que o LBB usa; todas recebem e devolvem texto. */
 export type EngineFunction = "conferirCelulas" | "rodarCelulas" | "versao";
@@ -18,8 +19,9 @@ export type EngineFunction = "conferirCelulas" | "rodarCelulas" | "versao";
 export type EngineCall = (funcao: EngineFunction, entrada: string) => Promise<string>;
 
 /**
- * O motor pelo pacote wasm do Math Derive (ADR 0027). O veredito é o do próprio `conferirCelulas`:
- * o LBB só monta a entrada (formatos 4.2 e 4.2.1) e lê a saída.
+ * O motor pelo pacote wasm do Math Derive (ADR 0027). O veredito é o do próprio `conferirCelulas`;
+ * o LBB monta a entrada (formatos 4.2 e 4.2.1), lê a saída e só relê os `falhou` pelas regras
+ * numéricas (`domain/numeric-rules`).
  */
 export class WasmEngine implements MathEngine {
   constructor(private readonly call: EngineCall) {}
@@ -37,7 +39,7 @@ export class WasmEngine implements MathEngine {
     if (cells.length === 0) return new Map();
     const output = await this.call("conferirCelulas", inputOf(title, profile, cells, session));
     const { resultados } = JSON.parse(output) as { resultados: readonly EngineResult[] };
-    return new Map(resultados.map((result) => [result.chave, result]));
+    return new Map(judgedByRules(cells, resultados).map((result) => [result.chave, result]));
   }
 
   async run(
@@ -48,6 +50,17 @@ export class WasmEngine implements MathEngine {
   ): Promise<RunOutcome> {
     return JSON.parse(await this.call("rodarCelulas", inputOf(title, profile, cells, session))) as RunOutcome;
   }
+}
+
+/** As regras numéricas sobre cada resultado, com a fonte da célula que o gerou. */
+export function judgedByRules(cells: readonly unknown[], results: readonly EngineResult[]): EngineResult[] {
+  const sources = new Map(
+    (cells as readonly { readonly chave?: string; readonly fonte?: unknown }[]).map((c) => [c.chave, c.fonte]),
+  );
+  return results.map((result) => {
+    const source = sources.get(result.chave);
+    return typeof source === "string" ? applyNumericRules(result, source) : result;
+  });
 }
 
 const GREEK: Readonly<Record<string, string>> = {

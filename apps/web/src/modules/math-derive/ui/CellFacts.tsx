@@ -90,6 +90,7 @@ export function CellFacts({
       >
         <strong style={mono}>{cell.chave}</strong>
         <VerdictBadge verdict={cell.storedVerdict} />
+        {cell.matchedBy && <Badge tone="info">{cell.matchedBy}</Badge>}
         {cell.level !== null && (
           <Badge tone={cell.level === "RECUSADA" ? "warn" : "ok"}>{levelLabel(cell.level)}</Badge>
         )}

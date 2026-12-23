@@ -1,7 +1,7 @@
 import type { NotebookEngine } from "../application/generate-chapter-notebook";
 import type { ConferenceInput } from "../domain/chapter-notebook";
 import type { EngineResult } from "../domain/engine";
-import { readable, type EngineCall } from "./wasm-engine";
+import { judgedByRules, readable, type EngineCall } from "./wasm-engine";
 
 /**
  * A porta do notebook pelo pacote wasm do Math Derive (ADR 0027): `conferirCelulas` devolve os
@@ -20,6 +20,6 @@ export class WasmNotebookEngine implements NotebookEngine {
       resultados: EngineResult[];
       ipynb: string;
     };
-    return { results: output.resultados, ipynb: output.ipynb };
+    return { results: judgedByRules(input.celulas, output.resultados), ipynb: output.ipynb };
   }
 }
