@@ -108,6 +108,8 @@ function listItems(list: LayoutList, pages: ReadonlyMap<number, PageModel>, chap
         visionDpi: 300,
         // A instrução entra pela leitura do recorte dela; em `metadata.instruction` iria de novo na frente, com o texto ruim do OCR.
         ...(instructionRegion === null ? {} : { instructionRegions: 1 }),
+        // "…de duas maneiras: a) … b) …" é da instrução do grupo, no meio da frase: só a letra que abre linha é item do exercício.
+        ...(instruction !== null && /\b[a-c]\)/.test(instruction.layer) ? { stemOnly: 1 } : {}),
         visionReasons: ["toda a lista vai à visão (enunciado de conta)"],
       },
       lines: [],
