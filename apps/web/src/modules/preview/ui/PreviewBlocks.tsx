@@ -59,6 +59,12 @@ const LinkContext = createContext<BlockLink>(NO_LINK);
 export type FigureSource = (path: string) => string | null;
 export const FigureSourceContext = createContext<FigureSource | null>(null);
 
+/**
+ * O que fazer ao clicar numa fórmula (o Pop-up do Math Derive). Sem quem ouça, a fórmula é só
+ * desenho, e o clique segue para o bloco (D55).
+ */
+export const FormulaPickContext = createContext<((latex: string) => void) | null>(null);
+
 export function PreviewBlocks({
   blocks,
   active,
@@ -291,6 +297,8 @@ const MATH_CSS = `
   -webkit-mask-image:var(--lbb-math-src);mask-image:var(--lbb-math-src);
   -webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;
   -webkit-mask-size:contain;mask-size:contain}
+.lbb-math-pick{cursor:pointer;border-radius:var(--radius-sm)}
+.lbb-math-pick:hover{background:var(--hover-overlay)}
 `;
 
 /**
@@ -308,6 +316,35 @@ const MATH_CSS = `
 // JavaScript dentro deste módulo, e `Math.round` no bloco de imagem passa a ser erro de tipo.
 // O compilador pegou; num arquivo sem tipos teria virado erro em tempo de execução.
 function MathFormula({ latex, display }: { readonly latex: string; readonly display: boolean }) {
+  const pick = useContext(FormulaPickContext);
+  const drawn = <FormulaImage latex={latex} display={display} />;
+  if (pick === null) return drawn;
+
+  const open = (event: React.SyntheticEvent) => {
+    // A fórmula ganha do bloco: o clique nela não leva o cursor do editor embora.
+    event.stopPropagation();
+    pick(latex);
+  };
+  return (
+    <span
+      className="lbb-math-pick"
+      role="button"
+      tabIndex={0}
+      title="Abrir no Math Derive"
+      aria-label={`Abrir no Math Derive: ${latex}`}
+      onClick={open}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        open(event);
+      }}
+    >
+      {drawn}
+    </span>
+  );
+}
+
+function FormulaImage({ latex, display }: { readonly latex: string; readonly display: boolean }) {
   injectCss("lbb-math-css", MATH_CSS);
 
   const rendered = renderMath(latex, display);

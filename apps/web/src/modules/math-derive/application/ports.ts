@@ -54,6 +54,13 @@ export interface PreviousCell {
   readonly causeNote: string | null;
   readonly causeBy: string | null;
   readonly causeAt: Date | null;
+  /** A proposta do ajudante e a fila de refazer: ficam enquanto a célula não muda. */
+  readonly proposedCause?: string | null;
+  readonly proposedReason?: string | null;
+  readonly proposedFixJson?: string | null;
+  readonly proposedBy?: string | null;
+  readonly proposedAt?: Date | null;
+  readonly redoRequestedAt?: Date | null;
 }
 
 export interface PreviousItem {

@@ -320,6 +320,15 @@ export async function transcribeBatches(
   return { cellsByItem, problems, aiCalls, aiCached, aiMs, aiUsage, aiRefusals };
 }
 
+function withEditedCells(cells: readonly MathCell[], previous: PreviousItem | undefined, hash: string): readonly MathCell[] {
+  if (previous === undefined || previous.itemHash !== hash) return cells;
+  return cells.map((cell, position) => {
+    const kept = previous.cells.find((p) => p.position === position && p.confirmedBy !== null);
+    const parsed = kept ? (JSON.parse(kept.cellJson) as MathCell & { readonly editada?: boolean }) : null;
+    return parsed?.editada ? parsed : cell;
+  });
+}
+
 export async function conferPublication(deps: ConferDeps, options: ConferOptions): Promise<ConferenceReport> {
   const log = options.onProgress ?? (() => undefined);
   const { publication, built, batches } = await planTranscription(deps.store, options);
@@ -364,11 +373,13 @@ export async function conferPublication(deps: ConferDeps, options: ConferOptions
     }
     const slots: Slot[] = [];
     for (const b of chapterItems) {
-      const found = cellsByItem.get(b.item.id);
-      if (found === undefined) {
+      const transcribed = cellsByItem.get(b.item.id);
+      if (transcribed === undefined) {
         itemsWithoutCells.push(b.item.id);
         continue;
       }
+      // A fonte que uma pessoa editou e confirmou vale mais que a da IA, enquanto o item não mudar.
+      const found = { ...transcribed, celulas: withEditedCells(transcribed.celulas, previous.get(b.nodeId), b.item.hash) };
       let calc = 0;
       let figures = 0;
       found.celulas.forEach((cell, position) => {
