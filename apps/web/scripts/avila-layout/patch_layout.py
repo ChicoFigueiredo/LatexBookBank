@@ -38,6 +38,9 @@ for fix in (json.loads(line) for line in (here / "revisao.jsonl").read_text().sp
         for e in lst["exercises"]:
             if e["instr"] in stale or (rng and rng[0] <= e["n"] <= rng[1]):
                 e["instr"] = at
+        # Os outros pedaços do mesmo parágrafo saem (senão o pedaço com intervalo volta a valer no fim).
+        for i in stale[1:]:
+            lst["instructions"][i] = {**new, "range": None, "dropped": True}
     if fix["figuras"]:
         lst["figures"] = [f for f in lst["figures"] if f["page"] != page] + [{"page": page, "box": pt(f["box"]), "exercise": f["exercicio"]} for f in fix["figuras"]]
 
@@ -47,7 +50,7 @@ RANGES = {("3.2", "Faça os gráficos"): [3, 26], ("5.4", "Como nos"): [13, 16],
 for lst in L["lists"]:
     for (section, start), rng in RANGES.items():
         for x in lst["instructions"]:
-            if lst["section"] == section and (x["layer"].lstrip().startswith(start) or (section == "3.2" and x["range"] is None and x["box"][1] > 300)):
+            if not x.get("dropped") and lst["section"] == section and (x["layer"].lstrip().startswith(start) or (section == "3.2" and x["range"] is None and x["box"][1] > 300)):
                 x["range"] = rng
     # A instrução com intervalo vale para os exercícios dele, e só para eles.
     for i, x in enumerate(lst["instructions"]):
