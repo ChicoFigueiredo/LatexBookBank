@@ -90,24 +90,32 @@ export interface HomeOverview {
 }
 
 export async function readHomeOverview(): Promise<HomeOverview> {
-  const [lastNode, recentRows, invalidCount] = await Promise.all([
-    prisma.documentNode.findFirst({
-      where: { deletedAt: null, questionId: { not: null } },
-      orderBy: { question: { updatedAt: "desc" } },
+  const [lastQuestion, recentRows, invalidCount] = await Promise.all([
+    // Parte da questão, e não do nó: assim a ordem sai do índice de `updatedAt` e a leitura para na
+    // primeira linha. Partindo do nó, o banco lia todas as questões para ordenar.
+    prisma.question.findFirst({
+      where: { node: { is: { deletedAt: null } } },
+      orderBy: { updatedAt: "desc" },
       select: {
         id: true,
-        title: true,
-        parentId: true,
-        publicationId: true,
-        publication: {
+        updatedAt: true,
+        nickname: true,
+        node: {
           select: {
+            id: true,
             title: true,
-            volume: true,
-            sourcePdfAssetId: true,
-            workspace: { select: { name: true } },
+            parentId: true,
+            publicationId: true,
+            publication: {
+              select: {
+                title: true,
+                volume: true,
+                sourcePdfAssetId: true,
+                workspace: { select: { name: true } },
+              },
+            },
           },
         },
-        question: { select: { id: true, updatedAt: true, nickname: true } },
       },
     }),
     prisma.publication.findMany({
@@ -123,6 +131,8 @@ export async function readHomeOverview(): Promise<HomeOverview> {
     prisma.question.count({ where: { validationStatus: "INVALID" } }),
   ]);
 
+  const lastNode = lastQuestion?.node;
+
   const [questionCounts, pending, libraries] = await Promise.all([
     countQuestionsByPublication(recentRows.map((row) => row.id)),
     readPending(invalidCount),
@@ -130,15 +140,15 @@ export async function readHomeOverview(): Promise<HomeOverview> {
   ]);
 
   return {
-    continueWhere: lastNode?.question
+    continueWhere: lastQuestion && lastNode
       ? {
-          questionId: lastNode.question.id,
+          questionId: lastQuestion.id,
           nodeId: lastNode.id,
           publicationId: lastNode.publicationId,
           publicationTitle: lastNode.publication.title,
           libraryName: lastNode.publication.workspace.name,
-          path: await pathOf(lastNode.parentId, lastNode.title ?? lastNode.question.nickname ?? "Questão"),
-          updatedAt: lastNode.question.updatedAt,
+          path: await pathOf(lastNode.parentId, lastNode.title ?? lastQuestion.nickname ?? "Questão"),
+          updatedAt: lastQuestion.updatedAt,
           volume: lastNode.publication.volume,
           ...(await readBookFacts(lastNode.publicationId, lastNode.publication.sourcePdfAssetId)),
         }

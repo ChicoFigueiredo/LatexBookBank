@@ -357,6 +357,8 @@ model Question {
   @@index([sourceAnchorId])
   @@index([difficulty])
   @@index([board, year])
+  @@index([validationStatus])
+  @@index([updatedAt])
   @@map("questions")
 }
 
