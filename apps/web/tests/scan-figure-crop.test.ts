@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { PDFDocument, PDFName } from "pdf-lib";
 import { describe, expect, it, vi } from "vitest";
 
 import { PdfFigureCropper } from "@modules/scan/infrastructure/pdf-figure-cropper";
@@ -65,6 +66,34 @@ describe("recortar a figura", () => {
 
     await relido.close();
     await pdf.close();
+  });
+
+  it("um link da página não arrasta as outras páginas do livro para dentro do recorte", async () => {
+    const livro = await PDFDocument.create();
+    const paginas = Array.from({ length: 30 }, (_, i) => {
+      const pagina = livro.addPage([300, 400]);
+      pagina.drawText(`pagina ${i + 1}`, { x: 40, y: 200 });
+      return pagina;
+    });
+    // Cada página tem um link para a seguinte, como num livro com referências clicáveis.
+    paginas.slice(0, -1).forEach((pagina, i) => {
+      const link = livro.context.obj({
+        Type: "Annot",
+        Subtype: "Link",
+        Rect: [40, 190, 120, 210],
+        Dest: [paginas[i + 1]!.ref, "Fit"],
+      });
+      pagina.node.set(PDFName.of("Annots"), livro.context.obj([livro.context.register(link)]));
+    });
+    const cropper = new PdfFigureCropper({
+      bytes: await livro.save(),
+      render: async () => new Uint8Array(),
+    });
+
+    const recorte = await cropper.vector(1, { x: 0.1, y: 0.4, width: 0.5, height: 0.2 });
+
+    const paginasNoArquivo = Buffer.from(recorte).toString("latin1").match(/\/Type\s*\/Page[^s]/g) ?? [];
+    expect(paginasNoArquivo).toHaveLength(1);
   });
 
   it("o par de arquivos: o vetorial para o LaTeX e o PNG para a tela", async () => {

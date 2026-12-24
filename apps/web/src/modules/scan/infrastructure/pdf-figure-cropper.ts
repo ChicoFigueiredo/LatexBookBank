@@ -1,6 +1,6 @@
 import "server-only";
 
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, PDFName } from "pdf-lib";
 
 import type { NormalizedBox } from "@/shared/geometry/normalized-box";
 import type { FigureCropper, FigureFile } from "@modules/scan/application/figure-pass";
@@ -70,8 +70,25 @@ export class PdfFigureCropper implements FigureCropper {
     return (((page.getRotation().angle % 360) + 360) % 360) !== 0;
   }
 
+  /**
+   * Tira da página o que aponta para as outras páginas, antes da cópia.
+   *
+   * O `copyPages` segue toda referência que encontra. Um "ver p. 203" clicável (`/Annots`) ou a
+   * corrente de leitura de um artigo (`/B`) levava a página de destino, que levava as dela: cada
+   * recorte saía com o livro inteiro dentro, e um livro com links passava de 4 GB de figuras. O
+   * LaTeX ignora os dois ao incluir a figura, então não se perde nada do que é impresso.
+   */
+  private dropLinksToOtherPages(source: PDFDocument, pageNumber: number): void {
+    // Fora do intervalo fica para o `copyPages`, que já falha com a mensagem certa.
+    if (pageNumber < 1 || pageNumber > source.getPageCount()) return;
+    const node = source.getPage(pageNumber - 1).node;
+    node.delete(PDFName.of("Annots"));
+    node.delete(PDFName.of("B"));
+  }
+
   async vector(pageNumber: number, box: NormalizedBox): Promise<Uint8Array> {
     const source = await this.load();
+    this.dropLinksToOtherPages(source, pageNumber);
     const out = await PDFDocument.create();
     const [page] = await out.copyPages(source, [pageNumber - 1]);
     if (!page) throw new Error(`Página ${pageNumber} não existe no PDF fonte.`);
